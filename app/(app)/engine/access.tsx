@@ -1,0 +1,250 @@
+"use client";
+
+import { useActionState, useRef, useState, useTransition } from "react";
+import { Check, Copy } from "lucide-react";
+import { Pill } from "@/components/ui";
+import { Switch } from "../profile/switch";
+import {
+  addPersonAction,
+  newLinkAction,
+  removeMemberAction,
+  setMemberEmailsAction,
+} from "./actions";
+import type { LinkState, MemberRow, NoteState } from "./state";
+
+const NO_LINK: LinkState = {};
+const NO_NOTE: NoteState = {};
+
+/** A link that was just created. Shown once: it lives only in this component's state. */
+function FreshLink({ state }: { state: LinkState }) {
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const copied = Boolean(state.url) && copiedUrl === state.url;
+
+  if (state.error) {
+    return (
+      <p className="sm" role="alert" style={{ color: "#F26D6D" }}>
+        {state.error}
+      </p>
+    );
+  }
+  if (!state.url) return null;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(state.url ?? "");
+      setCopiedUrl(state.url ?? null);
+    } catch {
+      // No clipboard access: select the text so it can be copied by hand.
+      field.current?.focus();
+      field.current?.select();
+    }
+  };
+
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-lg border border-brand bg-brandsoft p-3"
+      role="status"
+    >
+      <p className="m-0 text-[14px] leading-5 font-semibold">Link for {state.who}</p>
+      <div className="flex flex-wrap gap-2">
+        <input
+          ref={field}
+          className="field num min-w-0 flex-1 basis-[220px]"
+          style={{ fontSize: 13 }}
+          type="text"
+          readOnly
+          aria-label={`Access link for ${state.who}`}
+          value={state.url}
+          onFocus={(event) => event.target.select()}
+        />
+        <button type="button" className="btn bs" onClick={copy}>
+          {copied ? (
+            <Check size={16} strokeWidth={1.75} aria-hidden />
+          ) : (
+            <Copy size={16} strokeWidth={1.75} aria-hidden />
+          )}
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <p className="sm">Send it to them yourself. It works for 14 days and is shown only now.</p>
+    </div>
+  );
+}
+
+function EmailSwitch({ member }: { member: MemberRow }) {
+  const [on, setOn] = useState(member.receives_email);
+  const [pending, startTransition] = useTransition();
+  const labelId = `gets-email-${member.id}`;
+  return (
+    <span className="flex items-center gap-2">
+      <span id={labelId} className="sm">
+        Gets email
+      </span>
+      <Switch
+        labelledBy={labelId}
+        checked={on}
+        disabled={pending}
+        onChange={(next) => {
+          setOn(next);
+          startTransition(async () => {
+            const formData = new FormData();
+            formData.set("member_id", member.id);
+            formData.set("receives", String(next));
+            await setMemberEmailsAction(formData);
+          });
+        }}
+      />
+    </span>
+  );
+}
+
+/** Who can enter, their links, and who gets email. Admins only. */
+export function Access({ members, selfId }: { members: MemberRow[]; selfId: string }) {
+  const [linkState, linkAction, linking] = useActionState(newLinkAction, NO_LINK);
+  const [addState, addAction, adding] = useActionState(addPersonAction, NO_LINK);
+  const [removeState, removeAction, removing] = useActionState(removeMemberAction, NO_NOTE);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  // After an error the form keeps what was typed; after a success it starts empty.
+  const typed = addState.error ? addState.values : undefined;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <ul className="m-0 flex list-none flex-col p-0">
+        {members.map((member) => (
+          <li
+            key={member.id}
+            className="flex flex-col gap-2 border-b border-line py-3 first:pt-0 last:border-b-0"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0 flex-1 basis-[220px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[15px] leading-[22px] font-semibold break-words">
+                    {member.name || member.email}
+                  </span>
+                  <Pill tone={member.role === "admin" ? "blue" : "dim"}>
+                    {member.role === "admin" ? "Admin" : "Member"}
+                  </Pill>
+                  {member.id === selfId ? <span className="sm">You</span> : null}
+                </div>
+                <p className="sm break-all">{member.email}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <EmailSwitch member={member} />
+                <form action={linkAction}>
+                  <input type="hidden" name="member_id" value={member.id} />
+                  <button
+                    type="submit"
+                    className="btn bs sm-btn"
+                    style={{ minHeight: 44 }}
+                    disabled={linking}
+                  >
+                    New link
+                  </button>
+                </form>
+                {member.id !== selfId ? (
+                  <button
+                    type="button"
+                    className="btn bg sm-btn"
+                    style={{ minHeight: 44 }}
+                    aria-expanded={confirming === member.id}
+                    onClick={() => setConfirming(confirming === member.id ? null : member.id)}
+                  >
+                    Remove
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            {confirming === member.id ? (
+              <form
+                action={removeAction}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-s2 px-3 py-2"
+              >
+                <input type="hidden" name="member_id" value={member.id} />
+                <p className="sm min-w-0 flex-1 basis-[220px]" style={{ color: "#F2F4F7" }}>
+                  Remove {member.name || member.email}? Their links and sessions stop working right
+                  away.
+                </p>
+                <span className="flex gap-2">
+                  <button
+                    type="button"
+                    className="btn bg sm-btn"
+                    style={{ minHeight: 44 }}
+                    onClick={() => setConfirming(null)}
+                  >
+                    Keep
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn sm-btn"
+                    style={{ minHeight: 44, background: "rgba(242,109,109,.12)", color: "#F26D6D" }}
+                    disabled={removing}
+                  >
+                    {removing ? "Removing" : "Remove"}
+                  </button>
+                </span>
+              </form>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+
+      {removeState.error ? (
+        <p className="sm" role="alert" style={{ color: "#F26D6D" }}>
+          {removeState.error}
+        </p>
+      ) : removeState.note ? (
+        <p className="sm" role="status">
+          {removeState.note}
+        </p>
+      ) : null}
+
+      <FreshLink state={linkState} />
+
+      <div className="h-px bg-line" />
+
+      <div>
+        <h3 className="m-0 text-[15px] leading-[22px] font-semibold">Add a person</h3>
+        <p className="sm mt-0.5">
+          They enter with a personal link. A member sees everything except this admin section.
+        </p>
+      </div>
+      <form action={addAction} className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-0 flex-1 basis-[180px] flex-col gap-1.5">
+          <span className="lbl">Name</span>
+          <input
+            className="field"
+            type="text"
+            name="name"
+            autoComplete="off"
+            defaultValue={typed?.name ?? ""}
+            required
+          />
+        </label>
+        <label className="flex min-w-0 flex-1 basis-[220px] flex-col gap-1.5">
+          <span className="lbl">Email</span>
+          <input
+            className="field"
+            type="email"
+            name="email"
+            autoComplete="off"
+            autoCapitalize="none"
+            defaultValue={typed?.email ?? ""}
+            required
+          />
+        </label>
+        <label className="flex min-w-0 basis-[140px] flex-col gap-1.5">
+          <span className="lbl">Role</span>
+          <select className="field" name="role" defaultValue={typed?.role ?? "member"}>
+            <option value="member">Member</option>
+            <option value="admin">Admin</option>
+          </select>
+        </label>
+        <button type="submit" className="btn bp" disabled={adding}>
+          {adding ? "Adding" : "Add and create link"}
+        </button>
+      </form>
+      <FreshLink state={addState} />
+    </div>
+  );
+}

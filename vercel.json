@@ -3,5 +3,15 @@
   "framework": "nextjs",
   "regions": [
     "sfo1"
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/nightly",
+      "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/work",
+      "schedule": "*/5 * * * *"
+    }
   ]
 }

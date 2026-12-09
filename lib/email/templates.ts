@@ -1,0 +1,607 @@
+import type { Backing, Opportunity, RoleTag } from "@/lib/types";
+import {
+  APP_NAME,
+  BACKING_LABEL,
+  CANT_SAY_YET,
+  CARD_LABELS,
+  NAV,
+  NEW_CATEGORY_PILL,
+  ROLE_TAG_LABEL,
+  ROUTE_LABEL,
+  SCENARIO_PREFIX,
+  STAGE_LABEL,
+} from "@/lib/vocab";
+
+/**
+ * Email bodies. Tables and inline styles only, so they hold up in every mail
+ * client: no style sheets, no images, no web fonts. Every email also has a
+ * plain-text version. Everything that comes from data is escaped.
+ */
+
+export type RenderedEmail = { subject: string; html: string; text: string };
+
+const C = {
+  page: "#0A0D12",
+  card: "#11151B",
+  raised: "#171C24",
+  line: "#1C222B",
+  line2: "#2A323E",
+  tx: "#F2F4F7",
+  tx2: "#A9B2BF",
+  tx3: "#7C8796",
+  brand: "#208EFF",
+  link: "#4DA3FF",
+  soft: "#0F1A28",
+  primary: "#1A6FE0",
+  ok: "#3CCB7F",
+  warn: "#F0B44C",
+} as const;
+
+const FONT =
+  "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+
+export const EMAIL_FOOTER =
+  "Figures say what they are and whose they are. A scenario is arithmetic with visible inputs, not a forecast.";
+
+// ---------- small helpers ----------
+
+/** Escapes text for HTML content and for attribute values. */
+export function esc(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** One line of plain text: no line breaks, no control characters. */
+function oneLine(value: string): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Cuts at a word when it can, and ends with an ellipsis when it had to cut. */
+export function clip(value: string, max: number): string {
+  const text = oneLine(value);
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, "")}…`;
+}
+
+/** "Arrange financing" becomes "arrange financing". "CNC referrals" stays as it is. */
+export function lowerFirst(value: string): string {
+  return /^[A-Z][a-z]/.test(value) ? value.charAt(0).toLowerCase() + value.slice(1) : value;
+}
+
+function withStop(value: string): string {
+  const text = value.trim();
+  return /[.!?…]$/.test(text) ? text : `${text}.`;
+}
+
+function stripStop(value: string): string {
+  return value.trim().replace(/[.\s]+$/, "");
+}
+
+export function usd(amount: number, cents = true): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: cents ? 2 : 0,
+    maximumFractionDigits: cents ? 2 : 0,
+  }).format(Number.isFinite(amount) ? amount : 0);
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+// ---------- building blocks ----------
+
+function shell(options: { title: string; preheader: string; rows: string[] }): string {
+  const rows = options.rows
+    .filter((row) => row.length > 0)
+    .map(
+      (row, index) =>
+        `<tr><td style="padding:${index === 0 ? "0" : "18px"} 0 0 0;">${row}</td></tr>`,
+    )
+    .join("");
+  return (
+    `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark">` +
+    `<title>${esc(options.title)}</title></head>` +
+    `<body style="margin:0;padding:0;background:${C.page};">` +
+    `<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:${C.page};font-size:1px;line-height:1px;">${esc(clip(options.preheader, 140))}</div>` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.page}" style="background:${C.page};">` +
+    `<tr><td align="center" style="padding:0;">` +
+    `<table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:640px;">` +
+    `<tr><td style="padding:28px 20px 32px 20px;font-family:${FONT};font-size:15px;line-height:22px;color:${C.tx};">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table>` +
+    `</td></tr></table></td></tr></table></body></html>`
+  );
+}
+
+function wordmark(): string {
+  return (
+    `<span style="font-family:${FONT};font-size:15px;line-height:22px;color:${C.brand};">Next</span>` +
+    `<span style="font-family:${FONT};font-size:12px;line-height:22px;font-weight:300;letter-spacing:0.12em;color:${C.tx};">&nbsp;MOVE</span>` +
+    `<span style="font-family:${FONT};font-size:12px;line-height:22px;font-weight:600;color:${C.brand};">&nbsp;B</span>`
+  );
+}
+
+function heading(title: string, sub?: string): string {
+  return (
+    `<h1 style="margin:0;font-family:${FONT};font-size:24px;line-height:30px;font-weight:700;letter-spacing:-0.02em;color:${C.tx};">${esc(title)}</h1>` +
+    (sub
+      ? `<p style="margin:6px 0 0 0;font-family:${FONT};font-size:14px;line-height:20px;color:${C.tx2};">${esc(sub)}</p>`
+      : "")
+  );
+}
+
+function box(options: { bg: string; border: string; padding?: string; radius?: number; html: string }): string {
+  return (
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">` +
+    `<tr><td bgcolor="${options.bg}" style="background:${options.bg};border:1px solid ${options.border};border-radius:${options.radius ?? 12}px;padding:${options.padding ?? "16px"};font-family:${FONT};font-size:14px;line-height:20px;color:${C.tx};">` +
+    options.html +
+    `</td></tr></table>`
+  );
+}
+
+function label(text: string, color: string = C.tx3): string {
+  return `<div style="font-family:${FONT};font-size:12px;line-height:16px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:${color};">${esc(text)}</div>`;
+}
+
+function pill(text: string, style: string): string {
+  return `<span style="display:inline-block;margin:0 6px 6px 0;padding:3px 10px;border-radius:999px;font-family:${FONT};font-size:12px;line-height:16px;font-weight:600;${style}">${esc(text)}</span>`;
+}
+
+function tag(text: string, style: string): string {
+  return `<span style="display:inline-block;margin:6px 6px 0 0;padding:3px 8px;border-radius:6px;font-family:${FONT};font-size:11px;line-height:14px;font-weight:600;${style}">${esc(text)}</span>`;
+}
+
+function link(text: string, url: string, style = ""): string {
+  return `<a href="${esc(url)}" style="color:${C.link};text-decoration:none;font-weight:600;${style}">${esc(text)}</a>`;
+}
+
+function button(text: string, url: string): string {
+  return (
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">` +
+    `<tr><td align="center" bgcolor="${C.primary}" style="background:${C.primary};border-radius:8px;">` +
+    `<a href="${esc(url)}" style="display:block;padding:13px 16px;font-family:${FONT};font-size:15px;line-height:22px;font-weight:600;color:#ffffff;text-decoration:none;">${esc(text)}</a>` +
+    `</td></tr></table>`
+  );
+}
+
+function footer(appUrl: string): string {
+  return (
+    `<p style="margin:0;font-family:${FONT};font-size:12px;line-height:17px;color:${C.tx2};">` +
+    `${esc(EMAIL_FOOTER)} To change what we email you, open ` +
+    `${link(NAV.profile, `${appUrl}/profile`, "font-weight:400;")}.</p>`
+  );
+}
+
+function footerText(appUrl: string): string {
+  return `${EMAIL_FOOTER}\nTo change what we email you, open ${NAV.profile}: ${appUrl}/profile`;
+}
+
+const BACKING_STYLE: Record<Backing, string> = {
+  documented_deal: `background:#12281F;color:${C.ok};`,
+  operator_statement: `background:${C.soft};color:${C.link};`,
+  assumption: `background:#2A2316;color:${C.warn};`,
+  open_question: `background:${C.raised};color:${C.tx2};border:1px dashed #3A4453;`,
+  to_confirm: `border:1px solid ${C.warn};color:${C.warn};`,
+  scenario_input: `background:#2A2316;color:${C.warn};`,
+};
+
+function backingText(backing: Backing, role: RoleTag): string {
+  const whose = role !== "none" ? ` · ${ROLE_TAG_LABEL[role]}` : "";
+  return `${BACKING_LABEL[backing]}${whose}`;
+}
+
+// ---------- the opportunity card ----------
+
+const dossierUrl = (appUrl: string, id: string) => `${appUrl}/opportunities/${id}`;
+
+function line(name: string, html: string, first = false): string {
+  return (
+    `<div style="padding-top:${first ? "0" : "14px"};">${label(name)}` +
+    `<div style="padding-top:3px;font-family:${FONT};font-size:14px;line-height:20px;color:${C.tx};">${html}</div></div>`
+  );
+}
+
+function keepHtml(opportunity: Opportunity): string {
+  const keep = opportunity.card.keep;
+  const lead = keep.amount
+    ? /^[,;]/.test(keep.text)
+      ? keep.amount
+      : withStop(keep.amount)
+    : withStop(CANT_SAY_YET);
+  const join = keep.amount && /^[,;]/.test(keep.text) ? "" : " ";
+  let html = `<b style="color:${C.tx};">${esc(lead)}</b>`;
+  if (keep.text) html += `${join}<span style="color:${C.tx2};">${esc(keep.text)}</span>`;
+  html += `<div>${tag(backingText(keep.backing, keep.role), BACKING_STYLE[keep.backing])}</div>`;
+  if (keep.warning) {
+    html += `<div style="padding-top:6px;font-size:13px;line-height:18px;color:${C.warn};">${esc(keep.warning)}</div>`;
+  }
+  if (keep.scenario) {
+    html +=
+      `<div style="padding-top:8px;">` +
+      box({
+        bg: C.raised,
+        border: C.raised,
+        radius: 8,
+        padding: "10px 12px",
+        html: `<span style="font-size:13px;line-height:18px;color:${C.tx2};"><b style="color:${C.tx};">${esc(SCENARIO_PREFIX)}</b> ${esc(keep.scenario)}</span>`,
+      }) +
+      `</div>`;
+  }
+  return html;
+}
+
+function keepText(opportunity: Opportunity): string {
+  const keep = opportunity.card.keep;
+  const lead = keep.amount
+    ? /^[,;]/.test(keep.text)
+      ? keep.amount
+      : withStop(keep.amount)
+    : withStop(CANT_SAY_YET);
+  const join = keep.amount && /^[,;]/.test(keep.text) ? "" : " ";
+  const lines = [
+    `${lead}${keep.text ? join + keep.text : ""} (${backingText(keep.backing, keep.role)})`,
+  ];
+  if (keep.warning) lines.push(keep.warning);
+  if (keep.scenario) lines.push(`${SCENARIO_PREFIX} ${keep.scenario}`);
+  return lines.join("\n");
+}
+
+function opportunityCard(opportunity: Opportunity, appUrl: string): string {
+  const card = opportunity.card;
+  const url = dossierUrl(appUrl, opportunity.id);
+
+  let pills = "";
+  if (opportunity.mechanism) pills += pill(opportunity.mechanism, `background:${C.raised};color:${C.tx2};`);
+  if (opportunity.industry) pills += pill(opportunity.industry, `border:1px solid ${C.line2};color:${C.tx2};`);
+  pills += pill("New", `background:${C.soft};color:${C.link};`);
+  if (opportunity.new_mechanism) pills += pill(NEW_CATEGORY_PILL, `border:1px solid ${C.brand};color:${C.link};`);
+
+  let nextStep = esc(card.next_step.text);
+  nextStep += `<div>${tag(ROUTE_LABEL[card.next_step.route], `border:1px solid ${C.line2};color:${C.tx2};`)}`;
+  if (card.uncertain.access.state === "to_confirm") {
+    const note = card.uncertain.access.note ? `: ${clip(card.uncertain.access.note, 60)}` : "";
+    nextStep += tag(`To confirm${note}`, `border:1px solid ${C.warn};color:${C.warn};`);
+  }
+  nextStep += `</div>`;
+
+  const body =
+    `<div>${pills}</div>` +
+    `<div style="padding-top:6px;"><a href="${esc(url)}" style="font-family:${FONT};font-size:17px;line-height:24px;font-weight:600;color:${C.tx};text-decoration:none;">${esc(opportunity.title)}</a></div>` +
+    `<div style="padding-top:14px;">` +
+    line(CARD_LABELS.you_would, esc(card.you_would), true) +
+    line(CARD_LABELS.why_it_pays, esc(card.why_it_pays)) +
+    line(CARD_LABELS.keep, keepHtml(opportunity)) +
+    line(CARD_LABELS.main_difficulty, esc(card.main_difficulty)) +
+    line(CARD_LABELS.next_step, nextStep) +
+    `</div>`;
+
+  return (
+    box({ bg: C.card, border: C.line, padding: "18px 16px", html: body }) +
+    `<div style="padding-top:12px;">${button("Open the dossier", url)}</div>`
+  );
+}
+
+function opportunityText(opportunity: Opportunity, appUrl: string): string {
+  const card = opportunity.card;
+  const tags = [opportunity.mechanism, opportunity.industry].filter(Boolean).join(" · ");
+  return [
+    opportunity.title,
+    tags,
+    "",
+    CARD_LABELS.you_would,
+    card.you_would,
+    "",
+    CARD_LABELS.why_it_pays,
+    card.why_it_pays,
+    "",
+    CARD_LABELS.keep,
+    keepText(opportunity),
+    "",
+    CARD_LABELS.main_difficulty,
+    card.main_difficulty,
+    "",
+    CARD_LABELS.next_step,
+    `${card.next_step.text} (${ROUTE_LABEL[card.next_step.route]})`,
+    "",
+    `Open the dossier: ${dossierUrl(appUrl, opportunity.id)}`,
+  ]
+    .filter((row, index, rows) => !(row === "" && rows[index - 1] === ""))
+    .join("\n");
+}
+
+// ---------- 1. something is ready ----------
+
+export type ContactItem = { opportunity_id: string; title: string; body: string };
+export type MovedItem = { question: string; body: string };
+
+export type UpdateEmailInput = {
+  appUrl: string;
+  opportunities: Opportunity[];
+  /** New opportunities that did not fit in this email. */
+  moreOpportunities?: number;
+  contacts: ContactItem[];
+  moved: MovedItem[];
+};
+
+export function renderUpdateEmail(input: UpdateEmailInput): RenderedEmail {
+  const { appUrl, opportunities, contacts, moved } = input;
+  const more = input.moreOpportunities ?? 0;
+  const count = opportunities.length + more;
+
+  let subject: string;
+  let title: string;
+  let sub: string | undefined;
+  let preheader: string;
+
+  if (count === 1 && opportunities.length === 1) {
+    subject = `A new opportunity is ready: ${clip(lowerFirst(oneLine(opportunities[0].title)), 70)}`;
+    title = "One new opportunity is ready";
+    sub = "No quota. It arrived when its dossier was ready.";
+    preheader = opportunities[0].card.you_would || opportunities[0].title;
+  } else if (count > 1) {
+    subject = `${count} new opportunities are ready`;
+    title = subject;
+    sub = "No quota. Each one arrived when its dossier was ready.";
+    preheader = opportunities.map((o) => o.title).join(" · ");
+  } else if (contacts.length === 1) {
+    subject = `Your next contact is ready: ${clip(lowerFirst(oneLine(contacts[0].title)), 70)}`;
+    title = "Your next contact is ready";
+    preheader = contacts[0].body || contacts[0].title;
+  } else {
+    subject = "Your next contacts are ready";
+    title = subject;
+    preheader = contacts.map((c) => c.title).join(" · ");
+  }
+
+  const rows: string[] = [wordmark(), heading(title, sub)];
+
+  for (const opportunity of opportunities) rows.push(opportunityCard(opportunity, appUrl));
+  if (more > 0) {
+    rows.push(
+      `<p style="margin:0;font-family:${FONT};font-size:14px;line-height:20px;color:${C.tx2};">` +
+        `${more} more ${plural(more, "is", "are")} waiting in ${link(NAV.opportunities, `${appUrl}/opportunities`)}.</p>`,
+    );
+  }
+
+  for (const contact of contacts) {
+    rows.push(
+      box({
+        bg: C.soft,
+        border: C.brand,
+        html:
+          label("Your next contact is ready", C.link) +
+          `<div style="padding-top:6px;font-size:14px;line-height:20px;color:${C.tx};"><b>${esc(contact.title)}</b></div>` +
+          (contact.body
+            ? `<div style="padding-top:2px;font-size:14px;line-height:20px;color:${C.tx};">${esc(contact.body)}</div>`
+            : "") +
+          `<div style="padding-top:8px;font-size:14px;line-height:20px;">${link("Open it", dossierUrl(appUrl, contact.opportunity_id))}</div>`,
+      }),
+    );
+  }
+
+  for (const item of moved) {
+    rows.push(
+      box({
+        bg: C.raised,
+        border: C.line2,
+        html:
+          label("Stopped searching the web", C.tx2) +
+          `<div style="padding-top:6px;font-size:14px;line-height:20px;color:${C.tx};">${esc(item.question)}</div>` +
+          (item.body
+            ? `<div style="padding-top:2px;font-size:14px;line-height:20px;color:${C.tx2};">${esc(item.body)}</div>`
+            : ""),
+      }),
+    );
+  }
+
+  rows.push(footer(appUrl));
+
+  const text: string[] = [title];
+  if (sub) text.push(sub);
+  for (const opportunity of opportunities) text.push("", "----------", "", opportunityText(opportunity, appUrl));
+  if (more > 0) {
+    text.push("", `${more} more ${plural(more, "is", "are")} waiting in ${NAV.opportunities}: ${appUrl}/opportunities`);
+  }
+  for (const contact of contacts) {
+    text.push("", "----------", "", "YOUR NEXT CONTACT IS READY", contact.title);
+    if (contact.body) text.push(contact.body);
+    text.push(`Open it: ${dossierUrl(appUrl, contact.opportunity_id)}`);
+  }
+  for (const item of moved) {
+    text.push("", "----------", "", "STOPPED SEARCHING THE WEB", item.question);
+    if (item.body) text.push(item.body);
+  }
+  text.push("", "----------", "", footerText(appUrl));
+
+  return { subject, html: shell({ title: subject, preheader, rows }), text: text.join("\n") };
+}
+
+// ---------- 2. the Sunday summary ----------
+
+export type NeedItem = { text: string; detail: string; url: string };
+
+export type SummaryInput = {
+  appUrl: string;
+  /** Became ready in the last seven days and are still ready or in work. */
+  newThisWeek: Opportunity[];
+  working: { opportunity: Opportunity; where: string }[];
+  workingLimit: number;
+  readyCount: number;
+  researchingCount: number;
+  answeredCount: number;
+  answered: string[];
+  movedCount: number;
+  moved: string[];
+  newEvidenceCount: number;
+  needs: NeedItem[];
+  spent: number;
+  cap: number;
+};
+
+function section(name: string, html: string): string {
+  return box({
+    bg: C.card,
+    border: C.line,
+    html: label(name) + `<div style="padding-top:8px;">${html}</div>`,
+  });
+}
+
+function rowsHtml(items: string[]): string {
+  return items
+    .map(
+      (item, index) =>
+        `<div style="padding:${index === 0 ? "0" : "10px"} 0 0 0;font-family:${FONT};font-size:14px;line-height:20px;color:${C.tx};">${item}</div>`,
+    )
+    .join("");
+}
+
+function keepLine(opportunity: Opportunity): string {
+  const keep = opportunity.card.keep;
+  return keep.amount ? stripStop(keep.amount) : CANT_SAY_YET;
+}
+
+export function renderSundaySummary(input: SummaryInput): RenderedEmail {
+  const { appUrl } = input;
+  const subject = `Your week in ${APP_NAME}`;
+  const fresh = input.newThisWeek.length;
+  const inWork = input.working.length;
+
+  const sub =
+    (fresh === 0
+      ? "Nothing new became ready this week."
+      : `${fresh} ${plural(fresh, "opportunity", "opportunities")} became ready this week.`) +
+    ` ${inWork} of ${input.workingLimit} in work.`;
+
+  const rows: string[] = [wordmark(), heading(subject, sub)];
+
+  // What needs the member.
+  rows.push(
+    box({
+      bg: C.soft,
+      border: C.brand,
+      html:
+        label("What needs you this week", C.link) +
+        `<div style="padding-top:8px;">` +
+        (input.needs.length === 0
+          ? `<div style="font-size:14px;line-height:20px;color:${C.tx};">Nothing is waiting on you this week.</div>`
+          : rowsHtml(
+              input.needs.map(
+                (need) =>
+                  `<a href="${esc(need.url)}" style="color:${C.tx};text-decoration:none;font-weight:600;">${esc(need.text)}</a>` +
+                  (need.detail
+                    ? `<div style="font-size:13px;line-height:18px;color:${C.tx2};">${esc(need.detail)}</div>`
+                    : ""),
+              ),
+            )) +
+        `</div>`,
+    }),
+  );
+
+  if (fresh > 0) {
+    rows.push(
+      section(
+        "New this week",
+        rowsHtml(
+          input.newThisWeek.map((o) => {
+            const tags = [o.mechanism, o.industry].filter(Boolean).join(" · ");
+            return (
+              `<a href="${esc(dossierUrl(appUrl, o.id))}" style="color:${C.tx};text-decoration:none;font-weight:600;">${esc(o.title)}</a>` +
+              `<div style="font-size:13px;line-height:18px;color:${C.tx2};">` +
+              (tags ? `${esc(tags)} · ` : "") +
+              `What you could keep: ${esc(keepLine(o))}</div>`
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
+  if (inWork > 0) {
+    rows.push(
+      section(
+        `${NAV.working} · ${inWork} of ${input.workingLimit}`,
+        rowsHtml(
+          input.working.map(
+            ({ opportunity, where }) =>
+              `<a href="${esc(dossierUrl(appUrl, opportunity.id))}" style="color:${C.tx};text-decoration:none;font-weight:600;">${esc(opportunity.title)}</a>` +
+              `<div style="font-size:13px;line-height:18px;color:${C.tx2};">${esc(where)}</div>`,
+          ),
+        ),
+      ),
+    );
+  }
+
+  const research: string[] = [];
+  const researchText: string[] = [];
+  const stat = (name: string, value: string, items: string[] = []) => {
+    research.push(
+      `<span style="color:${C.tx2};">${esc(name)}:</span> <b>${esc(value)}</b>` +
+        items
+          .map(
+            (item) =>
+              `<div style="font-size:13px;line-height:18px;color:${C.tx2};">${esc(clip(item, 140))}</div>`,
+          )
+          .join(""),
+    );
+    researchText.push(`${name}: ${value}`, ...items.map((item) => `  ${clip(item, 140)}`));
+  };
+  stat("Questions answered", String(input.answeredCount), input.answered);
+  stat("Questions moved off the web", String(input.movedCount), input.moved);
+  if (input.newEvidenceCount > 0) {
+    stat("New evidence on what you set aside", String(input.newEvidenceCount));
+  }
+  stat("Ready for you", String(input.readyCount));
+  stat("Leads in research", String(input.researchingCount));
+  stat(
+    "Research spending this month",
+    `${usd(input.spent)} of ${usd(input.cap, !Number.isInteger(input.cap))}`,
+  );
+  rows.push(section("Research this week", rowsHtml(research)));
+
+  rows.push(button(`Open ${NAV.opportunities}`, `${appUrl}/opportunities`));
+  rows.push(footer(appUrl));
+
+  const text: string[] = [subject, sub, "", "WHAT NEEDS YOU THIS WEEK"];
+  if (input.needs.length === 0) text.push("Nothing is waiting on you this week.");
+  for (const need of input.needs) {
+    text.push(`* ${need.text}${need.detail ? ` (${need.detail})` : ""}`, `  ${need.url}`);
+  }
+  if (fresh > 0) {
+    text.push("", "NEW THIS WEEK");
+    for (const o of input.newThisWeek) {
+      text.push(`* ${o.title}. What you could keep: ${keepLine(o)}`, `  ${dossierUrl(appUrl, o.id)}`);
+    }
+  }
+  if (inWork > 0) {
+    text.push("", `${NAV.working.toUpperCase()} · ${inWork} OF ${input.workingLimit}`);
+    for (const { opportunity, where } of input.working) text.push(`* ${opportunity.title}: ${where}`);
+  }
+  text.push("", "RESEARCH THIS WEEK", ...researchText);
+  text.push("", `Open ${NAV.opportunities}: ${appUrl}/opportunities`, "", footerText(appUrl));
+
+  return {
+    subject,
+    html: shell({ title: subject, preheader: sub, rows }),
+    text: text.join("\n"),
+  };
+}
+
+/** Where an opportunity in work stands, in a few words. */
+export function whereItStands(opportunity: Opportunity): string {
+  const stage = STAGE_LABEL[opportunity.stage];
+  if (opportunity.stage === "in_market") {
+    const reached = opportunity.milestones.filter((m) => m.done_at).length;
+    return `${stage} · milestone ${reached} of ${opportunity.milestones.length}`;
+  }
+  return stage;
+}

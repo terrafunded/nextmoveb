@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 type Mode = "date" | "time" | "datetime" | "relative";
 
@@ -22,13 +22,17 @@ function format(iso: string, mode: Mode): string {
   return `${date}, ${time}`;
 }
 
+const subscribe = () => () => {};
+
 /** A date in the viewer's own time zone. Rendered after hydration to avoid a mismatch. */
 export function LocalTime({ iso, mode = "date" }: { iso: string | null; mode?: Mode }) {
-  const [text, setText] = useState("");
-  useEffect(() => {
-    if (iso) setText(format(iso, mode));
-  }, [iso, mode]);
+  const hydrated = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
   if (!iso) return null;
+  const text = hydrated ? format(iso, mode) : "";
   return (
     <time dateTime={iso} suppressHydrationWarning>
       {text}

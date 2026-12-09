@@ -1,0 +1,610 @@
+import "server-only";
+import {
+  BACKINGS,
+  CardSchema,
+  ContactKitSchema,
+  DossierSchema,
+  INCOME_KINDS,
+  INPUT_ORIGINS,
+  LADDER_STATES,
+  LeadSchema,
+  ROLE_TAGS,
+  ROUTES,
+  SourceSchema,
+  UNCERTAIN_STATES,
+  type Backing,
+  type Card,
+  type ContactKit,
+  type Dossier,
+  type Lead,
+  type Route,
+  type Source,
+} from "@/lib/types";
+import { LADDER_RUNGS, SIX_QUESTIONS, STARTING_MECHANISMS } from "@/lib/vocab";
+import type { SubmitTool } from "./anthropic";
+
+/**
+ * The "submit" tools the model calls to hand back its work, and the parsers that
+ * turn what it sends into the shapes of lib/types.ts.
+ */
+
+type Json = Record<string, unknown>;
+
+const str = (description: string): Json => ({ type: "string", description });
+const bool = (description: string): Json => ({ type: "boolean", description });
+const nullableStr = (description: string): Json => ({ type: ["string", "null"], description });
+const obj = (description: string, properties: Json, required?: string[]): Json => ({
+  type: "object",
+  description,
+  properties,
+  required: required ?? Object.keys(properties),
+});
+const arr = (description: string, items: Json, extra: Json = {}): Json => ({
+  type: "array",
+  description,
+  items,
+  ...extra,
+});
+
+const source = obj(
+  "A page that supports the statement.",
+  {
+    title: str("Title of the page."),
+    url: str(
+      "The exact address as it appeared in the search results of this session. Empty string when you have none. Addresses that no search returned are removed.",
+    ),
+  },
+);
+
+const nullableSource: Json = {
+  ...source,
+  type: ["object", "null"],
+  description: "The page that supports the statement, or null when there is none.",
+};
+
+const sources = arr("Pages that support it. Empty when there are none.", source);
+
+const backing: Json = {
+  type: "string",
+  enum: [...BACKINGS],
+  description:
+    "What backs the statement. documented_deal: a public record of a real transaction. operator_statement: someone in the business says so, with no document. open_question: not known yet. assumption: your own reasoning, only for qualitative answers and never next to a money figure. to_confirm: it leans on contacts or facts about the member that the member has not confirmed. scenario_input: a number chosen to make a scenario add up.",
+};
+
+const role: Json = {
+  type: "string",
+  enum: [...ROLE_TAGS],
+  description:
+    "Whose evidence it is. your_role: it is about the same role the member would hold. context: it is about another party (the specialist firm, the dealer, the lender, the business owner). none: not about money or not applicable.",
+};
+
+const route: Json = {
+  type: "string",
+  enum: [...ROUTES],
+  description:
+    "How it can be answered. web: a search could plausibly answer it. operator: only someone in the business can say. you: only the member knows. commercial: only trying it in the market will tell.",
+};
+
+const uncertainState: Json = {
+  type: "string",
+  enum: [...UNCERTAIN_STATES],
+  description:
+    "open: no evidence yet. to_confirm: it rests on something about the member that is not confirmed. partly_backed: some evidence, not enough to decide. backed: evidence for the member's own role.",
+};
+
+// ---------- scout ----------
+
+const leadItem = obj("One new niche.", {
+  title: str(
+    "Action phrase in the member's voice that names the niche, for example 'Refer sellers of used CNC machines from shops that are closing'. No company names.",
+  ),
+  mechanism: str(
+    `How the money is made. Use one of these names when it fits: ${STARTING_MECHANISMS.map((m) => m.name).join(", ")}. Otherwise a short new name.`,
+  ),
+  industry: str("The industry, two or three words, for example 'Used machinery'."),
+  pitch: str("Two sentences: what the niche is and why it could suit this member."),
+  you_would: str("What the member would do. One sentence starting with a verb."),
+  partner_would: str(
+    "What the specialist or partner would do, and what kind of firm it is. 'No partner needed.' when there is none.",
+  ),
+  client_pays_for: str("What is bought, and who the money goes to."),
+  you_get_paid: str("Who pays the member, when, and under which conditions, as far as it is known."),
+  why_it_pays: str("Who pays and why the amount per deal is large."),
+  first_evidence: str("What you found that shows this business exists. One or two sentences."),
+  unknown: str("What is still unknown and matters most, starting with the money for the member's role."),
+  sources,
+});
+
+export const SCOUT_TOOL: SubmitTool = {
+  name: "submit_leads",
+  description:
+    "Hand in the new niches you found. Call it once, after searching. An empty list is a valid answer when nothing holds up.",
+  input_schema: {
+    type: "object",
+    properties: { leads: arr("The new niches, best first.", leadItem) },
+    required: ["leads"],
+  },
+};
+
+export type ScoutLead = {
+  title: string;
+  mechanism: string;
+  industry: string;
+  new_mechanism: boolean;
+  lead: Lead;
+};
+
+// ---------- dossier ----------
+
+const uncertainLine = (what: string): Json =>
+  obj(what, {
+    state: uncertainState,
+    note: str("A few words on what it rests on, for example 'rests on your plant and facility clients'."),
+  });
+
+const cardSchema = obj("The five lines the member reads first. Short: each line fits on a phone.", {
+  you_would: str("What the member would do. One sentence starting with a verb."),
+  why_it_pays: str("Who pays and why the amount is large. One or two short sentences."),
+  keep: obj(
+    "What the member could keep. The amount itself is given once, in dossier.money.keep.",
+    {
+      text: str(
+        "One or two sentences: what is known, and whose figure it is. When the only figures are another party's, say so plainly.",
+      ),
+      warning: nullableStr(
+        "Only when a figure for the member's own role is partly or fully below their minimum per deal, for example 'Partly below your $25,000 minimum.' Otherwise null.",
+      ),
+      scenario: nullableStr(
+        "When the amount is null: one sentence of arithmetic that starts from the member's minimum per deal, for example 'To keep $25,000 from one referral at a 10% share, the dealer's margin would have to be $250,000.' Null when there is an amount.",
+      ),
+    },
+  ),
+  main_difficulty: str("The one thing that makes this deal hard to get or to close. One sentence."),
+  next_step: obj("The one action that would reduce the decisive uncertainty.", {
+    text: str("A concrete action, for example 'Ask 2 dealers what they paid on recent referrals.'"),
+    route,
+  }),
+  uncertain: obj("The decisive uncertainty.", {
+    money: uncertainLine("Whether the member's own role can reach their minimum."),
+    access: uncertainLine("Whether the member can reach the sellers, buyers or clients it needs."),
+    check_first: {
+      type: "string",
+      enum: ["money", "access"],
+      description: "Which of the two could rule the opportunity out faster.",
+    },
+  }),
+});
+
+const backed = (what: string): Json =>
+  obj(what, {
+    value: str("A number, a range, 'None needed' or 'Not known'."),
+    backing,
+  });
+
+const dossierSchema = obj("Everything behind the card.", {
+  who_does_what: obj("Defined before any figure.", {
+    you_would: str("What the member does."),
+    partner_would: str("What the specialist does. 'No partner needed.' when there is none."),
+    partner_kind: str("What kind of firm the partner is, for example 'A used-machinery dealer.'"),
+    client_pays_for: str("What is bought, and who the money goes to."),
+    you_get_paid: str("Who pays the member, when, and under which conditions."),
+  }),
+  six_questions: arr(
+    `Exactly six answers, in this order: ${SIX_QUESTIONS.map((q, i) => `${i + 1}. ${q}`).join(" ")}`,
+    obj("One answer.", {
+      answer: str(
+        "One to three sentences. When it is not known, say what is not known and for whom. Question 3 is about the member's role, not about the specialist firm.",
+      ),
+      backing,
+      sources,
+    }),
+    { minItems: 6, maxItems: 6 },
+  ),
+  money: obj("What is known about the money.", {
+    found: arr(
+      "Every figure or payment term you found, each saying what it is and whose it is.",
+      obj("One finding.", {
+        what: str("What the figure is, for example 'Referral fee' or 'Margin on one machine'."),
+        whose: str("Whose money it is: 'Yours', or the other party, for example \"The dealer's\"."),
+        known: str("What is known, in a few words. 'Not published' when it is not known."),
+        backing,
+        role,
+        source: nullableSource,
+      }),
+    ),
+    keep: obj("What the member keeps.", {
+      amount: nullableStr(
+        "A figure such as '$8K–$35K per sale', only when a source shows what someone in the member's same role was paid. Otherwise null. Never an estimate.",
+      ),
+      reason: str(
+        "With an amount: what it is before or after which costs. With null: why it cannot be said yet, in one sentence.",
+      ),
+      backing,
+      role,
+    }),
+    scenario: obj(
+      "Arithmetic that shows what would have to be true to reach the member's minimum per deal. Required when the amount is null.",
+      {
+        text: str(
+          "One or two sentences of arithmetic starting from the member's minimum. Empty string when there is an amount and no scenario is needed.",
+        ),
+        inputs: arr(
+          "Every number used in the arithmetic.",
+          obj("One input.", {
+            label: str("The number and what it is, for example '$25,000 minimum' or '10% share'."),
+            origin: {
+              type: "string",
+              enum: [...INPUT_ORIGINS],
+              description:
+                "Where the number comes from. your_profile: the member's profile. operator_statement or documented_deal: a source. scenario_input: a number you chose, which needs an answer. not_known: needs an answer.",
+            },
+          }),
+        ),
+      },
+    ),
+    kind_of_income: {
+      type: "string",
+      enum: [...INCOME_KINDS],
+      description: "once: paid once per deal. recurring: comes back every year.",
+    },
+  }),
+  effort: obj("Effort to get paid once. 'Not known' is a valid value.", {
+    conversations: backed("Conversations needed to land one deal."),
+    proposals: backed("Proposals needed."),
+    months: backed("Months until the first payment."),
+    fall_through: backed("Share of deals that fall through."),
+  }),
+  who_tried: arr(
+    "People who tried this and it did not work. Empty when you searched and found none.",
+    obj("One case.", {
+      text: str("What happened, in one sentence."),
+      backing,
+      source: nullableSource,
+    }),
+  ),
+  evidence_ladder: arr(
+    `Exactly five rungs, in this order: ${LADDER_RUNGS.map((r, i) => `${i + 1}. ${r}`).join(" ")}`,
+    obj("One rung.", {
+      state: {
+        type: "string",
+        enum: [...LADDER_STATES],
+        description:
+          "proven: a documented source shows it. claimed: an operator says so, with no document. not_yet: nothing found.",
+      },
+      note: str("One sentence on what was found. Empty for not_yet."),
+      source: nullableSource,
+    }),
+    { minItems: 5, maxItems: 5 },
+  ),
+  rules_to_check: nullableStr(
+    "A licence, registration or written agreement the member's role may need to be paid legally where they live, in one or two sentences. It flags what to check; it is not legal advice. Null when nothing applies.",
+  ),
+  sources: arr("Every page used anywhere in the dossier.", source),
+});
+
+const questionItem = obj("One open question.", {
+  text: str("The question, as the member would ask it."),
+  route,
+  could_rule_out: bool("True when the answer could rule the opportunity out."),
+});
+
+const contactKitSchema: Json = {
+  type: ["object", "null"],
+  description:
+    "The contact for the first question in your list whose route is operator or commercial. Null when no question needs a contact.",
+  properties: {
+    who: str("Who to contact, as a kind of firm or person and how many. No invented names."),
+    what_to_ask: arr("Up to three questions to ask them, word for word.", str("One question."), {
+      maxItems: 3,
+    }),
+    message_draft: str(
+      "A short first message in the member's voice. It says who they are in general terms and what they are asking. It does not overclaim, promise deals or mention this research tool.",
+    ),
+    moves_forward: str("What answer would move this forward, and what answer would rule it out."),
+  },
+  required: ["who", "what_to_ask", "message_draft", "moves_forward"],
+};
+
+export const DOSSIER_TOOL: SubmitTool = {
+  name: "submit_dossier",
+  description:
+    "Hand in the dossier. Call it once, after searching. Use outcome 'reject' when the niche does not hold up.",
+  input_schema: {
+    type: "object",
+    properties: {
+      outcome: {
+        type: "string",
+        enum: ["ready", "reject"],
+        description:
+          "ready: the dossier can be shown. reject: no real business was found, the role is not open to a newcomer, it needs more capital than the member has, or it is plainly work the member wants to stop doing.",
+      },
+      reject_reason: str("For reject: the reason in one sentence. Empty for ready."),
+      title: str("The title, sharpened if the research made the niche more precise."),
+      mechanism: str(
+        `How the money is made. Use one of these names when it fits: ${STARTING_MECHANISMS.map((m) => m.name).join(", ")}. Otherwise a short new name.`,
+      ),
+      industry: str("The industry, two or three words."),
+      card: cardSchema,
+      dossier: dossierSchema,
+      questions: arr(
+        "Three to six open questions. The ones that could rule the opportunity out come first, starting with the economics.",
+        questionItem,
+      ),
+      contact_kit: contactKitSchema,
+    },
+    required: ["outcome", "reject_reason", "title", "mechanism", "industry"],
+  },
+};
+
+export const REFRESH_TOOL: SubmitTool = {
+  name: "submit_refresh",
+  description: "Hand in the updated card and dossier. Call it once.",
+  input_schema: {
+    type: "object",
+    properties: {
+      card: cardSchema,
+      dossier: dossierSchema,
+      new_questions: arr(
+        "Questions that the new information opened. Empty when there are none. Do not repeat questions that already exist.",
+        questionItem,
+      ),
+      what_changed: str(
+        "One sentence on what the new information changed about the money or the access. Empty when it changed nothing.",
+      ),
+    },
+    required: ["card", "dossier", "new_questions", "what_changed"],
+  },
+};
+
+// ---------- question ----------
+
+export const ANSWER_TOOL: SubmitTool = {
+  name: "submit_answer",
+  description: "Hand in what the search found for this one question. Call it once.",
+  input_schema: {
+    type: "object",
+    properties: {
+      found: bool(
+        "True only when a page you found answers the question or narrows it in a way that matters. False when the search brought nothing new.",
+      ),
+      answer: str("For found: the answer in one to three sentences, saying whose figure it is. Otherwise empty."),
+      backing,
+      sources,
+      next_route: {
+        type: "string",
+        enum: ["operator", "you", "commercial"],
+        description:
+          "If the web cannot answer it, who can: operator (someone in the business), you (the member), commercial (trying it in the market).",
+      },
+      note: str("One sentence on what you searched and why it did or did not answer the question."),
+    },
+    required: ["found", "answer", "backing", "sources", "next_route", "note"],
+  },
+};
+
+// ---------- contact kit ----------
+
+export const CONTACT_TOOL: SubmitTool = {
+  name: "submit_contact",
+  description: "Hand in the prepared contact. Call it once.",
+  input_schema: {
+    type: "object",
+    properties: (contactKitSchema.properties ?? {}) as Json,
+    required: ["who", "what_to_ask", "message_draft", "moves_forward"],
+  },
+};
+
+// ---------- parsers ----------
+
+function record(value: unknown): Json {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** Uses the starting name when the model wrote it with different capitals. */
+export function canonicalMechanism(name: string): { mechanism: string; isNew: boolean } {
+  const wanted = name.trim();
+  const match = STARTING_MECHANISMS.find((m) => m.name.toLowerCase() === wanted.toLowerCase());
+  return match ? { mechanism: match.name, isNew: false } : { mechanism: wanted, isNew: wanted !== "" };
+}
+
+export function parseLeads(output: unknown): ScoutLead[] {
+  const leads = record(output).leads;
+  if (!Array.isArray(leads)) return [];
+  return leads
+    .map((item) => {
+      const raw = record(item);
+      const { mechanism, isNew } = canonicalMechanism(text(raw.mechanism));
+      return {
+        title: text(raw.title).slice(0, 200),
+        mechanism,
+        industry: text(raw.industry).slice(0, 80),
+        new_mechanism: isNew,
+        lead: LeadSchema.parse(raw),
+      };
+    })
+    .filter((lead) => lead.title.length > 0 && lead.lead.you_would.length > 0);
+}
+
+export type ParsedQuestion = { text: string; route: Route; could_rule_out: boolean };
+
+export function parseQuestions(value: unknown, limit = 6): ParsedQuestion[] {
+  if (!Array.isArray(value)) return [];
+  const parsed: ParsedQuestion[] = [];
+  for (const item of value) {
+    const raw = record(item);
+    const question = text(raw.text);
+    if (!question) continue;
+    const r = text(raw.route) as Route;
+    parsed.push({
+      text: question.slice(0, 400),
+      route: (ROUTES as readonly string[]).includes(r) ? r : "operator",
+      could_rule_out: raw.could_rule_out === true,
+    });
+  }
+  // The ones that could rule it out go first; the model's order is kept inside each group.
+  return [
+    ...parsed.filter((q) => q.could_rule_out),
+    ...parsed.filter((q) => !q.could_rule_out),
+  ].slice(0, limit);
+}
+
+/** The card takes its amount from the dossier, so the two can never disagree. */
+export function alignCard(card: Card, dossier: Dossier): Card {
+  const keep = dossier.money.keep;
+  const scenario = keep.amount ? null : (card.keep.scenario ?? (dossier.money.scenario.text || null));
+  const money =
+    !keep.amount && card.uncertain.money.state === "backed"
+      ? { ...card.uncertain.money, state: "partly_backed" as const }
+      : card.uncertain.money;
+  return {
+    ...card,
+    keep: {
+      ...card.keep,
+      amount: keep.amount,
+      backing: keep.backing,
+      role: keep.role,
+      scenario,
+    },
+    uncertain: { ...card.uncertain, money },
+  };
+}
+
+export type DossierSubmission = {
+  outcome: "ready" | "reject";
+  reject_reason: string;
+  title: string;
+  mechanism: string;
+  industry: string;
+  new_mechanism: boolean;
+  card: Card;
+  dossier: Dossier;
+  questions: ParsedQuestion[];
+  contact_kit: ContactKit | null;
+};
+
+export function parseDossier(output: unknown): DossierSubmission {
+  const raw = record(output);
+  const dossier = DossierSchema.parse(raw.dossier ?? {});
+  const card = alignCard(CardSchema.parse(raw.card ?? {}), dossier);
+  const { mechanism, isNew } = canonicalMechanism(text(raw.mechanism));
+  const kit = raw.contact_kit ? ContactKitSchema.parse(raw.contact_kit) : null;
+  return {
+    outcome: raw.outcome === "reject" ? "reject" : "ready",
+    reject_reason: text(raw.reject_reason).slice(0, 400),
+    title: text(raw.title).slice(0, 200),
+    mechanism,
+    industry: text(raw.industry).slice(0, 80),
+    new_mechanism: isNew,
+    card,
+    dossier,
+    questions: parseQuestions(raw.questions),
+    contact_kit: kit && kit.message_draft && kit.who ? { ...kit, what_to_ask: kit.what_to_ask.slice(0, 3) } : null,
+  };
+}
+
+export type RefreshSubmission = {
+  card: Card;
+  dossier: Dossier;
+  new_questions: ParsedQuestion[];
+  what_changed: string;
+};
+
+export function parseRefresh(output: unknown): RefreshSubmission {
+  const raw = record(output);
+  const dossier = DossierSchema.parse(raw.dossier ?? {});
+  return {
+    card: alignCard(CardSchema.parse(raw.card ?? {}), dossier),
+    dossier,
+    new_questions: parseQuestions(raw.new_questions, 3),
+    what_changed: text(raw.what_changed).slice(0, 300),
+  };
+}
+
+const SAME_ROLE_BACKINGS: Backing[] = ["documented_deal", "operator_statement"];
+
+/**
+ * What keeps a dossier from being shown. An empty list means it is ready:
+ * who does what is defined, the six questions are answered or open, what the
+ * member keeps is backed for their role or says "Can't say yet" with a scenario,
+ * and the next step has a route.
+ */
+export function dossierProblems(
+  submission: { card: Card; dossier: Dossier; questions: ParsedQuestion[] },
+  options: { needsQuestions: boolean },
+): string[] {
+  const problems: string[] = [];
+  const { card, dossier } = submission;
+  const who = dossier.who_does_what;
+
+  if (!who.you_would || !who.partner_would || !who.client_pays_for || !who.you_get_paid) {
+    problems.push(
+      "dossier.who_does_what needs all of you_would, partner_would, client_pays_for and you_get_paid.",
+    );
+  }
+  if (dossier.six_questions.length !== 6 || dossier.six_questions.some((q) => !q.answer)) {
+    problems.push("dossier.six_questions needs exactly six answers, none empty.");
+  }
+  if (dossier.evidence_ladder.length !== 5) {
+    problems.push("dossier.evidence_ladder needs exactly five rungs.");
+  }
+
+  const keep = dossier.money.keep;
+  if (keep.amount) {
+    if (keep.role !== "your_role" || !SAME_ROLE_BACKINGS.includes(keep.backing)) {
+      problems.push(
+        "dossier.money.keep.amount is only allowed with evidence for the member's own role (role your_role, backing documented_deal or operator_statement). Otherwise set it to null and write a scenario.",
+      );
+    }
+  } else {
+    if (!keep.reason) problems.push("dossier.money.keep.reason must say why it cannot be said yet.");
+    if (!dossier.money.scenario.text || dossier.money.scenario.inputs.length === 0) {
+      problems.push(
+        "dossier.money.scenario needs the arithmetic in text and every number in inputs, because the amount is null.",
+      );
+    }
+    if (!card.keep.scenario) problems.push("card.keep.scenario needs one sentence of arithmetic.");
+  }
+
+  if (!card.you_would || !card.why_it_pays || !card.keep.text || !card.main_difficulty) {
+    problems.push("card needs you_would, why_it_pays, keep.text and main_difficulty.");
+  }
+  if (!card.next_step.text) problems.push("card.next_step.text is empty.");
+
+  const hasOpenAnswer = dossier.six_questions.some((q) => q.backing === "open_question");
+  if (options.needsQuestions && (!keep.amount || hasOpenAnswer) && submission.questions.length === 0) {
+    problems.push("questions is empty, but the dossier leaves things open. Add at least one, with its route.");
+  }
+  return problems;
+}
+
+export type AnswerSubmission = {
+  found: boolean;
+  answer: string;
+  backing: Backing;
+  sources: Source[];
+  next_route: Exclude<Route, "web">;
+  note: string;
+};
+
+export function parseAnswer(output: unknown): AnswerSubmission {
+  const raw = record(output);
+  const b = text(raw.backing) as Backing;
+  const next = text(raw.next_route);
+  return {
+    found: raw.found === true,
+    answer: text(raw.answer).slice(0, 2000),
+    backing: (BACKINGS as readonly string[]).includes(b) ? b : "operator_statement",
+    sources: SourceSchema.array().catch([]).parse(raw.sources ?? []),
+    next_route: next === "you" || next === "commercial" ? next : "operator",
+    note: text(raw.note).slice(0, 400),
+  };
+}
+
+export function parseContact(output: unknown): ContactKit {
+  const kit = ContactKitSchema.parse(output ?? {});
+  return { ...kit, what_to_ask: kit.what_to_ask.filter(Boolean).slice(0, 3) };
+}

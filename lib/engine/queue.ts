@@ -1,0 +1,79 @@
+import "server-only";
+import { enqueueJob } from "@/lib/db";
+import { listActiveJobs } from "./store";
+
+/**
+ * Adds work to the queue without duplicates. Each function answers whether it
+ * added a job. None of them starts the worker.
+ */
+
+/** First build of a dossier. Skipped while one is waiting or running. */
+export async function enqueueDossierBuild(
+  opportunityId: string,
+  options: { night?: string | null; own?: boolean } = {},
+): Promise<boolean> {
+  const active = await listActiveJobs();
+  const duplicate = active.some(
+    (job) =>
+      job.kind === "dossier" && job.opportunity_id === opportunityId && job.payload.refresh !== true,
+  );
+  if (duplicate) return false;
+  await enqueueJob({
+    kind: "dossier",
+    opportunity_id: opportunityId,
+    payload: options.own ? { own: true } : {},
+    night: options.night ?? null,
+  });
+  return true;
+}
+
+/**
+ * Re-reads a dossier without searching. Skipped while a first build is waiting or
+ * running, or while another refresh is waiting. A refresh that is already running
+ * read its inputs before the new answer existed, so a new one is queued behind it.
+ */
+export async function enqueueDossierRefresh(opportunityId: string): Promise<boolean> {
+  const active = await listActiveJobs();
+  const duplicate = active.some(
+    (job) =>
+      job.kind === "dossier" &&
+      job.opportunity_id === opportunityId &&
+      (job.payload.refresh !== true || job.status === "queued"),
+  );
+  if (duplicate) return false;
+  await enqueueJob({ kind: "dossier", opportunity_id: opportunityId, payload: { refresh: true } });
+  return true;
+}
+
+export async function enqueueContactKit(opportunityId: string): Promise<boolean> {
+  const active = await listActiveJobs();
+  const duplicate = active.some(
+    (job) => job.kind === "contact_kit" && job.opportunity_id === opportunityId,
+  );
+  if (duplicate) return false;
+  await enqueueJob({ kind: "contact_kit", opportunity_id: opportunityId });
+  return true;
+}
+
+export async function enqueueQuestion(
+  question: { id: string; opportunity_id: string },
+  night: string | null,
+): Promise<boolean> {
+  const active = await listActiveJobs();
+  const duplicate = active.some((job) => job.kind === "question" && job.question_id === question.id);
+  if (duplicate) return false;
+  await enqueueJob({
+    kind: "question",
+    opportunity_id: question.opportunity_id,
+    question_id: question.id,
+    night,
+  });
+  return true;
+}
+
+export async function enqueueScout(count: number, night: string | null): Promise<boolean> {
+  const active = await listActiveJobs();
+  if (active.some((job) => job.kind === "scout")) return false;
+  await enqueueJob({ kind: "scout", payload: { count }, night });
+  return true;
+}
