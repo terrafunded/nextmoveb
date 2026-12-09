@@ -15,3 +15,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Project rules
+
+- The product spec lives in `docs/BUILD.md`. Interface wording comes from `lib/vocab.ts`; data shapes from `lib/types.ts`.
+- Tables and columns are defined in `sql/001_nm_schema.sql`. Never write a query that names a column that is not in that file. Screens read and write through `lib/db.ts`.
+- All data access is server-side with the service role (`lib/supabase.ts`). Nothing in the browser talks to the database.
+- Every page and every server action starts with `requireMember()` (or `requireAdmin()`).
+- The repo is public: no secrets, no personal names, no real people's data in code, comments or commit messages.
+- Interface text is English, plain and short. No scores. Never " - " (hyphen with spaces) or long dashes in interface text.
+- Cache Components are off (`next.config.ts`): pages render per request. `params` and `searchParams` are Promises and `cookies()` is async.
+- Before a push: `npx tsc --noEmit` and `npm run build`.
