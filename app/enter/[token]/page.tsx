@@ -35,7 +35,7 @@ export default async function EnterPage({ params }: { params: Promise<{ token: s
           <>
             <div>
               <h1 className="m-0 text-[22px] leading-7 font-bold">This link is no longer valid</h1>
-              <p className="sm mt-1.5">Links work for 14 days. Ask for a new one.</p>
+              <p className="sm mt-1.5">Sign in with your user name and password.</p>
             </div>
             <Link href="/login" className="btn bs">
               Go to sign in

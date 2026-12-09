@@ -10,7 +10,7 @@ money, what is still open) and shows it as soon as it is ready.
 - Postgres on Supabase. Tables are prefixed `nm_` and are read only from the
   server with the service role (`lib/supabase.ts`). The schema is in `sql/`.
 - Research runs on the Anthropic API with web search (`lib/engine/`).
-- Sign-in is by personal access link; sessions live in the database (`lib/auth.ts`).
+- Sign-in is by user name and password (only a salted hash is stored, with a lockout after wrong tries) or by a personal access link; sessions live in the database (`lib/auth.ts`).
 
 ## Environment variables
 

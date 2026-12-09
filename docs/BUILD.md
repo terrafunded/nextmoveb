@@ -39,7 +39,7 @@ no quotas and no scores.
 | `lib/types.ts` | Shapes of card, dossier, contact kit, commercial check, profile, rows |
 | `lib/vocab.ts` | Exact interface wording |
 | `lib/db.ts` | Reads and writes for the screens and the engine |
-| `lib/auth.ts` | Access links, sessions, members |
+| `lib/auth.ts` | Sign-in (user name and password, access links), sessions, members |
 | `lib/engine/` | Research: Anthropic client, prompts, jobs, planner. `index.ts` is its public surface |
 | `lib/email/` | Resend sender, templates, what gets emailed |
 | `app/(app)/actions.ts` | Everything a member can do to an opportunity |
