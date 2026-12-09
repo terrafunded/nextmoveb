@@ -1,0 +1,379 @@
+import { z } from "zod";
+
+/**
+ * Shapes shared by the engine (which writes them) and the screens (which read them).
+ * Parsing is lenient on purpose: a field the engine got slightly wrong falls back
+ * to a safe default instead of breaking a page.
+ */
+
+export const BACKINGS = [
+  "documented_deal",
+  "operator_statement",
+  "open_question",
+  "assumption",
+  "to_confirm",
+  "scenario_input",
+] as const;
+export type Backing = (typeof BACKINGS)[number];
+
+/** Whose evidence it is: the role the member would hold, or only context. */
+export const ROLE_TAGS = ["your_role", "context", "none"] as const;
+export type RoleTag = (typeof ROLE_TAGS)[number];
+
+export const ROUTES = ["web", "operator", "you", "commercial"] as const;
+export type Route = (typeof ROUTES)[number];
+
+export const UNCERTAIN_STATES = ["open", "to_confirm", "partly_backed", "backed"] as const;
+export type UncertainState = (typeof UNCERTAIN_STATES)[number];
+
+export const VERDICTS = ["yes", "not_yet", "no", "not_checked"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+export const STAGES = ["lead", "dossier", "commercial_check", "in_market", "paid"] as const;
+export type Stage = (typeof STAGES)[number];
+
+export const STATUSES = ["researching", "ready", "working", "set_aside", "rejected"] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const LADDER_STATES = ["proven", "claimed", "not_yet"] as const;
+export type LadderState = (typeof LADDER_STATES)[number];
+
+export const INPUT_ORIGINS = [
+  "your_profile",
+  "operator_statement",
+  "documented_deal",
+  "scenario_input",
+  "not_known",
+] as const;
+export type InputOrigin = (typeof INPUT_ORIGINS)[number];
+
+export const INCOME_KINDS = ["once", "recurring"] as const;
+export type IncomeKind = (typeof INCOME_KINDS)[number];
+
+export const CHECK_KEYS = ["economics", "access", "execution"] as const;
+export type CheckKey = (typeof CHECK_KEYS)[number];
+
+export const WORKING_LIMIT = 5;
+
+// ---------- helpers ----------
+
+const str = z.string().trim().catch("");
+const nstr = z
+  .string()
+  .trim()
+  .nullable()
+  .catch(null)
+  .transform((v) => (v && v.length > 0 ? v : null));
+const bool = z.boolean().catch(false);
+const nnum = z.number().finite().nullable().catch(null);
+
+function lenient<T extends z.ZodRawShape>(shape: T) {
+  const schema = z.object(shape);
+  return schema.catch(() => schema.parse({}));
+}
+
+function list<T extends z.ZodType>(item: T) {
+  return z.array(item).catch([]);
+}
+
+export const SourceSchema = lenient({ title: str, url: str });
+export type Source = z.infer<typeof SourceSchema>;
+
+const backing = z.enum(BACKINGS).catch("open_question");
+const roleTag = z.enum(ROLE_TAGS).catch("none");
+const route = z.enum(ROUTES).catch("operator");
+const uncertainState = z.enum(UNCERTAIN_STATES).catch("open");
+
+// ---------- lead (what the scout found, before the dossier) ----------
+
+export const LeadSchema = lenient({
+  pitch: str,
+  you_would: str,
+  partner_would: str,
+  client_pays_for: str,
+  you_get_paid: str,
+  why_it_pays: str,
+  first_evidence: str,
+  unknown: str,
+  sources: list(SourceSchema),
+});
+export type Lead = z.infer<typeof LeadSchema>;
+
+// ---------- card (the five lines on Opportunities) ----------
+
+const UncertainLine = lenient({ state: uncertainState, note: str });
+
+export const CardSchema = lenient({
+  you_would: str,
+  why_it_pays: str,
+  keep: lenient({
+    /** A figure such as "$8K–$35K per sale". Null means "Can't say yet." */
+    amount: nstr,
+    text: str,
+    backing,
+    role: roleTag,
+    /** e.g. "Partly below your $25,000 minimum." */
+    warning: nstr,
+    /** One sentence of arithmetic, shown after "What it would take:". */
+    scenario: nstr,
+  }),
+  main_difficulty: str,
+  next_step: lenient({ text: str, route }),
+  uncertain: lenient({
+    money: UncertainLine,
+    access: UncertainLine,
+    check_first: z.enum(["money", "access"]).catch("money"),
+  }),
+});
+export type Card = z.infer<typeof CardSchema>;
+
+// ---------- dossier ----------
+
+const Backed = lenient({ value: str, backing });
+
+export const DossierSchema = lenient({
+  who_does_what: lenient({
+    you_would: str,
+    partner_would: str,
+    /** e.g. "A used-machinery dealer." */
+    partner_kind: str,
+    client_pays_for: str,
+    you_get_paid: str,
+  }),
+  /** Six answers, in the fixed order of SIX_QUESTIONS. */
+  six_questions: list(lenient({ answer: str, backing, sources: list(SourceSchema) })),
+  money: lenient({
+    found: list(
+      lenient({
+        what: str,
+        whose: str,
+        known: str,
+        backing,
+        role: roleTag,
+        source: SourceSchema.nullable().catch(null),
+      }),
+    ),
+    keep: lenient({
+      /** Only with evidence from the same role. Null means "Can't say yet". */
+      amount: nstr,
+      reason: str,
+      backing,
+      role: roleTag,
+    }),
+    scenario: lenient({
+      text: str,
+      inputs: list(lenient({ label: str, origin: z.enum(INPUT_ORIGINS).catch("not_known") })),
+    }),
+    kind_of_income: z.enum(INCOME_KINDS).catch("once"),
+  }),
+  effort: lenient({
+    conversations: Backed,
+    proposals: Backed,
+    months: Backed,
+    fall_through: Backed,
+  }),
+  who_tried: list(lenient({ text: str, backing, source: SourceSchema.nullable().catch(null) })),
+  /** Five rungs, in the fixed order of LADDER_RUNGS. */
+  evidence_ladder: list(
+    lenient({
+      state: z.enum(LADDER_STATES).catch("not_yet"),
+      note: str,
+      source: SourceSchema.nullable().catch(null),
+    }),
+  ),
+  /** Licences or rules that could apply to this role. Null when none were found. */
+  rules_to_check: nstr,
+  sources: list(SourceSchema),
+});
+export type Dossier = z.infer<typeof DossierSchema>;
+
+// ---------- contact kit ----------
+
+export const ContactKitSchema = lenient({
+  who: str,
+  what_to_ask: list(str),
+  message_draft: str,
+  moves_forward: str,
+  /** The open question this contact is meant to answer, when there is one. */
+  question_id: nstr,
+});
+export type ContactKit = z.infer<typeof ContactKitSchema>;
+
+// ---------- commercial check and milestones ----------
+
+const CheckLine = lenient({ verdict: z.enum(VERDICTS).catch("not_checked"), note: str });
+
+export const CommercialCheckSchema = lenient({
+  started_at: nstr,
+  finished_at: nstr,
+  economics: CheckLine,
+  access: CheckLine,
+  execution: CheckLine,
+  result: lenient({
+    tag: z.enum(["worth_another_check", "dropped"]).nullable().catch(null),
+    line: str,
+  }),
+});
+export type CommercialCheck = z.infer<typeof CommercialCheckSchema>;
+
+export const MilestonesSchema = z
+  .array(lenient({ n: z.number().int().min(1).max(4).catch(1), done_at: nstr }))
+  .catch([])
+  .transform((rows) =>
+    [1, 2, 3, 4].map((n) => ({ n, done_at: rows.find((r) => r.n === n)?.done_at ?? null })),
+  );
+export type Milestones = z.infer<typeof MilestonesSchema>;
+
+// ---------- profile ----------
+
+export const ProfileSchema = lenient({
+  annual_income_goal: nnum,
+  min_keep_per_deal: nnum,
+  months_without_pay: nnum,
+  capital: nnum,
+  research_budget: nnum,
+  hours_per_week: nnum,
+  location: str,
+  business_name: str,
+  business_description: str,
+  business_confirmed: bool,
+  contacts: list(lenient({ who: str, relation: str, confirmed: bool })),
+  stop_doing: list(str),
+  learn_specialty: z.boolean().catch(true),
+  partner_up: z.boolean().catch(true),
+  /** Anything else the engine should know, in the member's words. */
+  more: str,
+  email_opportunity: z.boolean().catch(true),
+  email_contact: z.boolean().catch(true),
+  email_sunday: z.boolean().catch(true),
+});
+export type Profile = z.infer<typeof ProfileSchema>;
+
+// ---------- rows ----------
+
+export type Member = {
+  id: string;
+  email: string;
+  name: string;
+  role: "admin" | "member";
+  receives_email: boolean;
+  created_at: string;
+};
+
+export type Opportunity = {
+  id: string;
+  title: string;
+  mechanism: string;
+  industry: string;
+  new_mechanism: boolean;
+  origin: "engine" | "member";
+  status: Status;
+  stage: Stage;
+  lead: Lead;
+  card: Card;
+  dossier: Dossier;
+  contact_kit: ContactKit | null;
+  contact_sent_at: string | null;
+  commercial_check: CommercialCheck;
+  milestones: Milestones;
+  set_aside_reason: string | null;
+  set_aside_at: string | null;
+  new_evidence_note: string | null;
+  rejected_reason: string | null;
+  ready_at: string | null;
+  working_since: string | null;
+  seen_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Question = {
+  id: string;
+  opportunity_id: string;
+  position: number;
+  text: string;
+  route: Route;
+  could_rule_out: boolean;
+  status: "open" | "answered";
+  answer: string | null;
+  answer_backing: Backing | null;
+  answer_sources: Source[];
+  answered_by: "engine" | "member" | null;
+  answered_at: string | null;
+  web_attempts: number;
+  nights_without_news: number;
+  last_searched_at: string | null;
+  moved_note: string | null;
+  created_at: string;
+};
+
+export type Note = {
+  id: string;
+  opportunity_id: string;
+  kind: "note" | "knowledge";
+  body: string;
+  pinned: boolean;
+  author_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export const JOB_KINDS = ["scout", "dossier", "question", "contact_kit"] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+
+export type Job = {
+  id: string;
+  kind: JobKind;
+  opportunity_id: string | null;
+  question_id: string | null;
+  payload: Record<string, unknown>;
+  status: "queued" | "running" | "done" | "failed";
+  attempts: number;
+  run_after: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  result: Record<string, unknown> | null;
+  night: string | null;
+  created_at: string;
+};
+
+export type UsageRow = {
+  id: string;
+  job_id: string | null;
+  kind: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  searches: number;
+  cost_usd: number;
+  duration_ms: number;
+  ok: boolean;
+  error: string | null;
+  night: string | null;
+  created_at: string;
+};
+
+/** Things worth telling the member about. Some of them become an email. */
+export const EVENT_KINDS = [
+  "opportunity_ready",
+  "contact_ready",
+  "question_answered",
+  "question_moved",
+  "new_evidence",
+  "engine_note",
+] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+export type EventRow = {
+  id: string;
+  kind: EventKind;
+  opportunity_id: string | null;
+  question_id: string | null;
+  title: string;
+  body: string;
+  emailed_at: string | null;
+  created_at: string;
+};

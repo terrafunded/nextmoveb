@@ -1,0 +1,611 @@
+import "server-only";
+import { db, must } from "./supabase";
+import {
+  CardSchema,
+  CommercialCheckSchema,
+  ContactKitSchema,
+  DossierSchema,
+  LeadSchema,
+  MilestonesSchema,
+  ProfileSchema,
+  SourceSchema,
+  type Backing,
+  type EventKind,
+  type EventRow,
+  type Job,
+  type JobKind,
+  type Note,
+  type Opportunity,
+  type Profile,
+  type Question,
+  type Route,
+  type Status,
+  type UsageRow,
+} from "./types";
+
+/**
+ * The only place that names tables and columns for the screens.
+ * Column names come from sql/001_nm_schema.sql.
+ */
+
+const nowIso = () => new Date().toISOString();
+
+// ---------- opportunities ----------
+
+const OPPORTUNITY_COLUMNS =
+  "id, title, mechanism, industry, new_mechanism, origin, status, stage, lead, card, dossier, " +
+  "contact_kit, contact_sent_at, commercial_check, milestones, set_aside_reason, set_aside_at, " +
+  "new_evidence_note, rejected_reason, ready_at, working_since, seen_at, created_at, updated_at";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export function toOpportunity(row: any): Opportunity {
+  return {
+    ...row,
+    lead: LeadSchema.parse(row.lead ?? {}),
+    card: CardSchema.parse(row.card ?? {}),
+    dossier: DossierSchema.parse(row.dossier ?? {}),
+    contact_kit: row.contact_kit ? ContactKitSchema.parse(row.contact_kit) : null,
+    commercial_check: CommercialCheckSchema.parse(row.commercial_check ?? {}),
+    milestones: MilestonesSchema.parse(row.milestones ?? []),
+  } as Opportunity;
+}
+
+function toQuestion(row: any): Question {
+  return {
+    ...row,
+    answer_sources: SourceSchema.array().catch([]).parse(row.answer_sources ?? []),
+  } as Question;
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+export async function listOpportunities(statuses: Status[]): Promise<Opportunity[]> {
+  const rows = must(
+    await db()
+      .from("nm_opportunities")
+      .select(OPPORTUNITY_COLUMNS)
+      .in("status", statuses)
+      .order("created_at", { ascending: false }),
+    "list opportunities",
+  );
+  return (rows ?? []).map(toOpportunity);
+}
+
+export async function getOpportunity(id: string): Promise<Opportunity | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const row = must(
+    await db().from("nm_opportunities").select(OPPORTUNITY_COLUMNS).eq("id", id).maybeSingle(),
+    "read opportunity",
+  );
+  return row ? toOpportunity(row) : null;
+}
+
+export type OpportunityCounts = Record<Status, number>;
+
+export async function countOpportunities(): Promise<OpportunityCounts> {
+  const rows = must(await db().from("nm_opportunities").select("status"), "count opportunities");
+  const counts: OpportunityCounts = {
+    researching: 0,
+    ready: 0,
+    working: 0,
+    set_aside: 0,
+    rejected: 0,
+  };
+  for (const row of rows ?? []) counts[row.status as Status] += 1;
+  return counts;
+}
+
+/** Fields a screen or the engine may change. JSON fields are stored as given. */
+export type OpportunityPatch = Partial<
+  Pick<
+    Opportunity,
+    | "title"
+    | "mechanism"
+    | "industry"
+    | "new_mechanism"
+    | "status"
+    | "stage"
+    | "lead"
+    | "card"
+    | "dossier"
+    | "contact_kit"
+    | "contact_sent_at"
+    | "commercial_check"
+    | "milestones"
+    | "set_aside_reason"
+    | "set_aside_at"
+    | "new_evidence_note"
+    | "rejected_reason"
+    | "ready_at"
+    | "working_since"
+    | "seen_at"
+  >
+>;
+
+export async function updateOpportunity(id: string, patch: OpportunityPatch): Promise<void> {
+  must(
+    await db()
+      .from("nm_opportunities")
+      .update({ ...patch, updated_at: nowIso() })
+      .eq("id", id),
+    "update opportunity",
+  );
+}
+
+export async function createOpportunity(input: {
+  title: string;
+  mechanism?: string;
+  industry?: string;
+  new_mechanism?: boolean;
+  origin?: "engine" | "member";
+  lead?: unknown;
+}): Promise<Opportunity> {
+  const row = must(
+    await db()
+      .from("nm_opportunities")
+      .insert({
+        title: input.title,
+        mechanism: input.mechanism ?? "",
+        industry: input.industry ?? "",
+        new_mechanism: input.new_mechanism ?? false,
+        origin: input.origin ?? "engine",
+        lead: input.lead ?? {},
+      })
+      .select(OPPORTUNITY_COLUMNS)
+      .single(),
+    "create opportunity",
+  );
+  return toOpportunity(row);
+}
+
+// ---------- questions ----------
+
+const QUESTION_COLUMNS =
+  "id, opportunity_id, position, text, route, could_rule_out, status, answer, answer_backing, " +
+  "answer_sources, answered_by, answered_at, web_attempts, nights_without_news, " +
+  "last_searched_at, moved_note, created_at";
+
+export async function listQuestions(opportunityId: string): Promise<Question[]> {
+  const rows = must(
+    await db()
+      .from("nm_questions")
+      .select(QUESTION_COLUMNS)
+      .eq("opportunity_id", opportunityId)
+      .order("position", { ascending: true }),
+    "list questions",
+  );
+  return (rows ?? []).map(toQuestion);
+}
+
+/** Open questions across every opportunity, for the engine and the Engine screen. */
+export async function listOpenQuestions(): Promise<Question[]> {
+  const rows = must(
+    await db()
+      .from("nm_questions")
+      .select(QUESTION_COLUMNS)
+      .eq("status", "open")
+      .order("created_at", { ascending: true }),
+    "list open questions",
+  );
+  return (rows ?? []).map(toQuestion);
+}
+
+export async function getQuestion(id: string): Promise<Question | null> {
+  const row = must(
+    await db().from("nm_questions").select(QUESTION_COLUMNS).eq("id", id).maybeSingle(),
+    "read question",
+  );
+  return row ? toQuestion(row) : null;
+}
+
+export async function insertQuestions(
+  opportunityId: string,
+  questions: { text: string; route: Route; could_rule_out: boolean }[],
+  startAt = 0,
+): Promise<Question[]> {
+  if (questions.length === 0) return [];
+  const rows = must(
+    await db()
+      .from("nm_questions")
+      .insert(
+        questions.map((q, i) => ({
+          opportunity_id: opportunityId,
+          position: startAt + i,
+          text: q.text,
+          route: q.route,
+          could_rule_out: q.could_rule_out,
+        })),
+      )
+      .select(QUESTION_COLUMNS),
+    "insert questions",
+  );
+  return (rows ?? []).map(toQuestion);
+}
+
+export type QuestionPatch = Partial<
+  Pick<
+    Question,
+    | "route"
+    | "status"
+    | "answer"
+    | "answer_backing"
+    | "answer_sources"
+    | "answered_by"
+    | "answered_at"
+    | "web_attempts"
+    | "nights_without_news"
+    | "last_searched_at"
+    | "moved_note"
+    | "position"
+    | "could_rule_out"
+  >
+>;
+
+export async function updateQuestion(id: string, patch: QuestionPatch): Promise<void> {
+  must(await db().from("nm_questions").update(patch).eq("id", id), "update question");
+}
+
+/** A member answers a question in their own words. */
+export async function answerQuestionAsMember(
+  id: string,
+  answer: string,
+  backing: Backing = "to_confirm",
+): Promise<void> {
+  await updateQuestion(id, {
+    status: "answered",
+    answer,
+    answer_backing: backing,
+    answered_by: "member",
+    answered_at: nowIso(),
+  });
+}
+
+// ---------- notes ----------
+
+const NOTE_COLUMNS = "id, opportunity_id, kind, body, pinned, author_id, created_at, updated_at";
+
+export async function listNotes(opportunityId: string): Promise<Note[]> {
+  const rows = must(
+    await db()
+      .from("nm_notes")
+      .select(NOTE_COLUMNS)
+      .eq("opportunity_id", opportunityId)
+      .order("pinned", { ascending: false })
+      .order("created_at", { ascending: false }),
+    "list notes",
+  );
+  return (rows ?? []) as Note[];
+}
+
+export async function addNote(input: {
+  opportunity_id: string;
+  body: string;
+  kind?: "note" | "knowledge";
+  author_id?: string | null;
+}): Promise<void> {
+  must(
+    await db().from("nm_notes").insert({
+      opportunity_id: input.opportunity_id,
+      body: input.body,
+      kind: input.kind ?? "note",
+      author_id: input.author_id ?? null,
+    }),
+    "add note",
+  );
+}
+
+export async function updateNote(
+  id: string,
+  patch: Partial<Pick<Note, "body" | "pinned">>,
+): Promise<void> {
+  must(
+    await db()
+      .from("nm_notes")
+      .update({ ...patch, updated_at: nowIso() })
+      .eq("id", id),
+    "update note",
+  );
+}
+
+export async function deleteNote(id: string): Promise<void> {
+  must(await db().from("nm_notes").delete().eq("id", id), "delete note");
+}
+
+// ---------- profile ----------
+
+export type StoredProfile = { profile: Profile; completed_at: string | null; updated_at: string | null };
+
+export async function getProfile(): Promise<StoredProfile> {
+  const row = must(
+    await db().from("nm_profile").select("data, completed_at, updated_at").eq("id", 1).maybeSingle(),
+    "read profile",
+  );
+  return {
+    profile: ProfileSchema.parse(row?.data ?? {}),
+    completed_at: row?.completed_at ?? null,
+    updated_at: row?.updated_at ?? null,
+  };
+}
+
+/** Saves the profile and keeps a version with a one-line summary of what changed. */
+export async function saveProfile(profile: Profile, summary: string): Promise<void> {
+  const current = await getProfile();
+  must(
+    await db()
+      .from("nm_profile")
+      .upsert({
+        id: 1,
+        data: profile,
+        completed_at: current.completed_at ?? nowIso(),
+        updated_at: nowIso(),
+      }),
+    "save profile",
+  );
+  must(
+    await db().from("nm_profile_versions").insert({ summary, data: profile }),
+    "save profile version",
+  );
+}
+
+export async function listProfileVersions(
+  limit = 5,
+): Promise<{ id: string; summary: string; created_at: string }[]> {
+  const rows = must(
+    await db()
+      .from("nm_profile_versions")
+      .select("id, summary, created_at")
+      .order("created_at", { ascending: false })
+      .limit(limit),
+    "list profile versions",
+  );
+  return rows ?? [];
+}
+
+// ---------- jobs ----------
+
+const JOB_COLUMNS =
+  "id, kind, opportunity_id, question_id, payload, status, attempts, run_after, started_at, " +
+  "finished_at, error, result, night, created_at";
+
+export async function enqueueJob(input: {
+  kind: JobKind;
+  opportunity_id?: string | null;
+  question_id?: string | null;
+  payload?: Record<string, unknown>;
+  night?: string | null;
+  run_after?: string;
+}): Promise<Job> {
+  const row = must(
+    await db()
+      .from("nm_jobs")
+      .insert({
+        kind: input.kind,
+        opportunity_id: input.opportunity_id ?? null,
+        question_id: input.question_id ?? null,
+        payload: input.payload ?? {},
+        night: input.night ?? null,
+        run_after: input.run_after ?? nowIso(),
+      })
+      .select(JOB_COLUMNS)
+      .single(),
+    "enqueue job",
+  );
+  return row as unknown as Job;
+}
+
+export async function listJobs(options: { statuses?: Job["status"][]; limit?: number } = {}) {
+  let query = db().from("nm_jobs").select(JOB_COLUMNS).order("created_at", { ascending: false });
+  if (options.statuses) query = query.in("status", options.statuses);
+  const rows = must(await query.limit(options.limit ?? 50), "list jobs");
+  return (rows ?? []) as unknown as Job[];
+}
+
+/**
+ * Takes the oldest job that is due. The conditional update makes the claim safe
+ * when two workers run at once: only one of them gets a row back.
+ */
+export async function claimNextJob(): Promise<Job | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const candidate = must(
+      await db()
+        .from("nm_jobs")
+        .select("id, attempts")
+        .eq("status", "queued")
+        .lte("run_after", nowIso())
+        .order("run_after", { ascending: true })
+        .limit(1)
+        .maybeSingle(),
+      "find job",
+    );
+    if (!candidate) return null;
+    const claimed = must(
+      await db()
+        .from("nm_jobs")
+        .update({ status: "running", started_at: nowIso(), attempts: candidate.attempts + 1 })
+        .eq("id", candidate.id)
+        .eq("status", "queued")
+        .select(JOB_COLUMNS),
+      "claim job",
+    );
+    if (claimed && claimed.length > 0) return claimed[0] as unknown as Job;
+  }
+  return null;
+}
+
+export async function finishJob(id: string, result: Record<string, unknown> = {}): Promise<void> {
+  must(
+    await db()
+      .from("nm_jobs")
+      .update({ status: "done", finished_at: nowIso(), result, error: null })
+      .eq("id", id),
+    "finish job",
+  );
+}
+
+/** Marks a job failed, or puts it back in the queue to try again later. */
+export async function failJob(id: string, error: string, retryAt?: string): Promise<void> {
+  must(
+    await db()
+      .from("nm_jobs")
+      .update(
+        retryAt
+          ? { status: "queued", run_after: retryAt, error: error.slice(0, 2000) }
+          : { status: "failed", finished_at: nowIso(), error: error.slice(0, 2000) },
+      )
+      .eq("id", id),
+    "fail job",
+  );
+}
+
+/** Jobs stuck in "running" (a function that timed out) go back to the queue or fail. */
+export async function releaseStuckJobs(olderThanMinutes = 12, maxAttempts = 3): Promise<number> {
+  const cutoff = new Date(Date.now() - olderThanMinutes * 60 * 1000).toISOString();
+  const stuck = must(
+    await db().from("nm_jobs").select("id, attempts").eq("status", "running").lt("started_at", cutoff),
+    "find stuck jobs",
+  );
+  for (const job of stuck ?? []) {
+    await failJob(
+      job.id,
+      "Timed out while running.",
+      job.attempts < maxAttempts ? nowIso() : undefined,
+    );
+  }
+  return stuck?.length ?? 0;
+}
+
+// ---------- usage and cost ----------
+
+export async function recordUsage(input: Omit<UsageRow, "id" | "created_at">): Promise<void> {
+  must(await db().from("nm_usage").insert(input), "record usage");
+}
+
+export async function listUsageSince(sinceIso: string): Promise<UsageRow[]> {
+  const rows = must(
+    await db()
+      .from("nm_usage")
+      .select(
+        "id, job_id, kind, model, input_tokens, output_tokens, cache_read_tokens, " +
+          "cache_write_tokens, searches, cost_usd, duration_ms, ok, error, night, created_at",
+      )
+      .gte("created_at", sinceIso)
+      .order("created_at", { ascending: false })
+      .limit(5000),
+    "list usage",
+  );
+  return ((rows ?? []) as unknown as UsageRow[]).map((r) => ({ ...r, cost_usd: Number(r.cost_usd) }));
+}
+
+export function monthStartIso(now = new Date()): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
+}
+
+export async function monthCostUsd(): Promise<number> {
+  const rows = must(
+    await db().from("nm_usage").select("cost_usd").gte("created_at", monthStartIso()).limit(10000),
+    "month cost",
+  );
+  return (rows ?? []).reduce((sum, r) => sum + Number(r.cost_usd), 0);
+}
+
+/** One look at the engine for the sidebar: is it working, paused, or up to date. */
+export type EngineGlance = {
+  state: "paused" | "working" | "idle" | "never";
+  last_run_at: string | null;
+};
+
+export async function getEngineGlance(): Promise<EngineGlance> {
+  const [paused, last, active] = await Promise.all([
+    db().from("nm_settings").select("value").eq("key", "engine_paused").maybeSingle(),
+    db()
+      .from("nm_usage")
+      .select("created_at")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    db()
+      .from("nm_jobs")
+      .select("id", { count: "exact", head: true })
+      .in("status", ["queued", "running"]),
+  ]);
+  const last_run_at = last.data?.created_at ?? null;
+  if (paused.data?.value === true) return { state: "paused", last_run_at };
+  if ((active.count ?? 0) > 0) return { state: "working", last_run_at };
+  return { state: last_run_at ? "idle" : "never", last_run_at };
+}
+
+// ---------- events ----------
+
+const EVENT_COLUMNS = "id, kind, opportunity_id, question_id, title, body, emailed_at, created_at";
+
+export async function addEvent(input: {
+  kind: EventKind;
+  title: string;
+  body?: string;
+  opportunity_id?: string | null;
+  question_id?: string | null;
+}): Promise<void> {
+  must(
+    await db().from("nm_events").insert({
+      kind: input.kind,
+      title: input.title,
+      body: input.body ?? "",
+      opportunity_id: input.opportunity_id ?? null,
+      question_id: input.question_id ?? null,
+    }),
+    "add event",
+  );
+}
+
+export async function listEvents(
+  options: { sinceIso?: string; unsentOnly?: boolean; limit?: number } = {},
+): Promise<EventRow[]> {
+  let query = db().from("nm_events").select(EVENT_COLUMNS).order("created_at", { ascending: false });
+  if (options.sinceIso) query = query.gte("created_at", options.sinceIso);
+  if (options.unsentOnly) query = query.is("emailed_at", null);
+  const rows = must(await query.limit(options.limit ?? 100), "list events");
+  return (rows ?? []) as EventRow[];
+}
+
+export async function markEventsEmailed(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  must(
+    await db().from("nm_events").update({ emailed_at: nowIso() }).in("id", ids),
+    "mark events emailed",
+  );
+}
+
+// ---------- settings ----------
+
+export type Settings = {
+  /** True stops all research until someone turns it back on. */
+  engine_paused: boolean;
+  /** Domains the engine never searches. */
+  blocked_domains: string[];
+  /** Dossiers the engine may build in one night. */
+  dossiers_per_night: number;
+  /** Open questions the engine may search in one night. */
+  questions_per_night: number;
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  engine_paused: false,
+  blocked_domains: [],
+  dossiers_per_night: 2,
+  questions_per_night: 6,
+};
+
+export async function getSettings(): Promise<Settings> {
+  const rows = must(await db().from("nm_settings").select("key, value"), "read settings");
+  const settings: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+  for (const row of rows ?? []) {
+    if (row.key in DEFAULT_SETTINGS) settings[row.key] = row.value;
+  }
+  return settings as Settings;
+}
+
+export async function setSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {
+  must(
+    await db().from("nm_settings").upsert({ key, value, updated_at: nowIso() }),
+    "save setting",
+  );
+}
