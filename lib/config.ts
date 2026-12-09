@@ -17,6 +17,8 @@ export const config = {
   resendKey: process.env.RESEND_API_KEY ?? "",
   emailFrom: process.env.EMAIL_FROM ?? "Next Move B <updates@nextmoveb.com>",
   appUrl: (process.env.APP_URL ?? "https://nextmoveb.com").replace(/\/+$/, ""),
+  /** Address the engine calls to start its own worker. It works whatever the state of the custom domain. */
+  workerUrl: (process.env.NM_WORKER_URL ?? "https://nextmoveb.vercel.app").replace(/\/+$/, ""),
 };
 
 export const emailEnabled = () => config.resendKey.length > 0;
