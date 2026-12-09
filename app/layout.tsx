@@ -4,13 +4,30 @@ import "@fontsource-variable/inter";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://nextmoveb.com"),
   title: { default: "Next Move B", template: "%s · Next Move B" },
-  description: "Research on where your next business could come from.",
+  description: "Distinct ways to make money, each researched until you can decide.",
   robots: { index: false, follow: false },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/favicon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
+  manifest: "/site.webmanifest",
+  openGraph: {
+    title: "Next Move B",
+    siteName: "Next Move B",
+    type: "website",
+    url: "https://nextmoveb.com",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Next Move B" }],
+  },
+  twitter: { card: "summary_large_image", title: "Next Move B", images: ["/og-image.png"] },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0A0D12",
+  themeColor: "#0a0d12",
   width: "device-width",
   initialScale: 1,
 };

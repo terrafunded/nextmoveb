@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { requestLinkAction } from "@/app/actions";
-import { Logo } from "@/components/shell";
+import { LogoStacked } from "@/components/shell";
 import { getMember } from "@/lib/auth";
 import { emailEnabled } from "@/lib/config";
 
@@ -17,8 +17,8 @@ export default async function LoginPage({
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="card flex w-full max-w-[420px] flex-col gap-5 p-6">
-        <Logo href="/login" />
+      <div className="card flex w-full max-w-[420px] flex-col gap-6 px-6 pt-10 pb-6">
+        <LogoStacked />
         <div>
           <h1 className="m-0 text-[22px] leading-7 font-bold">Sign in</h1>
           <p className="sm mt-1.5">

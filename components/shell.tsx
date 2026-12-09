@@ -10,33 +10,39 @@ import { NavLink } from "./nav-link";
 
 const ICON = { size: 18, strokeWidth: 1.75, "aria-hidden": true } as const;
 
-export function Logo({ href = "/opportunities" }: { href?: string }) {
+/**
+ * The brand's horizontal lockup. The files in /public/brand are the drawings
+ * themselves: they are shown as images and never recolored or rebuilt with a font.
+ */
+export function Logo({ href = "/opportunities", height = 28 }: { href?: string; height?: number }) {
+  const width = Math.round((height * 1017.07) / 200);
   return (
-    <Link
-      href={href}
-      aria-label="Next Move B, go to Opportunities"
-      className="flex items-center gap-2.5 px-2 py-1"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        width="22"
-        height="22"
-        fill="none"
-        stroke="#208EFF"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="10" />
-        <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-      </svg>
-      <span className="flex items-baseline gap-[5px]">
-        <span className="text-[15px] text-brand">Next</span>
-        <span className="text-[12px] font-light tracking-[0.12em] text-tx">MOVE</span>
-        <span className="text-[12px] font-semibold text-brand">B</span>
-      </span>
+    <Link href={href} aria-label="Next Move B" className="inline-flex items-center px-2 py-1">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/brand/nextmoveb-lockup-horizontal-on-dark.svg"
+        alt="Next Move B"
+        width={width}
+        height={height}
+        style={{ display: "block", width, height }}
+      />
     </Link>
+  );
+}
+
+/** The stacked lockup, for the sign-in screens. */
+export function LogoStacked({ width = 176 }: { width?: number }) {
+  const height = Math.round((width * 461.62) / 610.53);
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src="/brand/nextmoveb-lockup-stacked-on-dark.svg"
+      alt="Next Move B"
+      width={width}
+      height={height}
+      className="mx-auto"
+      style={{ display: "block", width, height }}
+    />
   );
 }
 
@@ -146,7 +152,7 @@ export function Shell({
       </aside>
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-bg/95 px-3 py-2 backdrop-blur md:hidden">
-        <Logo />
+        <Logo height={24} />
         <NavLink
           href="/engine"
           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-tx2"

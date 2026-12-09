@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { enterAction } from "@/app/actions";
-import { Logo } from "@/components/shell";
+import { LogoStacked } from "@/components/shell";
 import { peekAccessLink } from "@/lib/auth";
 
 export const metadata = { title: "Enter" };
@@ -12,8 +12,8 @@ export default async function EnterPage({ params }: { params: Promise<{ token: s
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="card flex w-full max-w-[420px] flex-col gap-5 p-6">
-        <Logo href="/login" />
+      <div className="card flex w-full max-w-[420px] flex-col gap-6 px-6 pt-10 pb-6">
+        <LogoStacked />
         {member ? (
           <>
             <div>

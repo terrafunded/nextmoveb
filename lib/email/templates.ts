@@ -14,7 +14,7 @@ import {
 
 /**
  * Email bodies. Tables and inline styles only, so they hold up in every mail
- * client: no style sheets, no images, no web fonts. Every email also has a
+ * client: no style sheets and no web fonts; the only image is the logo. Every email also has a
  * plain-text version. Everything that comes from data is escaped.
  */
 
@@ -123,11 +123,13 @@ function shell(options: { title: string; preheader: string; rows: string[] }): s
   );
 }
 
-function wordmark(): string {
+/** The horizontal lockup, as an image. Mail clients do not show SVG, so this is the PNG. */
+function wordmark(appUrl: string): string {
   return (
-    `<span style="font-family:${FONT};font-size:15px;line-height:22px;color:${C.brand};">Next</span>` +
-    `<span style="font-family:${FONT};font-size:12px;line-height:22px;font-weight:300;letter-spacing:0.12em;color:${C.tx};">&nbsp;MOVE</span>` +
-    `<span style="font-family:${FONT};font-size:12px;line-height:22px;font-weight:600;color:${C.brand};">&nbsp;B</span>`
+    `<a href="${esc(appUrl)}" style="text-decoration:none;">` +
+    `<img src="${esc(appUrl)}/brand/nextmoveb-lockup-horizontal-on-dark.png" width="163" height="32" alt="${esc(APP_NAME)}" ` +
+    `style="display:block;border:0;outline:none;width:163px;height:32px;font-family:${FONT};font-size:17px;line-height:32px;font-weight:700;color:${C.tx};">` +
+    `</a>`
   );
 }
 
@@ -363,7 +365,7 @@ export function renderUpdateEmail(input: UpdateEmailInput): RenderedEmail {
     preheader = contacts.map((c) => c.title).join(" · ");
   }
 
-  const rows: string[] = [wordmark(), heading(title, sub)];
+  const rows: string[] = [wordmark(appUrl), heading(title, sub)];
 
   for (const opportunity of opportunities) rows.push(opportunityCard(opportunity, appUrl));
   if (more > 0) {
@@ -482,7 +484,7 @@ export function renderSundaySummary(input: SummaryInput): RenderedEmail {
       : `${fresh} ${plural(fresh, "opportunity", "opportunities")} became ready this week.`) +
     ` ${inWork} of ${input.workingLimit} in work.`;
 
-  const rows: string[] = [wordmark(), heading(subject, sub)];
+  const rows: string[] = [wordmark(appUrl), heading(subject, sub)];
 
   // What needs the member.
   rows.push(
