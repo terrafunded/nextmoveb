@@ -48,6 +48,24 @@ export function pathLabel(goal: number | null | undefined): string {
   return goal && goal > 0 ? `PATH TO ${shortMoney(goal)} A YEAR` : CARD_LABELS.keep;
 }
 
+/** The same six lines, as they read on the card of the Opportunities page. */
+export const CARD_TITLES = {
+  you_would: "You would",
+  why_it_pays: "Why it pays",
+  keep: "Path to your goal",
+  away: "If you leave for two weeks",
+  main_difficulty: "Main difficulty",
+  next_step: "Next step",
+  what_it_takes: "What it would take",
+  keeps: "What your role keeps",
+  money: "The money",
+  access: "Your access",
+} as const;
+
+export function pathTitle(goal: number | null | undefined): string {
+  return goal && goal > 0 ? `Path to ${shortMoney(goal)} a year` : CARD_TITLES.keep;
+}
+
 export const AWAY_LABEL: Record<AwayVerdict, string> = {
   keeps_running: "Keeps running",
   slows: "Slows down",

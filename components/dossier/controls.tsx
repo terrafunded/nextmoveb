@@ -83,7 +83,7 @@ export function SetAsideForm({ id, onClose }: { id: string; onClose: () => void 
       <form action={send} className="flex flex-col gap-2">
         <input type="hidden" name="id" value={id} />
         <label className="flex flex-col gap-1.5">
-          <span className="lbl">Another reason</span>
+          <span className="cap">Another reason</span>
           <input
             className="field"
             name="other"

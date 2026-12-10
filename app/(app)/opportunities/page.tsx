@@ -1,10 +1,10 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { OpportunityCard } from "@/components/opportunity/opportunity-card";
-import { Empty, PageHeader, Pill, money } from "@/components/ui";
+import { OpportunitiesHead } from "@/components/opportunity/page-head";
+import { Empty, Pill } from "@/components/ui";
 import { requireMember } from "@/lib/auth";
 import { getEngineGlance, getProfile, listOpportunities } from "@/lib/db";
-import { WORKING_LIMIT, type Opportunity } from "@/lib/types";
+import type { Opportunity } from "@/lib/types";
 import { LANE_LABEL, NO_QUOTA_NOTE } from "@/lib/vocab";
 
 export const metadata = { title: "Opportunities" };
@@ -16,34 +16,6 @@ function byNewest(a: Opportunity, b: Opportunity): number {
   const unseen = Number(!b.seen_at) - Number(!a.seen_at);
   if (unseen !== 0) return unseen;
   return time(b.ready_at ?? b.created_at) - time(a.ready_at ?? a.created_at);
-}
-
-function Figure({
-  label,
-  value,
-  sub,
-  href,
-}: {
-  label: string;
-  value: ReactNode;
-  sub?: ReactNode;
-  href?: string;
-}) {
-  const body = (
-    <>
-      <p className="lbl">{label}</p>
-      <span className="num text-[22px] leading-7 font-bold">{value}</span>
-      {sub ? <span className="sm num">{sub}</span> : null}
-    </>
-  );
-  const className = "card flex flex-col gap-1 px-5 py-4";
-  return href ? (
-    <Link href={href} className={className} style={{ color: "#F2F4F7" }}>
-      {body}
-    </Link>
-  ) : (
-    <div className={className}>{body}</div>
-  );
 }
 
 export default async function OpportunitiesPage() {
@@ -65,6 +37,7 @@ export default async function OpportunitiesPage() {
   const goal = profileSaved ? stored.profile.annual_income_goal : null;
   const enough = stored.profile.enough_income;
   const goalSet = goal != null && goal > 0;
+  const rules = [...stored.profile.deal_breakers, ...stored.profile.preferences];
 
   // The note goes on every card after the first one with the same mechanism.
   const seenMechanisms = new Set<string>();
@@ -85,44 +58,17 @@ export default async function OpportunitiesPage() {
 
   return (
     <div className="page">
-      <PageHeader
-        title="Opportunities"
-        sub="What you would do, why it pays, and what is still unknown. The rest is in each dossier."
+      <OpportunitiesHead
+        ready={ready.length}
+        unseen={unseen}
+        goal={goalSet ? goal : null}
+        enough={enough}
+        working={working.length}
+        inMarket={inMarket}
       />
 
-      <div
-        className="grid gap-4"
-        style={{ gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))" }}
-      >
-        <Figure
-          label="Ready for you"
-          value={ready.length}
-          sub={ready.length === 0 ? "Nothing yet" : unseen > 0 ? `${unseen} new` : "None new"}
-        />
-        <Figure
-          label="Your goal"
-          href="/profile"
-          value={goalSet ? `${money(goal)} a year` : "Not set yet"}
-          sub={
-            goalSet ? (
-              enough != null && enough > 0 ? (
-                `Enough: ${money(enough)}`
-              ) : undefined
-            ) : (
-              <span className="font-semibold text-brandtx">Set it in My profile</span>
-            )
-          }
-        />
-        <Figure
-          label="Working on"
-          href="/working"
-          value={`${working.length} of ${WORKING_LIMIT}`}
-          sub={inMarket > 0 ? `${inMarket} in the market` : undefined}
-        />
-      </div>
-
       {cards.length > 0 ? (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-6">
           {cards.map(({ opportunity, sameMechanism }) => (
             <OpportunityCard
               key={opportunity.id}
@@ -130,6 +76,7 @@ export default async function OpportunitiesPage() {
               workingCount={working.length}
               sameMechanism={sameMechanism}
               goal={goalSet ? goal : null}
+              rules={rules}
             />
           ))}
         </div>

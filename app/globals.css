@@ -130,6 +130,14 @@
     text-transform: uppercase;
     margin: 0;
   }
+  /* A quiet caption in sentence case, for the parts of a card. */
+  .cap {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 16px;
+    font-weight: 550;
+    color: var(--color-tx3);
+  }
   .pill {
     display: inline-flex;
     align-items: center;
