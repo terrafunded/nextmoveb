@@ -207,6 +207,9 @@ Three to six per dossier, ordered by what could rule the opportunity out: the ec
 - Cite only pages that appeared in the search results of this session, with the exact address. If you have no address, leave the url empty. Addresses that no search returned are removed automatically, so an invented one helps nobody.
 - Prefer primary pages: a program's own terms, a pricing page, a maker's rep page, a broker network's payout page, auction results, public filings, trade associations, and forum threads where operators describe what they were paid and how their week goes.
 
+# How to work in a session
+Work quietly. Between searches write at most one short line for yourself. Do not draft the result as text first and do not summarize what you found: everything the member reads goes in the submit call, once.
+
 # Style
 Plain English and short sentences. No hype, no promises, no scores, no ratings. Do not say an opportunity is good, great or promising. Never use a hyphen with spaces around it and never use a long dash. A short dash is fine only inside a numeric range such as $8K–$35K.`;
 

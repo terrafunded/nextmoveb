@@ -69,13 +69,14 @@ export type SessionResult = {
 // ---------- prices ----------
 
 /** Dollars per million tokens. */
-const PRICES: { prefix: string; input: number; output: number }[] = [
-  { prefix: "claude-sonnet-5-5", input: 2, output: 10 },
+const PRICES: { prefix: string; input: number; output: number; cacheRead?: number }[] = [
+  { prefix: "claude-sonnet-5-5", input: 2, output: 10, cacheRead: 0.1 },
   { prefix: "claude-opus-5-5", input: 4, output: 20 },
   { prefix: "claude-haiku-5-5", input: 0.1, output: 0.5 },
 ];
 const FALLBACK_PRICE = PRICES[0];
 const SEARCH_PRICE_USD = 0.01;
+/** Used when a model has no cache read price of its own. */
 const CACHE_READ_FACTOR = 0.1;
 const CACHE_WRITE_FACTOR = 1.25;
 
@@ -91,7 +92,7 @@ export function costUsd(model: string, totals: Totals): number {
   const price = PRICES.find((p) => model.startsWith(p.prefix)) ?? FALLBACK_PRICE;
   const tokens =
     (totals.input * price.input +
-      totals.cacheRead * price.input * CACHE_READ_FACTOR +
+      totals.cacheRead * (price.cacheRead ?? price.input * CACHE_READ_FACTOR) +
       totals.cacheWrite * price.input * CACHE_WRITE_FACTOR +
       totals.output * price.output) /
     1_000_000;
@@ -202,6 +203,8 @@ function anthropic(): Anthropic {
 
 const MAX_CONTINUATIONS = 4;
 const MAX_CORRECTIONS = 1;
+/** The most output a turn gets when it was cut for length and has to run again. */
+const MAX_TOKENS_CEILING = 96_000;
 
 function toSessionError(error: unknown, timedOut: boolean, budgetMs: number): SessionError {
   if (timedOut) {
@@ -256,7 +259,12 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: input.user }];
   let continuations = 0;
   let corrections = 0;
-  let forced = false;
+  // Thinking and the answer share one output limit, so it can grow once.
+  let maxTokens = input.maxTokens;
+  let grown = false;
+  // True once the model has been told to submit. This model does not accept a
+  // forced tool call (tool_choice "tool" or "any" is a 400), so it is asked in words.
+  let asked = false;
   let useCache = true;
   let failure: string | null = null;
   // The stream in flight, kept so a cut session can still report what it read.
@@ -269,12 +277,11 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
       const stream = api.messages.stream(
         {
           model,
-          max_tokens: input.maxTokens,
+          max_tokens: maxTokens,
           system: input.system,
           messages,
           tools,
           ...(useCache ? { cache_control: { type: "ephemeral" as const } } : {}),
-          ...(forced ? { tool_choice: { type: "tool" as const, name: input.tool.name } } : {}),
         },
         { signal: controller.signal },
       );
@@ -301,10 +308,18 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
           block.type === "tool_use" && block.name === input.tool.name,
       );
 
-      if (submit) {
-        if (message.stop_reason === "max_tokens") {
+      if (message.stop_reason === "max_tokens") {
+        // The turn was cut by the output limit, with or without a half-written
+        // submission. Run the same turn again with twice the room, once.
+        if (grown || maxTokens >= MAX_TOKENS_CEILING) {
           throw new SessionError("The model ran out of output tokens while writing its answer.");
         }
+        grown = true;
+        maxTokens = Math.min(maxTokens * 2, MAX_TOKENS_CEILING);
+        continue;
+      }
+
+      if (submit) {
         const problems = input.validate ? input.validate(submit.input) : [];
         if (problems.length === 0) {
           const output = structuredClone(submit.input);
@@ -340,19 +355,15 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
           }));
         messages.push({ role: "assistant", content: assistantContent });
         messages.push({ role: "user", content: results });
-        forced = true;
+        asked = true;
         continue;
       }
 
       if (message.stop_reason === "refusal") {
         throw new SessionError("The model declined this request.");
       }
-      if (forced) {
-        throw new SessionError(
-          `The model did not call ${input.tool.name} (stop reason: ${message.stop_reason ?? "none"}).`,
-        );
-      }
       if (message.stop_reason === "pause_turn") {
+        // A long turn with searches: sent back as it is, the model carries on.
         if (continuations >= MAX_CONTINUATIONS) {
           throw new SessionError("The turn was paused too many times.", "transient");
         }
@@ -360,8 +371,14 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
         messages.push({ role: "assistant", content: assistantContent });
         continue;
       }
+      if (asked) {
+        throw new SessionError(
+          `The model did not call ${input.tool.name} (stop reason: ${message.stop_reason ?? "none"}).`,
+          "not_ready",
+        );
+      }
 
-      // The model stopped without submitting: ask once, this time forcing the tool.
+      // The model stopped without submitting: ask once, in words.
       if (message.content.length > 0) {
         messages.push({ role: "assistant", content: assistantContent });
       }
@@ -369,7 +386,7 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
         role: "user",
         content: `Call ${input.tool.name} now with your complete result. Do not search again and do not reply with text.`,
       });
-      forced = true;
+      asked = true;
     }
   } catch (error) {
     // A stream that was cut still reports what it had read.

@@ -114,7 +114,7 @@ async function runScout(job: Job, budgetMs: number): Promise<JobResult> {
     user: scoutPrompt({ count: wanted, existing, held, plan }),
     tool: SCOUT_TOOL,
     maxSearches: SEARCHES.scout,
-    maxTokens: 6000,
+    maxTokens: 24000,
     blockedDomains: settings.blocked_domains,
     budgetMs,
   });
@@ -179,7 +179,7 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     user: dossierPrompt({ opportunity, own }),
     tool: DOSSIER_TOOL,
     maxSearches: SEARCHES.dossier,
-    maxTokens: 14000,
+    maxTokens: 48000,
     blockedDomains: settings.blocked_domains,
     knownUrls: urlsIn(opportunity.lead),
     budgetMs,
@@ -295,7 +295,7 @@ async function runDossierRefresh(job: Job, budgetMs: number): Promise<JobResult>
     user: refreshPrompt({ opportunity, questions, knowledge }),
     tool: REFRESH_TOOL,
     maxSearches: 0,
-    maxTokens: 12000,
+    maxTokens: 32000,
     knownUrls: urlsIn([
       opportunity.lead,
       opportunity.card,
@@ -390,7 +390,7 @@ async function runQuestion(job: Job, budgetMs: number): Promise<JobResult> {
     user: questionPrompt({ opportunity, question }),
     tool: ANSWER_TOOL,
     maxSearches: SEARCHES.question,
-    maxTokens: 3000,
+    maxTokens: 12000,
     blockedDomains: settings.blocked_domains,
     budgetMs,
   });
@@ -476,7 +476,7 @@ async function runContactKit(job: Job, budgetMs: number): Promise<JobResult> {
     }),
     tool: CONTACT_TOOL,
     maxSearches: 0,
-    maxTokens: 2500,
+    maxTokens: 10000,
     budgetMs,
     validate: (output) => {
       const kit = parseContact(output);
