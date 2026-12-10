@@ -1,6 +1,6 @@
 import "server-only";
 import { db, must } from "@/lib/supabase";
-import type { JobKind, Status } from "@/lib/types";
+import { LANES, type JobKind, type Lane, type Status } from "@/lib/types";
 
 /**
  * Queries only the engine needs. Column names come from sql/001_nm_schema.sql.
@@ -82,6 +82,8 @@ export type OpportunityBrief = {
   title: string;
   mechanism: string;
   industry: string;
+  /** The lane stored with the lead. Null when it was never placed. */
+  lane: Lane | null;
   status: Status;
   origin: "engine" | "member";
   set_aside_reason: string | null;
@@ -95,13 +97,16 @@ export async function listOpportunityBriefs(): Promise<OpportunityBrief[]> {
     await db()
       .from("nm_opportunities")
       .select(
-        "id, title, mechanism, industry, status, origin, set_aside_reason, rejected_reason, created_at",
+        "id, title, mechanism, industry, status, origin, set_aside_reason, rejected_reason, created_at, lane:lead->>lane",
       )
       .order("created_at", { ascending: true })
       .limit(1000),
     "list opportunity briefs",
   );
-  return (rows ?? []) as unknown as OpportunityBrief[];
+  return ((rows ?? []) as unknown as (Omit<OpportunityBrief, "lane"> & { lane: unknown })[]).map((row) => ({
+    ...row,
+    lane: (LANES as readonly unknown[]).includes(row.lane) ? (row.lane as Lane) : null,
+  }));
 }
 
 /** What the member wrote under "I know this business". */

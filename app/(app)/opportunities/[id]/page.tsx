@@ -18,11 +18,13 @@ import {
   RulesToCheck,
   SixQuestions,
   Sources,
+  TryCost,
   UncertainAndLadder,
   WhoDoesWhat,
   WhoTried,
+  Work,
 } from "@/components/opportunity/dossier-sections";
-import { IndustryPill } from "@/components/opportunity/opportunity-card";
+import { IndustryPill, LanePill, rulesOf } from "@/components/opportunity/pills";
 import { Pill } from "@/components/ui";
 import { requireMember } from "@/lib/auth";
 import {
@@ -66,7 +68,7 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
   const backToWorking = opportunity.status === "working";
   const setAside = opportunity.status === "set_aside";
   const { dossier, card } = opportunity;
-  const minimum = stored.completed_at ? stored.profile.min_keep_per_deal : null;
+  const goal = stored.completed_at ? stored.profile.annual_income_goal : null;
 
   return (
     <div className="page">
@@ -83,6 +85,7 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="flex min-w-0 flex-col gap-2" style={{ flex: "1 1 480px" }}>
           <div className="flex flex-wrap items-center gap-2">
+            <LanePill lane={opportunity.lead.lane} />
             {opportunity.mechanism ? <Pill tone="dim">{opportunity.mechanism}</Pill> : null}
             {opportunity.industry ? <IndustryPill>{opportunity.industry}</IndustryPill> : null}
             <Pill tone="blue">{STAGE_LABEL[opportunity.stage]}</Pill>
@@ -128,7 +131,9 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
           <div className="flex flex-wrap items-start gap-6">
             <div className="flex min-w-0 flex-col gap-6" style={{ flex: "3 1 480px" }}>
               <SixQuestions answers={dossier.six_questions} />
-              <Money money={dossier.money} minimum={minimum} />
+              <Money money={dossier.money} goal={goal} />
+              <Work work={dossier.work} />
+              <TryCost cost={dossier.try_cost} />
               <Effort effort={dossier.effort} />
               <WhoTried attempts={dossier.who_tried} />
               <RulesToCheck text={dossier.rules_to_check} />
@@ -136,7 +141,12 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
             </div>
 
             <div className="flex min-w-0 flex-col gap-6" style={{ flex: "2 1 340px" }}>
-              <UncertainAndLadder uncertain={card.uncertain} ladder={dossier.evidence_ladder} />
+              <UncertainAndLadder
+                uncertain={card.uncertain}
+                away={card.away}
+                fit={rulesOf(opportunity)}
+                ladder={dossier.evidence_ladder}
+              />
               <QuestionsPanel opportunity={opportunity} questions={questions} />
               <ContactPanel opportunity={opportunity} />
               <CheckPanel opportunity={opportunity} />

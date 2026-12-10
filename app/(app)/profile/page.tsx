@@ -1,8 +1,10 @@
 import { requireMember } from "@/lib/auth";
 import { emailEnabled } from "@/lib/config";
-import { getProfile, listProfileVersions } from "@/lib/db";
+import { getProfile, getSettings, listProfileVersions } from "@/lib/db";
 import type { Profile } from "@/lib/types";
+import { suggestedRules } from "./data";
 import { ProfileForm, type Version } from "./profile-form";
+import type { Suggestion } from "./state";
 
 export const metadata = { title: "My profile" };
 
@@ -12,18 +14,40 @@ function hasAnyValue(profile: Profile): boolean {
   return (
     [
       profile.annual_income_goal,
-      profile.min_keep_per_deal,
-      profile.months_without_pay,
+      profile.enough_income,
       profile.capital,
-      profile.research_budget,
+      profile.max_debt,
+      profile.months_without_pay,
       profile.hours_per_week,
+      profile.research_budget,
+      profile.business_income,
     ].some((n) => n != null) ||
     [profile.location, profile.business_name, profile.business_description, profile.more].some(
       (s) => s.length > 0,
     ) ||
-    profile.contacts.length > 0 ||
-    profile.stop_doing.length > 0
+    [
+      profile.contacts,
+      profile.deal_breakers,
+      profile.preferences,
+      profile.keep,
+      profile.strengths,
+      profile.enjoys,
+    ].some((list) => list.length > 0)
   );
+}
+
+/** Suggested rules need the set-aside reasons; a failed read must not take the page down. */
+async function readSuggestions(profile: Profile): Promise<Suggestion[]> {
+  try {
+    const settings = await getSettings();
+    const dismissed = Array.isArray(settings.dismissed_suggestions)
+      ? settings.dismissed_suggestions.filter((item): item is string => typeof item === "string")
+      : [];
+    return await suggestedRules(profile, dismissed);
+  } catch (error) {
+    console.error("profile page: suggestions failed", error instanceof Error ? error.message : error);
+    return [];
+  }
 }
 
 export default async function ProfilePage({
@@ -37,6 +61,8 @@ export default async function ProfilePage({
     getProfile(),
     listProfileVersions(200),
   ]);
+
+  const suggestions = stored.completed_at ? await readSuggestions(stored.profile) : [];
 
   // Newest first; the oldest one is version 1.
   const versions: Version[] = allVersions
@@ -54,6 +80,7 @@ export default async function ProfilePage({
         saved={saved === "1"}
         emailOn={emailEnabled()}
         versions={versions}
+        suggestions={suggestions}
       />
     </div>
   );

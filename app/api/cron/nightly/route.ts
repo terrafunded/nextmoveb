@@ -2,7 +2,7 @@ import { sendSundaySummary } from "@/lib/email/notify";
 import { startResearch } from "@/lib/engine";
 import { isAuthorized } from "@/lib/engine/token";
 
-export const maxDuration = 300;
+export const maxDuration = 800;
 
 /** Plans the night's research. On Sundays (UTC) it also sends the weekly summary. */
 export async function GET(request: Request): Promise<Response> {

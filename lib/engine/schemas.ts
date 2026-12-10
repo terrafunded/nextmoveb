@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  AWAY_VERDICTS,
   BACKINGS,
   CardSchema,
   ContactKitSchema,
@@ -7,6 +8,7 @@ import {
   INCOME_KINDS,
   INPUT_ORIGINS,
   LADDER_STATES,
+  LANES,
   LeadSchema,
   ROLE_TAGS,
   ROUTES,
@@ -16,11 +18,12 @@ import {
   type Card,
   type ContactKit,
   type Dossier,
+  type Lane,
   type Lead,
   type Route,
   type Source,
 } from "@/lib/types";
-import { LADDER_RUNGS, SIX_QUESTIONS, STARTING_MECHANISMS } from "@/lib/vocab";
+import { LADDER_RUNGS, LANE_LINE, SIX_QUESTIONS, STARTING_MECHANISMS } from "@/lib/vocab";
 import type { SubmitTool } from "./anthropic";
 
 /**
@@ -92,9 +95,16 @@ const uncertainState: Json = {
     "open: no evidence yet. to_confirm: it rests on something about the member that is not confirmed. partly_backed: some evidence, not enough to decide. backed: evidence for the member's own role.",
 };
 
+const lane: Json = {
+  type: "string",
+  enum: [...LANES],
+  description: `The lane this niche belongs to. ${LANES.map((l) => `${l}: ${LANE_LINE[l]}`).join(" ")}`,
+};
+
 // ---------- scout ----------
 
 const leadItem = obj("One new niche.", {
+  lane,
   title: str(
     "Action phrase in the member's voice that names the niche, for example 'Refer sellers of used CNC machines from shops that are closing'. No company names.",
   ),
@@ -102,16 +112,18 @@ const leadItem = obj("One new niche.", {
     `How the money is made. Use one of these names when it fits: ${STARTING_MECHANISMS.map((m) => m.name).join(", ")}. Otherwise a short new name.`,
   ),
   industry: str("The industry, two or three words, for example 'Used machinery'."),
-  pitch: str("Two sentences: what the niche is and why it could suit this member."),
-  you_would: str("What the member would do. One sentence starting with a verb."),
+  pitch: str("Two sentences: what the niche is and why it could suit this member and their rules."),
+  you_would: str("What the member would do in a normal week. One sentence starting with a verb."),
   partner_would: str(
     "What the specialist or partner would do, and what kind of firm it is. 'No partner needed.' when there is none.",
   ),
   client_pays_for: str("What is bought, and who the money goes to."),
   you_get_paid: str("Who pays the member, when, and under which conditions, as far as it is known."),
-  why_it_pays: str("Who pays and why the amount per deal is large."),
+  why_it_pays: str("Who pays, why they pay it, and whether it is paid once per deal or comes back every month."),
   first_evidence: str("What you found that shows this business exists. One or two sentences."),
-  unknown: str("What is still unknown and matters most, starting with the money for the member's role."),
+  unknown: str(
+    "What is still unknown and matters most: the money for the member's role, whether it would run without them, and what it needs (capital, debt, time before the first payment) when the profile sets no limit.",
+  ),
   sources,
 });
 
@@ -142,30 +154,44 @@ const uncertainLine = (what: string): Json =>
     note: str("A few words on what it rests on, for example 'rests on your plant and facility clients'."),
   });
 
-const cardSchema = obj("The five lines the member reads first. Short: each line fits on a phone.", {
-  you_would: str("What the member would do. One sentence starting with a verb."),
-  why_it_pays: str("Who pays and why the amount is large. One or two short sentences."),
+const cardSchema = obj("The lines the member reads first. Short: each line fits on a phone.", {
+  you_would: str(
+    "What the member would do in a normal week once it is running, in plain terms. One or two sentences starting with a verb.",
+  ),
+  why_it_pays: str("Who pays and why they pay it. One or two short sentences."),
   keep: obj(
-    "What the member could keep. The amount itself is given once, in dossier.money.keep.",
+    "The path to the member's yearly goal. The amount itself is given once, in dossier.money.keep.",
     {
       text: str(
-        "One or two sentences: what is known, and whose figure it is. When the only figures are another party's, say so plainly.",
+        "One or two sentences: what is known that this role keeps per unit (per client per month, per deal, per year), and whose figure it is. When the only figures are another party's, say so plainly.",
       ),
       warning: nullableStr(
-        "Only when a figure for the member's own role is partly or fully below their minimum per deal, for example 'Partly below your $25,000 minimum.' Otherwise null.",
+        "One plain fact about the path, only when it matters, for example 'Needs about 40 clients, which is a lot for a team of two.' Otherwise null.",
       ),
       scenario: nullableStr(
-        "When the amount is null: one sentence of arithmetic that starts from the member's minimum per deal, for example 'To keep $25,000 from one referral at a 10% share, the dealer's margin would have to be $250,000.' Null when there is an amount.",
+        "Always write it: one or two sentences of arithmetic with the volume it takes to reach the member's yearly goal, for example '20 clients at $2,500 a month after direct costs, less $8,000 a month of overhead, leaves $504,000 a year.' It is arithmetic, not a forecast.",
       ),
     },
   ),
-  main_difficulty: str("The one thing that makes this deal hard to get or to close. One sentence."),
+  away: obj("What happens if the member steps away for two weeks once the business is working.", {
+    verdict: {
+      type: "string",
+      enum: [...AWAY_VERDICTS],
+      description:
+        "keeps_running: sales and delivery go on without the owner. slows: what is in motion continues, new business waits. stops: the business needs the owner to sell or deliver. unknown: no source shows how operators run it.",
+    },
+    text: str(
+      "One or two sentences on what keeps going and what stops, based on how real operators of this model run it. With unknown, say what is not known.",
+    ),
+    backing,
+  }),
+  main_difficulty: str("The one thing that makes this hard to get going or to keep going. One sentence."),
   next_step: obj("The one action that would reduce the decisive uncertainty.", {
     text: str("A concrete action, for example 'Ask 2 dealers what they paid on recent referrals.'"),
     route,
   }),
   uncertain: obj("The decisive uncertainty.", {
-    money: uncertainLine("Whether the member's own role can reach their minimum."),
+    money: uncertainLine("Whether the member's own role can reach their yearly goal."),
     access: uncertainLine("Whether the member can reach the sellers, buyers or clients it needs."),
     check_first: {
       type: "string",
@@ -214,7 +240,7 @@ const dossierSchema = obj("Everything behind the card.", {
     ),
     keep: obj("What the member keeps.", {
       amount: nullableStr(
-        "A figure such as '$8K–$35K per sale', only when a source shows what someone in the member's same role was paid. Otherwise null. Never an estimate.",
+        "What this role keeps per unit, such as '$2K–$4K a month per client' or '$8K–$35K per sale', only when a source shows what someone in the member's same role was paid or keeps. Always say the unit. Otherwise null. Never an estimate.",
       ),
       reason: str(
         "With an amount: what it is before or after which costs. With null: why it cannot be said yet, in one sentence.",
@@ -223,15 +249,15 @@ const dossierSchema = obj("Everything behind the card.", {
       role,
     }),
     scenario: obj(
-      "Arithmetic that shows what would have to be true to reach the member's minimum per deal. Required when the amount is null.",
+      "The path to the member's yearly goal: arithmetic that shows the volume it would take. Always required. It is not a forecast.",
       {
         text: str(
-          "One or two sentences of arithmetic starting from the member's minimum. Empty string when there is an amount and no scenario is needed.",
+          "One or two sentences of arithmetic that end at the yearly goal: how many clients or deals a year, at what each leaves, less which costs.",
         ),
         inputs: arr(
           "Every number used in the arithmetic.",
           obj("One input.", {
-            label: str("The number and what it is, for example '$25,000 minimum' or '10% share'."),
+            label: str("The number and what it is, for example '$500,000 yearly goal' or '$2,500 a month per client'."),
             origin: {
               type: "string",
               enum: [...INPUT_ORIGINS],
@@ -245,7 +271,8 @@ const dossierSchema = obj("Everything behind the card.", {
     kind_of_income: {
       type: "string",
       enum: [...INCOME_KINDS],
-      description: "once: paid once per deal. recurring: comes back every year.",
+      description:
+        "once: paid once per deal. recurring: comes back every month or every year from the same clients or assets.",
     },
   }),
   effort: obj("Effort to get paid once. 'Not known' is a valid value.", {
@@ -253,6 +280,34 @@ const dossierSchema = obj("Everything behind the card.", {
     proposals: backed("Proposals needed."),
     months: backed("Months until the first payment."),
     fall_through: backed("Share of deals that fall through."),
+  }),
+  work: obj("What the member would actually do. One to three plain sentences each. 'Not known' is a valid answer.", {
+    to_start: str(
+      "What they would have to learn, build, sell or hire to get it going, what carries over from what they already know and what is new.",
+    ),
+    normal_week: str("Their own tasks in a normal week once it is running, and what others do."),
+    when_it_breaks: str("Who answers when something goes wrong, and how often the owner is interrupted."),
+    two_weeks_away: str("What keeps running and what stops if they step away for two weeks."),
+    to_grow: str("What grows besides revenue when it grows: people, capital, support, complexity."),
+  }),
+  try_cost: obj("What a first test costs and what stays behind if it fails. 'Not known' is a valid answer.", {
+    to_test: str("The money a first, bounded test would take."),
+    most_you_can_lose: str("The most that test can lose."),
+    first_signal: str("How long until a first commercial signal, and what that signal is."),
+    if_it_fails: str(
+      "What stays behind if it does not sell: leases, staff, inventory, debt, contracts. 'Nothing' when that is true.",
+    ),
+    depends_on: str("Whether it leans on one client, one supplier, one platform or one person."),
+  }),
+  rules: obj("The opportunity against the member's own rules. List only what the evidence shows.", {
+    breaks: arr(
+      "Each deal-breaker from the profile that the research shows this breaks, written as '<the member's rule>: <why, in one sentence>'. Empty when it breaks none. Any entry means outcome reject.",
+      str("One deal-breaker and why it is broken."),
+    ),
+    bends: arr(
+      "Each preference from the profile that this bends, written as '<the preference>: <why, in one sentence>'. Empty when it fits them all.",
+      str("One preference and why it is bent."),
+    ),
   }),
   who_tried: arr(
     "People who tried this and it did not work. Empty when you searched and found none.",
@@ -316,9 +371,12 @@ export const DOSSIER_TOOL: SubmitTool = {
         type: "string",
         enum: ["ready", "reject"],
         description:
-          "ready: the dossier can be shown. reject: no real business was found, the role is not open to a newcomer, it needs more capital than the member has, or it is plainly work the member wants to stop doing.",
+          "ready: the dossier can be shown. reject: it breaks a deal-breaker, no real business was found, the role is not open to a newcomer, it plainly exceeds a limit the profile sets, or the arithmetic shows the yearly goal is out of reach. Bending a preference is not a reason to reject.",
       },
-      reject_reason: str("For reject: the reason in one sentence. Empty for ready."),
+      reject_reason: str(
+        "For reject: the reason in one sentence. When a deal-breaker is broken it starts 'Breaks a deal-breaker: ' and names the rule. Empty for ready.",
+      ),
+      lane,
       title: str("The title, sharpened if the research made the niche more precise."),
       mechanism: str(
         `How the money is made. Use one of these names when it fits: ${STARTING_MECHANISMS.map((m) => m.name).join(", ")}. Otherwise a short new name.`,
@@ -327,7 +385,7 @@ export const DOSSIER_TOOL: SubmitTool = {
       card: cardSchema,
       dossier: dossierSchema,
       questions: arr(
-        "Three to six open questions. The ones that could rule the opportunity out come first, starting with the economics.",
+        "Three to six open questions, ordered by what could rule the opportunity out: the economics of the path first, then whether it runs without the owner, then access.",
         questionItem,
       ),
       contact_kit: contactKitSchema,
@@ -349,7 +407,7 @@ export const REFRESH_TOOL: SubmitTool = {
         questionItem,
       ),
       what_changed: str(
-        "One sentence on what the new information changed about the money or the access. Empty when it changed nothing.",
+        "One sentence on what the new information changed about the money, the access, running without the owner or the member's rules. Empty when it changed nothing.",
       ),
     },
     required: ["card", "dossier", "new_questions", "what_changed"],
@@ -452,10 +510,12 @@ export function parseQuestions(value: unknown, limit = 6): ParsedQuestion[] {
   ].slice(0, limit);
 }
 
-/** The card takes its amount from the dossier, so the two can never disagree. */
+/**
+ * The card takes from the dossier what both state, so the two can never
+ * disagree: the amount, the kind of income and the preferences it bends.
+ */
 export function alignCard(card: Card, dossier: Dossier): Card {
   const keep = dossier.money.keep;
-  const scenario = keep.amount ? null : (card.keep.scenario ?? (dossier.money.scenario.text || null));
   const money =
     !keep.amount && card.uncertain.money.state === "backed"
       ? { ...card.uncertain.money, state: "partly_backed" as const }
@@ -467,10 +527,27 @@ export function alignCard(card: Card, dossier: Dossier): Card {
       amount: keep.amount,
       backing: keep.backing,
       role: keep.role,
-      scenario,
+      scenario: card.keep.scenario ?? (dossier.money.scenario.text || null),
     },
+    income_kind: dossier.money.kind_of_income,
+    away: { ...card.away, text: card.away.text || dossier.work.two_weeks_away },
+    rules: { bends: dossier.rules.bends },
     uncertain: { ...card.uncertain, money },
   };
+}
+
+/** "<rule>: <why>" as the model writes it, turned into the reason stored with a dropped lead. */
+export function breakReason(breaks: string[]): string {
+  const written = breaks.map((entry) => entry.trim()).filter((entry) => entry.length > 0);
+  const first = written[0];
+  if (!first) return "";
+  const cut = first.indexOf(": ");
+  const rule = (cut > 0 ? first.slice(0, cut) : first).replace(/[.\s]+$/, "");
+  const reason = cut > 0 ? first.slice(cut + 2).trim().replace(/[.\s]+$/, "") : "";
+  const why = reason ? reason[0].toUpperCase() + reason.slice(1) : "";
+  const more = written.length > 1 ? ` It breaks ${written.length - 1} more.` : "";
+  const sentence = why ? `${rule}. ${why}.` : `${rule}.`;
+  return `Breaks a deal-breaker: ${sentence}${more}`.slice(0, 400);
 }
 
 export type DossierSubmission = {
@@ -480,6 +557,8 @@ export type DossierSubmission = {
   mechanism: string;
   industry: string;
   new_mechanism: boolean;
+  /** Where the model placed it. Stored only for a lead that had no lane yet. */
+  lane: Lane | null;
   card: Card;
   dossier: Dossier;
   questions: ParsedQuestion[];
@@ -492,7 +571,9 @@ export function parseDossier(output: unknown): DossierSubmission {
   const card = alignCard(CardSchema.parse(raw.card ?? {}), dossier);
   const { mechanism, isNew } = canonicalMechanism(text(raw.mechanism));
   const kit = raw.contact_kit ? ContactKitSchema.parse(raw.contact_kit) : null;
+  const placed = text(raw.lane) as Lane;
   return {
+    lane: (LANES as readonly string[]).includes(placed) ? placed : null,
     outcome: raw.outcome === "reject" ? "reject" : "ready",
     reject_reason: text(raw.reject_reason).slice(0, 400),
     title: text(raw.title).slice(0, 200),
@@ -527,10 +608,19 @@ export function parseRefresh(output: unknown): RefreshSubmission {
 const SAME_ROLE_BACKINGS: Backing[] = ["documented_deal", "operator_statement"];
 
 /**
+ * Words that show an open question asks what happens when the owner is not
+ * there. "Owner" alone is not enough: questions about what an owner keeps
+ * mention the owner too.
+ */
+const AWAY_QUESTION =
+  /\baway\b|absen|not there|without (you|me|the owner|an owner|its owner|them)|two weeks|day to day|hands.?off|runs? (by )?itself|on its own|steps? (away|back|out)|how involved/i;
+
+/**
  * What keeps a dossier from being shown. An empty list means it is ready:
  * who does what is defined, the six questions are answered or open, what the
- * member keeps is backed for their role or says "Can't say yet" with a scenario,
- * and the next step has a route.
+ * member keeps is backed for their role or says "Can't say yet" with the path
+ * as a scenario, the normal week and the two weeks away are described (or the
+ * question is asked), and the next step has a route.
  */
 export function dossierProblems(
   submission: { card: Card; dossier: Dossier; questions: ParsedQuestion[] },
@@ -566,13 +656,31 @@ export function dossierProblems(
         "dossier.money.scenario needs the arithmetic in text and every number in inputs, because the amount is null.",
       );
     }
-    if (!card.keep.scenario) problems.push("card.keep.scenario needs one sentence of arithmetic.");
+    if (!card.keep.scenario) {
+      problems.push("card.keep.scenario needs the path to the yearly goal in one or two sentences of arithmetic.");
+    }
   }
 
   if (!card.you_would || !card.why_it_pays || !card.keep.text || !card.main_difficulty) {
     problems.push("card needs you_would, why_it_pays, keep.text and main_difficulty.");
   }
   if (!card.next_step.text) problems.push("card.next_step.text is empty.");
+
+  if (!dossier.work.normal_week) {
+    problems.push("dossier.work.normal_week must say what the member does in a normal week.");
+  }
+  if (!card.away.text && card.away.verdict !== "unknown") {
+    problems.push("card.away.text must say what keeps going and what stops after two weeks away.");
+  }
+  if (
+    card.away.verdict === "unknown" &&
+    options.needsQuestions &&
+    !submission.questions.some((q) => AWAY_QUESTION.test(q.text))
+  ) {
+    problems.push(
+      "card.away.verdict is unknown, so one of the open questions must ask what happens when the owner steps away for two weeks.",
+    );
+  }
 
   const hasOpenAnswer = dossier.six_questions.some((q) => q.backing === "open_question");
   if (options.needsQuestions && (!keep.amount || hasOpenAnswer) && submission.questions.length === 0) {

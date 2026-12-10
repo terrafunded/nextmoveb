@@ -11,16 +11,24 @@ import {
 import { Plus, X } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { PageHeader, Pill } from "@/components/ui";
-import type { Profile } from "@/lib/types";
-import { SIX_QUESTIONS } from "@/lib/vocab";
+import { BUSINESS_PLANS, GOAL_BASES, type Profile } from "@/lib/types";
+import { BUSINESS_PLAN_LABEL, GOAL_BASIS_LABEL, SIX_QUESTIONS } from "@/lib/vocab";
 import { saveProfileAction } from "./actions";
-import type { SaveState } from "./state";
+import type { SaveState, Suggestion } from "./state";
+import { Suggestions } from "./suggestions";
 import { Switch } from "./switch";
 
 type Contact = Profile["contacts"][number];
 export type Version = { id: string; n: number; summary: string; created_at: string };
 
 const INITIAL: SaveState = {};
+
+/** The server keeps at most this many entries per list, of this many characters. */
+const MAX_LIST = 20;
+const MAX_ENTRY = 120;
+
+const FIELD_LABEL = "flex flex-col gap-2 text-[13px] leading-[18px] font-medium text-tx2";
+const FIELD_GRID = { gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))" };
 
 const withCommas = (n: number | null) => (n == null ? "" : n.toLocaleString("en-US"));
 
@@ -48,15 +56,17 @@ function NumberField({
   value,
   prefix,
   suffix,
+  hint,
 }: {
   label: string;
   name: string;
   value: number | null;
   prefix?: string;
   suffix?: string;
+  hint?: string;
 }) {
   return (
-    <label className="flex flex-col gap-2 text-[13px] leading-[18px] font-medium text-tx2">
+    <label className={FIELD_LABEL}>
       {label}
       <span className="relative block">
         {prefix ? (
@@ -86,6 +96,38 @@ function NumberField({
           </span>
         ) : null}
       </span>
+      {hint ? <span className="font-normal text-tx3">{hint}</span> : null}
+    </label>
+  );
+}
+
+/** One choice out of a short fixed list. */
+function SelectField<T extends string>({
+  label,
+  name,
+  value,
+  options,
+  labels,
+  hint,
+}: {
+  label: string;
+  name: string;
+  value: T;
+  options: readonly T[];
+  labels: Record<T, string>;
+  hint?: string;
+}) {
+  return (
+    <label className={FIELD_LABEL}>
+      {label}
+      <select className="field font-semibold" name={name} defaultValue={value}>
+        {options.map((option) => (
+          <option key={option} value={option}>
+            {labels[option]}
+          </option>
+        ))}
+      </select>
+      {hint ? <span className="font-normal text-tx3">{hint}</span> : null}
     </label>
   );
 }
@@ -254,49 +296,99 @@ function Contacts({ value, onChange }: { value: Contact[]; onChange: (next: Cont
   );
 }
 
-function StopDoing({ value, onChange }: { value: string[]; onChange: (next: string[]) => void }) {
+/**
+ * A short list the member adds to and removes from. It travels with the form as
+ * JSON. Text typed but not added yet is saved too, so nothing is lost on "Save".
+ */
+function Chips({
+  name,
+  label,
+  placeholder,
+  emptyHint,
+  value,
+  onChange,
+}: {
+  name: string;
+  /** What the "add" field is for, read by screen readers. */
+  label: string;
+  placeholder: string;
+  emptyHint?: string;
+  value: string[];
+  onChange: (next: string[]) => void;
+}) {
   const [draft, setDraft] = useState("");
+  const full = value.length >= MAX_LIST;
+  const has = (item: string) => value.some((v) => v.toLowerCase() === item.toLowerCase());
+
   const add = () => {
     const item = draft.trim();
-    if (item && !value.some((v) => v.toLowerCase() === item.toLowerCase())) {
-      onChange([...value, item]);
-    }
+    if (item && !has(item) && !full) onChange([...value, item]);
     setDraft("");
   };
+
+  const typed = draft.trim();
+  const sent = typed && !has(typed) && !full ? [...value, typed] : value;
+
   return (
     <div className="flex flex-col gap-3">
       {value.length > 0 ? (
         <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
           {value.map((item) => (
-            <li key={item}>
+            <li key={item} className="max-w-full">
               <button
                 type="button"
                 className="chip max-w-full"
-                style={{ background: "#171C24", color: "#F2F4F7", minHeight: 44 }}
+                style={{
+                  background: "#171C24",
+                  color: "#F2F4F7",
+                  minHeight: 44,
+                  height: "auto",
+                  padding: "8px 12px",
+                  borderRadius: 12,
+                  whiteSpace: "normal",
+                  textAlign: "left",
+                }}
                 aria-label={`Remove ${item}`}
                 onClick={() => onChange(value.filter((v) => v !== item))}
               >
-                <span className="truncate">{item}</span>
-                <X size={14} strokeWidth={1.75} aria-hidden />
+                <span className="min-w-0 break-words">{item}</span>
+                <X size={14} strokeWidth={1.75} aria-hidden className="shrink-0" />
               </button>
             </li>
           ))}
         </ul>
+      ) : emptyHint ? (
+        <p className="sm">{emptyHint}</p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <input
-          className="field min-w-0 flex-1 basis-[220px]"
-          aria-label="Work you want to stop doing"
-          placeholder="Chasing many small accounts"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onEnter(add)}
-        />
-        <button type="button" className="btn bs" onClick={add}>
-          <Plus size={16} strokeWidth={1.75} aria-hidden />
-          Add
-        </button>
-      </div>
+      {full ? (
+        <p className="sm">That is the most this list holds. Remove one to add another.</p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <input
+            className="field min-w-0 flex-1 basis-[220px]"
+            aria-label={label}
+            placeholder={placeholder}
+            maxLength={MAX_ENTRY}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onEnter(add)}
+          />
+          <button type="button" className="btn bs" onClick={add}>
+            <Plus size={16} strokeWidth={1.75} aria-hidden />
+            Add
+          </button>
+        </div>
+      )}
+      <input type="hidden" name={name} value={JSON.stringify(sent)} />
+    </div>
+  );
+}
+
+function SubTitle({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div>
+      <h3 className="m-0 text-[15px] leading-[22px] font-semibold">{title}</h3>
+      {sub ? <p className="sm mt-0.5">{sub}</p> : null}
     </div>
   );
 }
@@ -308,6 +400,7 @@ export function ProfileForm({
   saved,
   emailOn,
   versions,
+  suggestions,
 }: {
   profile: Profile;
   /** False until the first save, which is what starts the research. */
@@ -317,10 +410,16 @@ export function ProfileForm({
   saved: boolean;
   emailOn: boolean;
   versions: Version[];
+  /** Rules the member's own answers point to. Shown once the profile is saved. */
+  suggestions: Suggestion[];
 }) {
   const [state, formAction, pending] = useActionState(saveProfileAction, INITIAL);
   const [contacts, setContacts] = useState<Contact[]>(profile.contacts);
-  const [stopDoing, setStopDoing] = useState<string[]>(profile.stop_doing);
+  const [dealBreakers, setDealBreakers] = useState<string[]>(profile.deal_breakers);
+  const [preferences, setPreferences] = useState<string[]>(profile.preferences);
+  const [keep, setKeep] = useState<string[]>(profile.keep);
+  const [strengths, setStrengths] = useState<string[]>(profile.strengths);
+  const [enjoys, setEnjoys] = useState<string[]>(profile.enjoys);
   const [businessConfirmed, setBusinessConfirmed] = useState(profile.business_confirmed);
 
   const saveLabel = pending ? "Saving" : "Save profile";
@@ -378,52 +477,30 @@ export function ProfileForm({
           <Box>
             <BoxTitle
               title="What you are aiming for"
-              sub="This is your bar. An opportunity that clearly misses it is set aside, with the reason."
+              sub="The engine looks for a believable path to this figure. The size of one deal does not matter by itself."
             />
-            <div
-              className="grid gap-4"
-              style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))" }}
-            >
+            <div className="grid items-start gap-4" style={FIELD_GRID}>
               <NumberField
-                label="Annual income goal"
+                label="What you want to clear in a year"
                 name="annual_income_goal"
                 value={profile.annual_income_goal}
                 prefix="$"
               />
               <NumberField
-                label="Least you want to keep per deal"
-                name="min_keep_per_deal"
-                value={profile.min_keep_per_deal}
+                label="Enough for the life you want"
+                name="enough_income"
+                value={profile.enough_income}
                 prefix="$"
+                hint="Above this, your time and calm matter more than growth."
               />
-              <NumberField
-                label="How long you can go without getting paid"
-                name="months_without_pay"
-                value={profile.months_without_pay}
-                suffix="months"
+              <SelectField
+                label="That figure is"
+                name="goal_basis"
+                value={profile.goal_basis}
+                options={GOAL_BASES}
+                labels={GOAL_BASIS_LABEL}
               />
-              <NumberField
-                label="Capital you can put in"
-                name="capital"
-                value={profile.capital}
-                prefix="$"
-              />
-              <NumberField
-                label="Budget to research and test"
-                name="research_budget"
-                value={profile.research_budget}
-                prefix="$"
-              />
-              <NumberField
-                label="Hours per week"
-                name="hours_per_week"
-                value={profile.hours_per_week}
-                suffix="hours"
-              />
-              <label
-                className="flex flex-col gap-2 text-[13px] leading-[18px] font-medium text-tx2"
-                style={{ gridColumn: "1 / -1" }}
-              >
+              <label className={FIELD_LABEL}>
                 Where you live
                 <input
                   className="field"
@@ -433,20 +510,93 @@ export function ProfileForm({
                   defaultValue={profile.location}
                   placeholder="City, State"
                 />
+                <span className="font-normal text-tx3">Needed for any rule about your state.</span>
               </label>
             </div>
           </Box>
 
           <Box>
+            <BoxTitle
+              title="Your limits"
+              sub="Leave any of these empty if you have not decided. The engine asks instead of assuming."
+            />
+            <div className="grid items-start gap-4" style={FIELD_GRID}>
+              <NumberField
+                label="Capital you can put in"
+                name="capital"
+                value={profile.capital}
+                prefix="$"
+              />
+              <NumberField
+                label="Most debt you would take on"
+                name="max_debt"
+                value={profile.max_debt}
+                prefix="$"
+              />
+              <NumberField
+                label="How long you can go without getting paid"
+                name="months_without_pay"
+                value={profile.months_without_pay}
+                suffix="months"
+              />
+              <NumberField
+                label="Hours per week while you make the change"
+                name="hours_per_week"
+                value={profile.hours_per_week}
+                suffix="hours"
+              />
+              <NumberField
+                label="Budget to research and test"
+                name="research_budget"
+                value={profile.research_budget}
+                prefix="$"
+              />
+            </div>
+          </Box>
+
+          <Box>
+            <BoxTitle
+              title="Deal-breakers"
+              sub="The engine drops anything that breaks one of these, and shows you which in the Engine page."
+            />
+            <Chips
+              name="deal_breakers"
+              label="A deal-breaker"
+              placeholder="Something you will not do, whatever it pays"
+              emptyHint="None yet. Without any, nothing is dropped for you."
+              value={dealBreakers}
+              onChange={setDealBreakers}
+            />
+          </Box>
+
+          <Box>
+            <BoxTitle
+              title="Preferences"
+              sub="The engine favors these and tells you when an opportunity bends one."
+            />
+            <Chips
+              name="preferences"
+              label="A preference"
+              placeholder="Something you would rather have"
+              emptyHint="None yet."
+              value={preferences}
+              onChange={setPreferences}
+            />
+          </Box>
+
+          <Box>
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <BoxTitle title="Your current business" sub="Where your contacts come from today." />
+              <BoxTitle
+                title="Your current business"
+                sub="What you have today, and what any next move is measured against."
+              />
               {businessConfirmed ? (
                 <Pill tone="green">Confirmed</Pill>
               ) : (
                 <Pill tone="amber">To confirm</Pill>
               )}
             </div>
-            <label className="flex flex-col gap-2 text-[13px] leading-[18px] font-medium text-tx2">
+            <label className={FIELD_LABEL}>
               Name
               <input
                 className="field font-semibold"
@@ -457,7 +607,7 @@ export function ProfileForm({
                 placeholder="The business you run or work in"
               />
             </label>
-            <label className="flex flex-col gap-2 text-[13px] leading-[18px] font-medium text-tx2">
+            <label className={FIELD_LABEL}>
               What it does and who it serves
               <textarea
                 className="field"
@@ -484,23 +634,68 @@ export function ProfileForm({
 
             <Divider />
 
-            <div>
-              <h3 className="m-0 text-[15px] leading-[22px] font-semibold">
-                Who you can really reach
-              </h3>
-              <p className="sm mt-0.5">They decide which opportunities you can actually enter.</p>
+            <div className="grid items-start gap-4" style={FIELD_GRID}>
+              <NumberField
+                label="What it leaves you in a year today"
+                name="business_income"
+                value={profile.business_income}
+                prefix="$"
+                hint="The baseline every opportunity is compared with."
+              />
+              <SelectField
+                label="What you plan to do with it"
+                name="business_plan"
+                value={profile.business_plan}
+                options={BUSINESS_PLANS}
+                labels={BUSINESS_PLAN_LABEL}
+              />
             </div>
-            <Contacts value={contacts} onChange={setContacts} />
-            <input type="hidden" name="contacts" value={JSON.stringify(contacts)} />
+
+            <Divider />
+
+            <SubTitle
+              title="What you want to keep from it"
+              sub="For example: it keeps earning when I step away."
+            />
+            <Chips
+              name="keep"
+              label="Something to keep from your current business"
+              placeholder="What already works for you"
+              value={keep}
+              onChange={setKeep}
+            />
+          </Box>
+
+          <Box>
+            <BoxTitle title="What you are good at" />
+            <Chips
+              name="strengths"
+              label="Something you are good at"
+              placeholder="Solving problems, selling, building systems"
+              value={strengths}
+              onChange={setStrengths}
+            />
+
+            <Divider />
+
+            <SubTitle title="What you would gladly do every week" />
+            <Chips
+              name="enjoys"
+              label="Something you would gladly do every week"
+              placeholder="Work you would not mind repeating"
+              emptyHint="Not sure yet is fine. Your reactions to real opportunities will show it."
+              value={enjoys}
+              onChange={setEnjoys}
+            />
           </Box>
 
           <Box>
             <BoxTitle
-              title="What you want to stop doing"
-              sub="An opportunity that looks like this work arrives with a warning."
+              title="Who you can really reach"
+              sub="They decide which opportunities you can actually enter."
             />
-            <StopDoing value={stopDoing} onChange={setStopDoing} />
-            <input type="hidden" name="stop_doing" value={JSON.stringify(stopDoing)} />
+            <Contacts value={contacts} onChange={setContacts} />
+            <input type="hidden" name="contacts" value={JSON.stringify(contacts)} />
           </Box>
 
           <Box tight>
@@ -509,7 +704,7 @@ export function ProfileForm({
               id="way-learn"
               name="learn_specialty"
               title="Learn a specialty"
-              sub="You would spend time learning a niche before the first deal."
+              sub="You would spend time learning a niche before the first sale."
               defaultChecked={profile.learn_specialty}
             />
             <Divider />
@@ -517,7 +712,7 @@ export function ProfileForm({
               id="way-partner"
               name="partner_up"
               title="Partner with someone who already does it"
-              sub="You bring the client or the seller. They run the deal."
+              sub="You bring the client or the seller. They do the delivery."
               defaultChecked={profile.partner_up}
             />
           </Box>
@@ -538,6 +733,8 @@ export function ProfileForm({
         </div>
 
         <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-6">
+          {completed ? <Suggestions suggestions={suggestions} /> : null}
+
           <Box>
             <BoxTitle
               title="What every opportunity must answer"

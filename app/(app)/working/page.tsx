@@ -7,9 +7,17 @@ import { LocalTime } from "@/components/local-time";
 import { Empty, PageHeader, Pill, RoutePill, VerdictPill } from "@/components/ui";
 import { requireMember } from "@/lib/auth";
 import { countOpportunities, listOpportunities } from "@/lib/db";
-import { CHECK_KEYS, STAGES, WORKING_LIMIT, type Opportunity, type Stage } from "@/lib/types";
+import {
+  CHECK_KEYS,
+  STAGES,
+  WORKING_LIMIT,
+  type CheckKey,
+  type Opportunity,
+  type Stage,
+} from "@/lib/types";
 import {
   ACTIONS,
+  CHECK_QUESTIONS,
   CHECK_RESULT_TAG,
   CHECK_SEPARATE_RESULTS,
   STAGE_LABEL,
@@ -28,14 +36,17 @@ const STAGE_DOT: Record<Stage, string> = {
   paid: "#3CCB7F",
 };
 
-const CHECK_COLUMN = {
+/** Short headers for the Active table. Cards and results use the full names. */
+const CHECK_COLUMN: Record<CheckKey, string> = {
   economics: "Economics",
   access: "Access",
-  execution: "Execution and pay",
-} as const;
+  execution: "Execution",
+  autonomy: "Without you",
+};
 
-/** Grid of the Active table on wide screens. */
-const ACTIVE_GRID = "minmax(200px,1.8fr) 150px 84px 84px 124px minmax(180px,1.5fr)";
+/** Grid of the Active table on wide screens: one verdict column per question of the check. */
+const ACTIVE_GRID = `minmax(156px,1.8fr) 144px repeat(${CHECK_KEYS.length}, 98px) minmax(146px,1.5fr)`;
+const ACTIVE_MIN_WIDTH = 950;
 
 function stageRank(stage: Stage): number {
   return STAGES.indexOf(stage);
@@ -217,21 +228,23 @@ export default async function WorkingPage({
               {/* Wide screens: one table. */}
               <div className="card hidden overflow-x-auto xl:block">
                 <div
-                  className="grid items-center gap-4 border-b border-line px-5 py-3.5"
-                  style={{ gridTemplateColumns: ACTIVE_GRID, minWidth: 900 }}
+                  className="grid items-center gap-3 border-b border-line px-5 py-3.5"
+                  style={{ gridTemplateColumns: ACTIVE_GRID, minWidth: ACTIVE_MIN_WIDTH }}
                 >
                   <span className="lbl">Opportunity</span>
                   <span className="lbl">Stage</span>
-                  <span className="lbl">{CHECK_COLUMN.economics}</span>
-                  <span className="lbl">{CHECK_COLUMN.access}</span>
-                  <span className="lbl">{CHECK_COLUMN.execution}</span>
+                  {CHECK_KEYS.map((key) => (
+                    <span key={key} className="lbl" title={CHECK_QUESTIONS[key].name}>
+                      {CHECK_COLUMN[key]}
+                    </span>
+                  ))}
                   <span className="lbl">Next step</span>
                 </div>
                 {working.map((o) => (
                   <div
                     key={o.id}
-                    className="grid items-center gap-4 border-b border-line px-5 py-3.5 text-[14px] leading-5 last:border-b-0"
-                    style={{ gridTemplateColumns: ACTIVE_GRID, minWidth: 900 }}
+                    className="grid items-center gap-3 border-b border-line px-5 py-3.5 text-[14px] leading-5 last:border-b-0"
+                    style={{ gridTemplateColumns: ACTIVE_GRID, minWidth: ACTIVE_MIN_WIDTH }}
                   >
                     <div className="min-w-0">
                       <Link
@@ -275,7 +288,7 @@ export default async function WorkingPage({
                           key={key}
                           className="inline-flex items-center gap-2 text-[13px] leading-[18px] text-tx2"
                         >
-                          {CHECK_COLUMN[key]}
+                          {CHECK_QUESTIONS[key].name}
                           <VerdictPill verdict={o.commercial_check[key].verdict} />
                         </span>
                       ))}
@@ -347,7 +360,7 @@ export default async function WorkingPage({
                         key={key}
                         className="inline-flex items-center gap-2 text-[13px] leading-[18px] text-tx2"
                       >
-                        {CHECK_COLUMN[key]}
+                        {CHECK_QUESTIONS[key].name}
                         <VerdictPill verdict={check[key].verdict} />
                       </span>
                     ))}

@@ -308,7 +308,7 @@ export function CheckPanel({ opportunity }: { opportunity: Opportunity }) {
     <section className={SECTION}>
       <div>
         <h2 className="h3">Commercial check</h2>
-        <p className="sm">Three separate questions, each with its own answer.</p>
+        <p className="sm">Each question is separate and has its own answer.</p>
       </div>
 
       <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
@@ -374,7 +374,7 @@ export function CheckPanel({ opportunity }: { opportunity: Opportunity }) {
 
       {!closed && allYes ? (
         <p className="sm" style={{ color: "#3CCB7F" }}>
-          All three are Yes. The milestones are open.
+          Every answer is Yes. The milestones are open.
         </p>
       ) : null}
 

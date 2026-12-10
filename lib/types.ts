@@ -50,8 +50,23 @@ export type InputOrigin = (typeof INPUT_ORIGINS)[number];
 export const INCOME_KINDS = ["once", "recurring"] as const;
 export type IncomeKind = (typeof INCOME_KINDS)[number];
 
-export const CHECK_KEYS = ["economics", "access", "execution"] as const;
+export const CHECK_KEYS = ["economics", "access", "execution", "autonomy"] as const;
 export type CheckKey = (typeof CHECK_KEYS)[number];
+
+/** Where a lead comes from, so each round brings options that contrast. */
+export const LANES = ["known", "digital", "asset"] as const;
+export type Lane = (typeof LANES)[number];
+
+/** What happens to the business when the owner steps away for two weeks. */
+export const AWAY_VERDICTS = ["keeps_running", "slows", "stops", "unknown"] as const;
+export type AwayVerdict = (typeof AWAY_VERDICTS)[number];
+
+export const BUSINESS_PLANS = ["undecided", "sell", "delegate", "close"] as const;
+export type BusinessPlan = (typeof BUSINESS_PLANS)[number];
+
+/** What the yearly figure means: the business's profit, or money in the owner's pocket. */
+export const GOAL_BASES = ["undecided", "business_profit", "take_home"] as const;
+export type GoalBasis = (typeof GOAL_BASES)[number];
 
 export const WORKING_LIMIT = 5;
 
@@ -87,6 +102,8 @@ const uncertainState = z.enum(UNCERTAIN_STATES).catch("open");
 // ---------- lead (what the scout found, before the dossier) ----------
 
 export const LeadSchema = lenient({
+  /** Null for a lead the member typed in, until the dossier places it. */
+  lane: z.enum(LANES).nullable().catch(null),
   pitch: str,
   you_would: str,
   partner_would: str,
@@ -99,7 +116,7 @@ export const LeadSchema = lenient({
 });
 export type Lead = z.infer<typeof LeadSchema>;
 
-// ---------- card (the five lines on Opportunities) ----------
+// ---------- card (the lines on Opportunities) ----------
 
 const UncertainLine = lenient({ state: uncertainState, note: str });
 
@@ -107,16 +124,24 @@ export const CardSchema = lenient({
   you_would: str,
   why_it_pays: str,
   keep: lenient({
-    /** A figure such as "$8K–$35K per sale". Null means "Can't say yet." */
+    /** What is known that this role keeps, such as "$2K–$4K a month per client". Null means "Can't say yet." */
     amount: nstr,
     text: str,
     backing,
     role: roleTag,
-    /** e.g. "Partly below your $25,000 minimum." */
+    /** e.g. "Needs about 40 clients before it reaches your goal." */
     warning: nstr,
-    /** One sentence of arithmetic, shown after "What it would take:". */
+    /**
+     * The path to the yearly goal: one or two sentences of arithmetic with the
+     * volume it takes, shown after "What it would take:".
+     */
     scenario: nstr,
   }),
+  income_kind: z.enum(INCOME_KINDS).catch("once"),
+  /** What keeps going and what stops if the owner steps away for two weeks. */
+  away: lenient({ verdict: z.enum(AWAY_VERDICTS).catch("unknown"), text: str, backing }),
+  /** Preferences this opportunity bends, each with the reason. Empty means it fits. */
+  rules: lenient({ bends: list(str) }),
   main_difficulty: str,
   next_step: lenient({ text: str, route }),
   uncertain: lenient({
@@ -172,6 +197,24 @@ export const DossierSchema = lenient({
     months: Backed,
     fall_through: Backed,
   }),
+  /** What the owner would actually do, in plain terms. */
+  work: lenient({
+    to_start: str,
+    normal_week: str,
+    when_it_breaks: str,
+    two_weeks_away: str,
+    to_grow: str,
+  }),
+  /** What a first test costs and what stays behind if it does not work. */
+  try_cost: lenient({
+    to_test: str,
+    most_you_can_lose: str,
+    first_signal: str,
+    if_it_fails: str,
+    depends_on: str,
+  }),
+  /** Against the member's own rules. One broken deal-breaker drops the opportunity. */
+  rules: lenient({ breaks: list(str), bends: list(str) }),
   who_tried: list(lenient({ text: str, backing, source: SourceSchema.nullable().catch(null) })),
   /** Five rungs, in the fixed order of LADDER_RUNGS. */
   evidence_ladder: list(
@@ -209,6 +252,7 @@ export const CommercialCheckSchema = lenient({
   economics: CheckLine,
   access: CheckLine,
   execution: CheckLine,
+  autonomy: CheckLine,
   result: lenient({
     tag: z.enum(["worth_another_check", "dropped"]).nullable().catch(null),
     line: str,
@@ -227,18 +271,37 @@ export type Milestones = z.infer<typeof MilestonesSchema>;
 // ---------- profile ----------
 
 export const ProfileSchema = lenient({
+  /** What the member wants to clear in a year. */
   annual_income_goal: nnum,
-  min_keep_per_deal: nnum,
-  months_without_pay: nnum,
-  capital: nnum,
-  research_budget: nnum,
-  hours_per_week: nnum,
+  /** What already covers the life they want. Above it, time and calm matter more. */
+  enough_income: nnum,
+  goal_basis: z.enum(GOAL_BASES).catch("undecided"),
   location: str,
+
+  // Limits. Null means "not set": the engine asks instead of assuming.
+  capital: nnum,
+  max_debt: nnum,
+  months_without_pay: nnum,
+  hours_per_week: nnum,
+  research_budget: nnum,
+
+  /** Hard rules. The engine drops anything that breaks one. */
+  deal_breakers: list(str),
+  /** Soft rules. The engine favors them and says when an opportunity bends one. */
+  preferences: list(str),
+
   business_name: str,
   business_description: str,
   business_confirmed: bool,
+  /** What the current business leaves the member in a year, as the baseline to beat. */
+  business_income: nnum,
+  business_plan: z.enum(BUSINESS_PLANS).catch("undecided"),
+  /** What the member wants to keep from the current business. */
+  keep: list(str),
+
+  strengths: list(str),
+  enjoys: list(str),
   contacts: list(lenient({ who: str, relation: str, confirmed: bool })),
-  stop_doing: list(str),
   learn_specialty: z.boolean().catch(true),
   partner_up: z.boolean().catch(true),
   /** Anything else the engine should know, in the member's words. */

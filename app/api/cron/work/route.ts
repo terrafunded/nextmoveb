@@ -3,7 +3,7 @@ import { isAuthorized } from "@/lib/engine/token";
 import { runWorker } from "@/lib/engine/worker";
 
 // Keep in step with MAX_DURATION_S in lib/engine/worker.ts.
-export const maxDuration = 300;
+export const maxDuration = 800;
 
 /**
  * Runs jobs from the queue. The host's cron calls it every few minutes and waits

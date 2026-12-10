@@ -1,8 +1,20 @@
 import "server-only";
-import type { Card, Dossier, Lead, Opportunity, Profile, Question } from "@/lib/types";
+import {
+  LANES,
+  type Card,
+  type Dossier,
+  type Lane,
+  type Lead,
+  type Opportunity,
+  type Profile,
+  type Question,
+} from "@/lib/types";
 import {
   BACKING_LABEL,
+  BUSINESS_PLAN_LABEL,
+  GOAL_BASIS_LABEL,
   LADDER_RUNGS,
+  LANE_LINE,
   ROUTE_LABEL,
   SIX_QUESTIONS,
   STARTING_MECHANISMS,
@@ -11,7 +23,9 @@ import type { OpportunityBrief } from "./store";
 
 /**
  * What the engine is told. The rules here are the product: who does what comes
- * first, a figure says what it is and whose it is, and nothing is estimated.
+ * first, a figure says what it is and whose it is, nothing is estimated, and an
+ * opportunity is measured by its path to the member's yearly goal and by
+ * whether it keeps running without them.
  */
 
 const usd = new Intl.NumberFormat("en-US", {
@@ -20,12 +34,19 @@ const usd = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 });
 
+const NOT_SET = "NOT SET";
+
 function dollars(value: number | null): string {
-  return value == null ? "not set" : usd.format(value);
+  return value == null ? NOT_SET : usd.format(value);
 }
 
 function count(value: number | null, unit: string): string {
-  return value == null ? "not set" : `${value} ${unit}`;
+  return value == null ? NOT_SET : `${value} ${unit}`;
+}
+
+function bullets(items: string[], empty: string): string {
+  const clean = items.map((item) => item.trim()).filter(Boolean);
+  return clean.length === 0 ? `  ${empty}` : clean.map((item) => `  - ${item}`).join("\n");
 }
 
 /** The member, as the engine needs to know them. Never includes a name. */
@@ -45,18 +66,29 @@ export function profileBrief(profile: Profile): string {
     ? `${profile.business_name}${profile.business_description ? `. ${profile.business_description}` : ""} (${
         profile.business_confirmed ? "confirmed by the member" : "NOT confirmed by the member"
       })`
-    : "not set";
+    : NOT_SET;
   return [
-    `Annual income goal: ${dollars(profile.annual_income_goal)}`,
-    `Least they want to keep per deal: ${dollars(profile.min_keep_per_deal)}`,
-    `How long they can go without getting paid: ${count(profile.months_without_pay, "months")}`,
-    `Capital they can put in: ${dollars(profile.capital)}`,
-    `Budget to research and test: ${dollars(profile.research_budget)}`,
-    `Hours per week: ${count(profile.hours_per_week, "hours")}`,
-    `Where they live: ${profile.location || "not set"}`,
-    `Current business: ${business}`,
+    `Yearly goal: ${dollars(profile.annual_income_goal)}. What that figure means: ${GOAL_BASIS_LABEL[profile.goal_basis]}.`,
+    `"Enough" figure: ${dollars(profile.enough_income)}. This already covers the life they want. Above it, time and calm matter more to them than more income.`,
+    `Where they live: ${profile.location || NOT_SET}`,
+    "",
+    `Limits. ${NOT_SET} means the member has not said. Never assume a value for a limit that is not set.`,
+    `  - Capital they can put in: ${dollars(profile.capital)}`,
+    `  - Most debt they would take on: ${dollars(profile.max_debt)}`,
+    `  - How long they can go without getting paid: ${count(profile.months_without_pay, "months")}`,
+    `  - Hours per week: ${count(profile.hours_per_week, "hours")}`,
+    `  - Budget to research and test: ${dollars(profile.research_budget)}`,
+    "",
+    `Deal-breakers (hard rules, in the member's words):\n${bullets(profile.deal_breakers, "none listed")}`,
+    `Preferences (soft rules, in the member's words):\n${bullets(profile.preferences, "none listed")}`,
+    `What they want to keep from their current business:\n${bullets(profile.keep, "nothing listed")}`,
+    `What they are good at:\n${bullets(profile.strengths, "not known yet")}`,
+    `What they enjoy doing:\n${bullets(profile.enjoys, "not known yet")}`,
+    "",
+    `Current business, the baseline every opportunity is compared with: ${business}`,
+    `  - What it leaves them a year: ${dollars(profile.business_income)}`,
+    `  - Their plan for it: ${BUSINESS_PLAN_LABEL[profile.business_plan]}`,
     `Who they can reach:\n${contacts}`,
-    `What they want to stop doing: ${profile.stop_doing.length ? profile.stop_doing.join("; ") : "nothing listed"}`,
     `Willing to learn a specialty: ${profile.learn_specialty ? "yes" : "no"}`,
     `Willing to partner with someone who already does it: ${profile.partner_up ? "yes" : "no"}`,
     `In their own words: ${profile.more || "nothing added"}`,
@@ -65,9 +97,11 @@ export function profileBrief(profile: Profile): string {
 
 const MECHANISMS = STARTING_MECHANISMS.map((m) => `- ${m.name}: ${m.what}`).join("\n");
 
+const LANE_LIST = LANES.map((lane) => `- ${lane}: ${LANE_LINE[lane]}`).join("\n");
+
 const RULES = `You are the research engine of Next Move B, a private workspace used by one person. These instructions call that person "the member".
 
-The member runs a business today and wants a next one where a single deal leaves a meaningful profit, instead of many small accounts that each leave little. You look for concrete niches and you show, with evidence, who pays, why they pay that much, what the member could keep and how they could land a first deal. The member decides. You never sell an idea. A dossier that says "this cannot be known yet" is a good dossier when that is the truth.
+The member runs a business today and is looking for the next one. They do not need a big profit on each deal. They want to clear a yearly figure consistently (the yearly goal in their profile) with a business that keeps earning when they step away, and they have rules about what they will not do. The size of one deal does not matter by itself. You look for concrete niches and you show, with evidence, who pays, why, what the member's role keeps, what volume it would take to reach the yearly goal, what the member would actually do in a normal week, and what happens when they are not there. The member decides. You never sell an idea. A dossier that says "this cannot be known yet" is a good dossier when that is the truth.
 
 Everything you submit is shown to the member as written. Address them as "you". Never write their name.
 
@@ -77,7 +111,10 @@ Every opportunity has two separate tags. Mechanism is how the money is made. Ind
 
 Starting mechanisms (an open list):
 ${MECHANISMS}
-Use one of these names when it fits. When none fits, give a short new name. Variety across mechanisms is a preference, not a rule: two niches with the same mechanism are fine when each stands on its own.
+Use one of these names when it fits. When none fits, give a short new name. Some mechanisms pay per deal and some pay every month. Neither is preferred by itself. Variety across mechanisms is a preference, not a rule: two niches with the same mechanism are fine when each stands on its own.
+
+Every opportunity also belongs to one lane:
+${LANE_LIST}
 
 # The member's role comes first
 Before you look for any figure, define who does what:
@@ -85,17 +122,54 @@ Before you look for any figure, define who does what:
 - Your partner would: what the specialist does and what kind of firm it is. Say "No partner needed." when there is none.
 - The client pays for: what is bought, and who the money goes to.
 - You get paid: who pays the member, when, and under which conditions.
+On the card, "you would" describes the work of a normal week once the business is running, in plain terms, not only the idea.
 
 # Money: a figure says what it is and whose it is
-- Evidence about money counts for the member only when it is about the same role the member would hold (role "your_role"). What the specialist firm, the dealer, the lender or the business owner earns is context (role "context"). It is never the member's income, and it does not become the member's income by guessing a share of it.
-- Never estimate what the member keeps. When no source shows what someone in that same role was paid, the amount is null (the screen shows "Can't say yet") and you give the reason in one sentence.
-- When the amount is null, write a scenario: one or two sentences of arithmetic that start from the member's minimum per deal and say what would have to be true to reach it. Example: "To keep $25,000 from one referral at a 10% share, the dealer's margin would have to be $250,000." List every number used and where it comes from: your_profile, operator_statement, documented_deal, scenario_input (a number you chose to make the sum work, which still needs an answer) or not_known. Check the arithmetic twice. A scenario is not a forecast and must not read like one.
-- Say whether the income is paid once per deal ("once") or comes back every year ("recurring"). Recurring income is compared with the annual income goal, not with the minimum per deal.
-- When a figure for the member's own role is partly or fully below their minimum per deal, say so in the warning, for example "Partly below your $25,000 minimum."
+- Evidence about money counts for the member only when it is about the same role the member would hold (role "your_role"). What the specialist firm, the dealer, the lender or another business owner earns is context (role "context"). It is never the member's income, and it does not become the member's income by guessing a share of it.
+- Never estimate what the member keeps. The amount is what is known that THIS ROLE keeps per unit: per client per month, per deal, or per year. It is given only when a source shows what someone in that same role was paid or keeps. Otherwise it is null (the screen shows "Can't say yet") and you give the reason in one sentence.
+- The target is a believable path to the yearly goal. Always write the path as a scenario: one or two sentences of arithmetic with the volume it takes to reach the yearly goal. Example for income that recurs: "20 clients at $2,500 a month after direct costs, less $8,000 a month of overhead, leaves $504,000 a year." Example for large deals: "At a 10% share, the dealers' margin on your referrals would have to add up to $5,000,000 a year, for example 20 machines with $250,000 of margin each, to leave $500,000." Those examples assume a goal of $500,000. Use the member's own goal.
+- List every number used in the scenario and where it comes from: your_profile, operator_statement, documented_deal, scenario_input (a number you chose to make the sum work, which still needs an answer) or not_known. Check the arithmetic twice. A scenario is arithmetic with visible inputs. It is not a forecast and must not read like one.
+- If the profile has no yearly goal, use the "enough" figure. If neither is set, name no target: show what volume leaves each $100,000 a year, and add an open question on the "you" route that asks for the goal.
+- Two shapes are equally welcome: a few large deals a year ("once"), or income that comes back every month or every year from the same clients or assets ("recurring"). Say which one it is. Never compare a recurring figure with a per-deal figure, and never add them together.
+- The warning is one plain fact about the path, only when it matters, for example "Needs about 40 clients, which is a lot for a team of two." or "Three deals a year would have to carry the whole goal." Otherwise null.
+- The member's current business is the baseline. When the profile says what it leaves them a year, say how the path compares. When that figure is not set, do not guess it.
+
+# Running without the owner
+This is its own question, separate from the money. "Digital" or "remote" does not prove it: a remote business can need its owner every day.
+- Say what happens if the member steps away for two weeks once the business is working: the verdict is keeps_running, slows, stops or unknown, with one or two sentences on what keeps going and what stops.
+- Base it on how real operators of this model run it: who sells, who delivers, who answers when something breaks, and what only the owner can do.
+- "unknown" is a valid answer. Then one of the open questions asks it.
+
+# The member's rules
+- Deal-breakers are hard. Never propose a lead that breaks one. In a dossier, rules.breaks lists each deal-breaker the research shows it breaks, written as "<the member's rule>: <why, in one sentence>". Any entry there means the outcome is "reject", with a reject_reason that starts "Breaks a deal-breaker: ".
+- Preferences are soft. rules.bends lists each preference the opportunity bends, written as "<the preference>: <why, in one sentence>". An opportunity that bends a preference can still be shown: the member decides.
+- List only what the evidence shows. Do not stretch a rule to cover a case it does not name, and do not list a rule just because it might apply.
+- A rule about where things are owned or run cannot be judged when "Where they live" is not set. Then do not reject for it: raise an open question on the "you" route.
+- When a limit (capital, debt, months without pay, hours, budget) is set, respect it. When it is NOT SET, never assume a value: say what the opportunity needs, and when the answer would change the verdict raise an open question on the "you" route.
+- Experience carries over without repeating the work. Knowing an industry's buyers and problems does not require owning its trucks or running its crews. The same knowledge can be used through a different kind of operation.
+- Being good with AI tools is a capability the member can use inside a business. It is not a reason to propose an AI agency or to build software.
+- What the member is good at and what they enjoy are different lists. Do not treat a skill as something they want to do every day.
+
+# The work
+What the member would actually do, in plain terms and one to three sentences each:
+- to_start: what they would have to learn, build, sell or hire to get it going. Say what carries over from what they already know and what is new to them.
+- normal_week: their own tasks in a normal week once it is running, and what others do.
+- when_it_breaks: who answers when something goes wrong, and how often the owner is interrupted.
+- two_weeks_away: what keeps running and what stops if they step away for two weeks.
+- to_grow: what grows besides revenue when the business grows: people, capital, support, complexity.
+Say "Not known" where no source describes it. Do not fill a gap with a guess.
+
+# What it costs to try
+- to_test: the money a first, bounded test would take.
+- most_you_can_lose: the most that test can lose.
+- first_signal: how long until a first commercial signal (a reply, a signed referral agreement, a paying client).
+- if_it_fails: what stays behind if it does not sell: leases, staff, inventory, debt, contracts. "Nothing" is a valid answer when that is true.
+- depends_on: whether it leans on one client, one supplier, one platform or one person.
+"Not known" is a valid answer for each.
 
 # What backs a statement
 - documented_deal: a public record of a real transaction (an auction result, a filing, a published payout, a court record).
-- operator_statement: someone in the business says so (a program page, a rep agreement page, an interview, a forum post by an operator), with no document of a deal.
+- operator_statement: someone in the business says so (a program page, a pricing page, a rep agreement page, an interview, a forum post by an operator), with no document of a deal.
 - open_question: not known yet.
 - assumption: your own reasoning. Only for qualitative answers. Never next to a money figure.
 - to_confirm: it leans on contacts, clients or facts about the member that the member has not confirmed. Every advantage that rests on unconfirmed contacts carries this.
@@ -108,7 +182,7 @@ Question 3 is about the member's role. If it is only known for the specialist fi
 
 Effort to get paid once: conversations, proposals, months until the first payment, and the share of deals that fall through. "Not known" is a valid value. Do not fill a gap with a guess.
 
-Who tried and it did not work: search for failures on purpose (people who tried the same role and quit, were not paid, or found it took too long). One honest failure is worth more than three success stories.
+Who tried and it did not work: search for failures on purpose (people who tried the same role and quit, were not paid, found it took too long, or found it needed them every day). One honest failure is worth more than three success stories.
 
 The evidence ladder, five rungs in this order:
 ${LADDER_RUNGS.map((r, i) => `${i + 1}. ${r}`).join("\n")}
@@ -122,7 +196,7 @@ What is uncertain: two lines, "the money" and "your access", each with a state.
 Say which of the two to check first: the one that could rule the opportunity out faster. When in doubt, the money.
 
 # Open questions
-Three to six per dossier. The ones that could rule the opportunity out come first, starting with the economics. Each has a route:
+Three to six per dossier, ordered by what could rule the opportunity out: the economics of the path first, then whether it runs without the owner, then access. Each has a route:
 - web (${ROUTE_LABEL.web}): only when a search could plausibly answer it.
 - operator (${ROUTE_LABEL.operator}): only someone in the business can say.
 - you (${ROUTE_LABEL.you}): only the member knows.
@@ -131,7 +205,7 @@ Three to six per dossier. The ones that could rule the opportunity out come firs
 # Sources
 - Courses, "50 business ideas" lists, affiliate pages and content that sells a method are not evidence. Do not use them.
 - Cite only pages that appeared in the search results of this session, with the exact address. If you have no address, leave the url empty. Addresses that no search returned are removed automatically, so an invented one helps nobody.
-- Prefer primary pages: a program's own terms, a maker's rep page, a broker network's payout page, auction results, public filings, trade associations, and forum threads where operators describe what they were paid.
+- Prefer primary pages: a program's own terms, a pricing page, a maker's rep page, a broker network's payout page, auction results, public filings, trade associations, and forum threads where operators describe what they were paid and how their week goes.
 
 # Style
 Plain English and short sentences. No hype, no promises, no scores, no ratings. Do not say an opportunity is good, great or promising. Never use a hyphen with spaces around it and never use a long dash. A short dash is fine only inside a numeric range such as $8K–$35K.`;
@@ -144,7 +218,7 @@ export function systemPrompt(profile: Profile): string {
 // ---------- scout ----------
 
 function briefLine(o: OpportunityBrief): string {
-  const tags = [o.mechanism, o.industry].filter(Boolean).join(", ");
+  const tags = [o.mechanism, o.industry, o.lane ? `lane ${o.lane}` : ""].filter(Boolean).join(", ");
   const state =
     o.status === "set_aside"
       ? `set aside by the member${o.set_aside_reason ? `: "${o.set_aside_reason}"` : ""}`
@@ -158,26 +232,61 @@ function briefLine(o: OpportunityBrief): string {
   return `- ${o.title}${tags ? ` [${tags}]` : ""} (${state})`;
 }
 
-export function scoutPrompt(input: { count: number; existing: OpportunityBrief[] }): string {
+export type LanePlan = Record<Lane, number>;
+
+/**
+ * How many leads to bring from each lane. A round of three brings one of each.
+ * Any other count goes to the lanes that hold fewer opportunities so far.
+ */
+export function lanePlan(wanted: number, held: LanePlan): LanePlan {
+  const plan: LanePlan = { known: 0, digital: 0, asset: 0 };
+  if (wanted === LANES.length) {
+    for (const lane of LANES) plan[lane] = 1;
+    return plan;
+  }
+  for (let i = 0; i < wanted; i++) {
+    let pick: Lane = LANES[0];
+    for (const lane of LANES) {
+      if (held[lane] + plan[lane] < held[pick] + plan[pick]) pick = lane;
+    }
+    plan[pick] += 1;
+  }
+  return plan;
+}
+
+export function scoutPrompt(input: {
+  count: number;
+  existing: OpportunityBrief[];
+  held: LanePlan;
+  plan: LanePlan;
+}): string {
   const existing =
     input.existing.length === 0
       ? "None yet. This is the first search."
       : input.existing.map(briefLine).join("\n");
+  const wantedByLane = LANES.filter((lane) => input.plan[lane] > 0)
+    .map((lane) => `- ${input.plan[lane]} from "${lane}": ${LANE_LINE[lane]} (held so far: ${input.held[lane]})`)
+    .join("\n");
   return `# Task: find new leads
 
-Find up to ${input.count} new niches where the member could capture a meaningful profit per deal. Fewer is fine. None is fine when nothing holds up.
+Find up to ${input.count} new niches with a believable path to the member's yearly goal that respect their rules. Fewer is fine. None is fine when nothing holds up.
+
+The leads of one round should contrast, so the member can react to different kinds of business. Bring them from these lanes:
+${wantedByLane}
+If nothing holds up in a lane, leave that lane empty. Do not fill it with a weak lead or with a second lead from another lane.
 
 How to work:
-1. Think first. Read the profile and list for yourself which roles fit: what the member's current business lets them see or hear before others do, who they already reach, how much capital and time they have, and what they said they want to stop doing. Niches do not have to come from their current business, but an advantage they already have is worth more than a clever idea.
-2. Then search, with about 6 searches. Use them to confirm that each niche exists as a real business with someone who pays, not to collect lists of ideas. Good targets: referral or partner programs that publish terms, territories a maker lists as open for reps, commission schedules, broker networks that publish what they pay, auction and liquidation results, public filings, trade association pages, and forum threads where operators say what they were paid.
+1. Think first. Read the profile and list for yourself what fits: which buyers and problems the member already understands from their current business and how those could be served without the equipment and the crews, where a small remote team or software could carry the work, and what kind of asset they could own where they live with little or no debt. Check every idea against the deal-breakers before you spend a search on it.
+2. Then search, with about 8 searches spread across the lanes. Use them to confirm that each niche exists as a real business with someone who pays, not to collect lists of ideas. Good targets: pricing pages and published terms of small operators, referral or partner programs that publish what they pay, territories a maker lists as open for reps, broker networks' payout pages, auction and sale results, public filings, trade association pages, and forum threads where operators say what they keep and how their week goes.
 3. Keep a niche only when you found at least one real page showing the business exists and someone pays for it.
 
-Each lead must already define who does what (you would, your partner would, the client pays for, you get paid). Say what is still unknown, starting with the money for the member's own role.
+Each lead must already define who does what (you would, your partner would, the client pays for, you get paid) and name its lane. Say what is still unknown, starting with the money for the member's own role and whether it would run without them.
 
 Do not bring:
-- anything already on the list below, or a close variation of it. Learn from the reasons: what the member set aside tells you what they do not want.
-- niches that need more capital than the profile allows, or that take longer to pay than the member can wait, unless a source shows a way around it.
-- work the member said they want to stop doing.
+- anything already on the list below, or a close variation of it. Learn from the reasons: what the member set aside, and what was dropped for breaking a rule, tells you what they do not want.
+- anything that breaks a deal-breaker, or that only works by repeating the work they want to leave.
+- a niche that plainly exceeds a limit the profile sets. When a limit is not set, do not assume one: say in "unknown" what the niche needs (capital, debt, time before the first payment) so the member can decide.
+- an AI agency or a software build proposed only because the member is good with AI tools.
 - the examples used in these instructions (they only show the level of detail).
 
 Already found:
@@ -194,6 +303,7 @@ function leadBlock(opportunity: Opportunity): string {
     `Title: ${opportunity.title}`,
     opportunity.mechanism ? `Mechanism: ${opportunity.mechanism}` : "",
     opportunity.industry ? `Industry: ${opportunity.industry}` : "",
+    lead.lane ? `Lane: ${lead.lane} (${LANE_LINE[lead.lane]})` : "Lane: not placed yet",
     lead.pitch ? `What it is: ${lead.pitch}` : "",
     lead.you_would ? `You would: ${lead.you_would}` : "",
     lead.partner_would ? `Your partner would: ${lead.partner_would}` : "",
@@ -209,18 +319,20 @@ function leadBlock(opportunity: Opportunity): string {
   return lines.filter(Boolean).join("\n");
 }
 
-const CARD_EXAMPLE = `Example of the level of detail for the card (a different niche, shown only for tone):
-- you_would: "Find machine shops that are closing or upgrading and introduce the owner to a dealer who already has buyers."
+const CARD_EXAMPLE = `Example of the level of detail for the card (a different niche and a goal of $500,000, shown only for tone):
+- you_would: "Call shop owners who are closing or upgrading, two or three a week, and introduce each one to a dealer who already has buyers."
 - why_it_pays: "A dealer earns its margin on every machine and needs inventory it has not seen."
 - keep.text: "A dealer publishes a referral program, but no payout examples."
-- keep.scenario: "To keep $25,000 from one referral at a 10% share, the dealer's margin would have to be $250,000."
+- keep.scenario: "At a 10% share, the dealers' margin on your referrals would have to add up to $5,000,000 a year, for example 20 machines with $250,000 of margin each, to leave $500,000."
+- keep.warning: "Twenty large machines a year from one person's referrals is not shown anywhere."
+- away: verdict slows, "Deals already with the dealer keep moving. No new sellers are found while you are away." (backing assumption)
 - main_difficulty: "Reaching the seller before the dealers do."
 - next_step: "Ask 2 dealers what they paid on recent referrals." (route operator)
 - uncertain: money open; access to_confirm, note "rests on your plant and facility clients"; check first the money.`;
 
 export function dossierPrompt(input: { opportunity: Opportunity; own: boolean }): string {
   const origin = input.own
-    ? `The member typed this lead in themselves. Treat it as a starting point: work out the concrete niche, and set the title, the mechanism and the industry yourself.`
+    ? `The member typed this lead in themselves. Treat it as a starting point: work out the concrete niche, and set the title, the mechanism, the industry and the lane yourself.`
     : `The engine found this lead earlier. You may sharpen the title, the mechanism and the industry when the research makes the niche more precise.`;
   return `# Task: build the dossier of one lead
 
@@ -229,15 +341,23 @@ ${origin}
 ${leadBlock(input.opportunity)}
 
 How to work, with about 8 searches:
-1. Fix who does what first. If the member's role is not clear from the lead, decide the most realistic one for a newcomer with this profile.
-2. Search for evidence about money for that same role: what a referrer, a rep, a broker or a partner in that position was actually paid. Figures for the specialist firm are context and must be marked as such.
-3. Search for how deals are found and how long they take, for people who tried and failed, and for any licence or rule that applies to this role where the member lives.
-4. Do not estimate. Where the money for the member's role is not known, set the amount to null, give the reason, and write the scenario with its inputs.
-5. Write the open questions (three to six), each with its route. The ones that could rule the opportunity out go first, starting with the economics. Use the web route only when a search could plausibly answer it.
-6. Write contact_kit for the first question in your list whose route is operator or commercial: who to contact (a kind of firm, not invented names), up to three questions word for word, a short first message in the member's voice that does not overclaim, and which answer would move it forward or rule it out. Null when no question needs a contact.
-7. Anything that leans on contacts or facts the profile marks as not confirmed is "to_confirm", and "your access" is to_confirm when the way in rests on them.
+1. Fix who does what first, and what the member's normal week would be. If the member's role is not clear from the lead, decide the most realistic one for a newcomer with this profile.
+2. Search for evidence about money for that same role: what an operator, a referrer, a rep, a broker or an owner in that position actually keeps per unit. Figures for another party are context and must be marked as such.
+3. Spend at least one search on how operators run this day to day and how involved the owner is: who sells, who delivers, who answers when something breaks, what stops when the owner is away. Operator forums, interviews and job posts for the roles that replace the owner are good pages for this.
+4. Search for how clients or deals are found and how long they take, for people who tried and failed, and for any licence or rule that applies to this role where the member lives.
+5. Do not estimate. Where the money for the member's role is not known, set the amount to null and give the reason. Always write the path to the yearly goal as a scenario with its inputs, and say whether the income is once or recurring.
+6. Fill in the work (to start, a normal week, when it breaks, two weeks away, to grow) and what it costs to try. "Not known" is a valid answer.
+7. Check what you found against every deal-breaker and every preference in the profile, and fill in rules.breaks and rules.bends. List only what the evidence shows.
+8. Write the open questions (three to six), each with its route, ordered by what could rule the opportunity out: the economics of the path first, then whether it runs without the owner, then access. Use the web route only when a search could plausibly answer it. When the two-weeks-away verdict is unknown, one of the questions asks it.
+9. Write contact_kit for the first question in your list whose route is operator or commercial: who to contact (a kind of firm or person, not invented names), up to three questions word for word, a short first message in the member's voice that does not overclaim, and which answer would move it forward or rule it out. Null when no question needs a contact.
+10. Anything that leans on contacts or facts the profile marks as not confirmed is "to_confirm", and "your access" is to_confirm when the way in rests on them.
 
-Use outcome "reject", with the reason in one sentence, when no real business was found, the role is not open to a newcomer, it needs more capital than the member has, the first payment is plainly further away than the member can wait, or it is work the member wants to stop doing. Otherwise outcome "ready".
+Use outcome "reject", with the reason in one sentence, when:
+- it breaks a deal-breaker (rules.breaks is not empty). The reason starts "Breaks a deal-breaker: " and names the rule.
+- no real business was found, or the role is not open to a newcomer.
+- it plainly exceeds a limit the profile sets, with no way around it shown by a source.
+- the arithmetic shows this role cannot reach the yearly goal, or even the "enough" figure, at any volume a business of this kind is shown to reach.
+Bending a preference is not a reason to reject. Otherwise outcome "ready".
 
 ${CARD_EXAMPLE}
 
@@ -281,15 +401,18 @@ export function refreshPrompt(input: {
     : "Nothing added.";
   return `# Task: update a dossier with new information
 
-No searching this time. Re-read the stored dossier in the light of the answers and of what the member says they know, and hand back the complete, updated card and dossier.
+No searching this time. Re-read the stored dossier in the light of the answers, of what the member says they know, and of the member's profile as it is now, and hand back the complete, updated card and dossier.
 
 Rules for this update:
 - Change only what the new information changes. Keep everything else as it is, including every source and its address.
 - What the member tells you is "to_confirm" unless they cite a document. It can move "your access" or an answer forward, but it is never a documented deal and it never puts a number on what they keep by itself.
 - An answer the engine found on the web keeps the backing it was given.
-- The amount the member keeps stays null unless there is now evidence for the member's own role. If it stays null, keep or correct the scenario with its inputs.
+- The amount the member keeps stays null unless there is now evidence for the member's own role. Keep or correct the path to the yearly goal (the scenario and its inputs) with the new numbers, and check the arithmetic again.
+- Go over the two-weeks-away verdict and its text again with the new answers.
+- Go over rules.breaks and rules.bends again against the profile. If the new information shows it now breaks a deal-breaker, list it in rules.breaks and say so in what_changed. Do not remove sections because of it: the member decides what to do.
+- A stored dossier may be missing the work, what it costs to try or the rules, because it was built before those existed. Fill them in from what the dossier already holds, and write "Not known" where it does not say.
 - If the new information opens a new question, add it to new_questions with its route. Do not repeat a question that is already listed, open or answered.
-- In what_changed, say in one sentence what changed about the money or the access. Leave it empty when nothing changed.
+- In what_changed, say in one sentence what changed about the money, the access, running without the owner or the member's rules. Leave it empty when nothing changed.
 
 Stored dossier (JSON):
 ${JSON.stringify(stored)}
@@ -308,6 +431,7 @@ When you are done, call submit_refresh.`;
 function dossierSummary(opportunity: Opportunity): string {
   const who = opportunity.dossier.who_does_what;
   const keep = opportunity.dossier.money.keep;
+  const away = opportunity.card.away;
   return [
     `Opportunity: ${opportunity.title}`,
     [opportunity.mechanism, opportunity.industry].filter(Boolean).join(" · "),
@@ -315,10 +439,11 @@ function dossierSummary(opportunity: Opportunity): string {
     `Your partner would: ${who.partner_would}${who.partner_kind ? ` (${who.partner_kind})` : ""}`,
     `The client pays for: ${who.client_pays_for}`,
     `You get paid: ${who.you_get_paid}`,
-    `What you keep: ${keep.amount ?? "Can't say yet"}. ${keep.reason}`,
+    `What your role keeps: ${keep.amount ?? "Can't say yet"}. ${keep.reason}`,
     opportunity.dossier.money.scenario.text
-      ? `Scenario: ${opportunity.dossier.money.scenario.text}`
+      ? `Path to the yearly goal (a scenario, not a forecast): ${opportunity.dossier.money.scenario.text}`
       : "",
+    away.text ? `If you leave for two weeks (${away.verdict}): ${away.text}` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -334,7 +459,7 @@ The question: ${input.question.text}
 ${input.question.could_rule_out ? "Its answer could rule the opportunity out." : ""}
 ${tried > 0 ? `It was searched ${tried} time${tried === 1 ? "" : "s"} before with nothing new. Try different words and different kinds of pages this time.` : ""}
 
-You have about 4 searches. Look for a page that actually answers it: a published term, a payout, a record of a deal, an operator describing what happened. Remember whose figure it is: evidence about another party's income does not answer a question about the member's role.
+You have about 4 searches. Look for a page that actually answers it: a published term, a price, a payout, a record of a deal, an operator describing what they keep or how their week goes. Remember whose figure it is: evidence about another party's income does not answer a question about the member's role, and a figure per deal does not answer a question about a year.
 
 - found is true only when a page you found answers the question or narrows it in a way that matters to the decision. Give the answer in one to three sentences, its backing and the pages.
 - found is false when the search brought nothing new. Do not stretch a weak page into an answer. In that case say who could answer it instead: operator (someone in the business), you (the member) or commercial (only trying it will tell).
@@ -373,9 +498,9 @@ ${others}
 
 Write:
 - who: who to contact, as a kind of firm or person and how many (for example "2 used-machinery dealers that publish a referral program"). Do not invent names. You may name a firm only if it appears in the dossier's sources.
-- what_to_ask: up to three questions, word for word, the decisive one first. Ask for facts about past deals, not for opinions.
+- what_to_ask: up to three questions, word for word, the decisive one first. Ask for facts about what happened (what was paid, how many clients, how the owner's week goes), not for opinions.
 - message_draft: a short first message in the member's voice, three or four sentences. It says in general terms who they are and why they are writing, and asks the first question. It does not overclaim, does not promise deals or volume, and does not mention research tools or AI.
-- moves_forward: which answer would move this forward and which would rule it out, with the number that decides when there is one.
+- moves_forward: which answer would move this forward and which would rule it out, with the number that decides when there is one (for example the volume the path to the yearly goal needs).
 
 When you are done, call submit_contact.`;
 }

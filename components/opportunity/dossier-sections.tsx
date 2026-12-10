@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { BackingPill, LadderIcon, StatePill, money } from "@/components/ui";
+import { BackingPill, LadderIcon, StatePill } from "@/components/ui";
 import type { Card, Dossier, InputOrigin, LadderState, Lead, RoleTag } from "@/lib/types";
 import {
   CANT_SAY_YET,
@@ -9,11 +9,18 @@ import {
   INPUT_ORIGIN_LABEL,
   LADDER_RUNGS,
   LADDER_STATE_LABEL,
+  LANE_LABEL,
+  LANE_LINE,
   ROLE_TAG_LABEL,
+  RULES,
   SCENARIO_FOOTER,
   SIX_QUESTIONS,
+  TRY_LABELS,
   WHO_DOES_WHAT,
+  WORK_LABELS,
+  shortMoney,
 } from "@/lib/vocab";
+import { AwayPill, RulesPill, awayUnknown, type RulesFit } from "./pills";
 import { SourceLink, SourceLinks, hostOf, isLink } from "./source-link";
 
 /** Read-only parts of a dossier. The interactive panels live in components/dossier. */
@@ -72,6 +79,11 @@ export function LeadBlock({ lead }: { lead: Lead }) {
       >
         The dossier is being researched. It will be complete here when it is ready.
       </p>
+      {lead.lane ? (
+        <p className="sm break-words">
+          <b className="text-tx">{LANE_LABEL[lead.lane]}.</b> {LANE_LINE[lead.lane]}
+        </p>
+      ) : null}
       {shown.length > 0 ? (
         <dl className="@container m-0 flex flex-col gap-3 text-[14px] leading-5">
           {shown.map(([label, text]) => (
@@ -201,13 +213,17 @@ const FOUND_COLUMNS =
 
 export function Money({
   money: m,
-  minimum,
+  goal,
 }: {
   money: Dossier["money"];
-  /** The member's least to keep per deal, when the profile has it. */
-  minimum: number | null;
+  /** What the member wants to clear in a year, when the profile has it. */
+  goal: number | null;
 }) {
   const hasScenario = Boolean(m.scenario.text);
+  const scenarioTitle =
+    goal != null && goal > 0
+      ? `What it would take to reach ${shortMoney(goal)} a year`
+      : "What it would take";
   return (
     <Section
       title="The money"
@@ -271,14 +287,11 @@ export function Money({
             </span>
           ) : null}
         </div>
-        <div className="flex max-w-[300px] flex-col gap-1">
-          {m.keep.reason ? <span className="sm">{m.keep.reason}</span> : null}
-          {minimum != null ? (
-            <span className="sm num text-[12px] leading-4">
-              Your minimum: {money(minimum)} per deal.
-            </span>
-          ) : null}
-        </div>
+        {m.keep.reason ? (
+          <div className="flex max-w-[300px] flex-col gap-1">
+            <span className="sm break-words">{m.keep.reason}</span>
+          </div>
+        ) : null}
       </div>
 
       {hasScenario ? (
@@ -287,7 +300,7 @@ export function Money({
           style={{ border: "1px solid #F0B44C", background: "rgba(240,180,76,.06)" }}
         >
           <p className="lbl" style={{ color: "#F0B44C" }}>
-            What it would take
+            {scenarioTitle}
           </p>
           <p className="num m-0 text-[14px] leading-5 break-words">{m.scenario.text}</p>
           {m.scenario.inputs.length > 0 ? (
@@ -313,6 +326,51 @@ export function Money({
         <span className="lbl">Kind of income</span>
         <span className="font-semibold">{INCOME_KIND_LABEL[m.kind_of_income]}</span>
       </div>
+    </Section>
+  );
+}
+
+// ---------- your work, and what it costs to try ----------
+
+/** Label in a fixed column on wide cards, above the text on narrow ones. */
+function Rows({ rows }: { rows: [string, string][] }) {
+  return (
+    <dl className="@container m-0 flex flex-col gap-3 text-[14px] leading-5">
+      {rows.map(([label, text]) => (
+        <div
+          key={label}
+          className="grid grid-cols-1 gap-1 @md:grid-cols-[190px_minmax(0,1fr)] @md:gap-4"
+        >
+          <dt className="lbl @md:pt-0.5">{label}</dt>
+          <dd className="m-0 min-w-0 break-words whitespace-pre-line">
+            {text ? text : <span className="text-tx3">{NOT_KNOWN}</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function Work({ work }: { work: Dossier["work"] }) {
+  const keys = ["to_start", "normal_week", "when_it_breaks", "two_weeks_away", "to_grow"] as const;
+  return (
+    <Section
+      title="Your work"
+      sub="What you would actually do, and what goes on without you."
+    >
+      <Rows rows={keys.map((key) => [WORK_LABELS[key], work[key]])} />
+    </Section>
+  );
+}
+
+export function TryCost({ cost }: { cost: Dossier["try_cost"] }) {
+  const keys = ["to_test", "most_you_can_lose", "first_signal", "if_it_fails", "depends_on"] as const;
+  return (
+    <Section
+      title="What it costs to try"
+      sub="What a first test takes, and what stays with you if it does not work."
+    >
+      <Rows rows={keys.map((key) => [TRY_LABELS[key], cost[key]])} />
     </Section>
   );
 }
@@ -472,11 +530,16 @@ function UncertainRow({
 
 export function UncertainAndLadder({
   uncertain,
+  away,
+  fit,
   ladder,
 }: {
   uncertain: Card["uncertain"];
+  away: Card["away"];
+  fit: RulesFit;
   ladder: Dossier["evidence_ladder"];
 }) {
+  const rules = [...fit.breaks, ...fit.bends];
   const rungs = LADDER_RUNGS.map((label, i) => ({
     label,
     state: (ladder[i]?.state ?? "not_yet") as LadderState,
@@ -489,6 +552,33 @@ export function UncertainAndLadder({
       <div className="flex flex-col gap-3">
         <UncertainRow label="The money" line={uncertain.money} />
         <UncertainRow label="Your access" line={uncertain.access} />
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col items-start gap-1">
+            <b className="text-[14px] leading-5">If you leave for two weeks</b>
+            {awayUnknown(away) ? (
+              <p className="sm">Not known yet.</p>
+            ) : away.text ? (
+              <>
+                <p className="sm break-words">{away.text}</p>
+                <BackingPill backing={away.backing} />
+              </>
+            ) : null}
+          </div>
+          <AwayPill verdict={away.verdict} />
+        </div>
+        {fit.assessed ? (
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <b className="text-[14px] leading-5">{RULES.title}</b>
+              {rules.map((item, i) => (
+                <p key={i} className="sm break-words">
+                  {item}
+                </p>
+              ))}
+            </div>
+            <RulesPill fit={fit} />
+          </div>
+        ) : null}
       </div>
       <div className="rounded-lg bg-s2 px-3 py-2.5 text-[14px] leading-5 font-semibold">
         {CHECK_FIRST[uncertain.check_first]}

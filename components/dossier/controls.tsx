@@ -65,7 +65,8 @@ export function SetAsideForm({ id, onClose }: { id: string; onClose: () => void 
   return (
     <div className="flex w-full flex-col gap-3 rounded-lg border border-line2 bg-s2 p-3 text-left">
       <p className="m-0 text-[14px] leading-5 font-semibold">What is the reason?</p>
-      <div className="flex flex-col gap-2">
+      {/* One column where it is narrow (a card, a phone), up to three across in the dossier. */}
+      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))" }}>
         {NOT_FOR_ME_REASONS.map((reason) => (
           <form key={reason} action={send}>
             <input type="hidden" name="id" value={id} />

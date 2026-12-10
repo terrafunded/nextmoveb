@@ -14,7 +14,7 @@ const CHOICE =
 const CHOICE_OFF = `${CHOICE} border-line2 bg-transparent text-tx2 hover:bg-s2 hover:text-tx`;
 const CHOICE_ON = `${CHOICE} border-brand bg-brandsoft text-tx`;
 
-/** Sets one of the three verdicts of the commercial check, with what backs it. */
+/** Sets the verdict of one question of the commercial check, with what backs it. */
 export function VerdictEditor({
   id,
   checkKey,
@@ -24,7 +24,7 @@ export function VerdictEditor({
 }: {
   id: string;
   checkKey: CheckKey;
-  /** "Economics", "Access" or "Execution and getting paid", for screen readers. */
+  /** The question's name from CHECK_QUESTIONS, such as "Economics", for screen readers. */
   name: string;
   verdict: Verdict;
   note: string;
@@ -95,7 +95,7 @@ export function VerdictEditor({
   );
 }
 
-/** Closes a check that did not end in three "Yes": worth another one, or dropped. */
+/** Closes a check where not every answer is "Yes": worth another one, or dropped. */
 export function CloseCheck({ id }: { id: string }) {
   const [open, setOpen] = useState(false);
   const [tag, setTag] = useState<"worth_another_check" | "dropped">("worth_another_check");
@@ -144,8 +144,8 @@ export function CloseCheck({ id }: { id: string }) {
           autoComplete="off"
           placeholder={
             tag === "dropped"
-              ? "A comparable deal kept less than your minimum."
-              : "You can take part. Not shown yet that it can reach your minimum."
+              ? "The math does not reach your yearly goal."
+              : "You can take part. Not shown yet that it can reach your goal."
           }
         />
       </label>

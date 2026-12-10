@@ -1,9 +1,13 @@
 import type {
+  AwayVerdict,
   Backing,
+  BusinessPlan,
   CheckKey,
+  GoalBasis,
   IncomeKind,
   InputOrigin,
   LadderState,
+  Lane,
   RoleTag,
   Route,
   Stage,
@@ -25,10 +29,78 @@ export const NAV = {
 export const CARD_LABELS = {
   you_would: "YOU WOULD",
   why_it_pays: "WHY IT PAYS",
-  keep: "WHAT YOU COULD KEEP",
+  /** The money line. Use pathLabel(goal) when the yearly goal is known. */
+  keep: "PATH TO YOUR GOAL",
+  away: "IF YOU LEAVE FOR TWO WEEKS",
   main_difficulty: "MAIN DIFFICULTY",
   next_step: "NEXT STEP",
 } as const;
+
+/** 500000 → "$500K", 1250000 → "$1.25M". */
+export function shortMoney(n: number): string {
+  if (n >= 1_000_000) return `$${Number((n / 1_000_000).toFixed(2))}M`;
+  if (n >= 1_000) return `$${Number((n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1))}K`;
+  return `$${n}`;
+}
+
+/** "PATH TO $500K A YEAR", or the plain label when no goal is set. */
+export function pathLabel(goal: number | null | undefined): string {
+  return goal && goal > 0 ? `PATH TO ${shortMoney(goal)} A YEAR` : CARD_LABELS.keep;
+}
+
+export const AWAY_LABEL: Record<AwayVerdict, string> = {
+  keeps_running: "Keeps running",
+  slows: "Slows down",
+  stops: "Stops",
+  unknown: "Not known",
+};
+
+export const LANE_LABEL: Record<Lane, string> = {
+  known: "From what you know",
+  digital: "New and digital",
+  asset: "Backed by an asset",
+};
+
+export const LANE_LINE: Record<Lane, string> = {
+  known: "Problems and buyers you already understand, without the trucks or the crews.",
+  digital: "New to you, remote, and run by a small team or by software.",
+  asset: "Backed by something you own, in your state, with little or no debt.",
+};
+
+export const RULES = {
+  title: "Your rules",
+  fits: "Fits your rules",
+  bends: (n: number) => (n === 1 ? "Bends 1 preference" : `Bends ${n} preferences`),
+} as const;
+
+export const WORK_LABELS = {
+  to_start: "To get it started",
+  normal_week: "A normal week",
+  when_it_breaks: "When something breaks",
+  two_weeks_away: "If you leave for two weeks",
+  to_grow: "To grow it",
+} as const;
+
+export const TRY_LABELS = {
+  to_test: "Money to test it",
+  most_you_can_lose: "The most you can lose",
+  first_signal: "Time to a first signal",
+  if_it_fails: "What you are left with if it fails",
+  depends_on: "Who or what it depends on",
+} as const;
+
+export const BUSINESS_PLAN_LABEL: Record<BusinessPlan, string> = {
+  undecided: "Not decided",
+  sell: "Sell it",
+  delegate: "Keep it and hand off the running",
+  close: "Wind it down",
+};
+
+export const GOAL_BASIS_LABEL: Record<GoalBasis, string> = {
+  undecided: "Not decided",
+  business_profit: "Profit of the business",
+  take_home: "Money in my pocket",
+};
 
 export const CANT_SAY_YET = "Can't say yet";
 export const SCENARIO_PREFIX = "What it would take:";
@@ -139,7 +211,7 @@ export const STAGE_LABEL: Record<Stage, string> = {
 export const STAGE_LINE: Record<Stage, string> = {
   lead: "The engine found it.",
   dossier: "Who does what and what is known about the money.",
-  commercial_check: "Economics, access, execution.",
+  commercial_check: "Economics, access, execution, and running without you.",
   in_market: "Four milestones, from a lead the partner accepts to a first payment.",
   paid: "A first payment arrived.",
 };
@@ -147,7 +219,7 @@ export const STAGE_LINE: Record<Stage, string> = {
 export const CHECK_QUESTIONS: Record<CheckKey, { name: string; question: string }> = {
   economics: {
     name: "Economics",
-    question: "can a comparable deal reach your minimum, and what backs that math?",
+    question: "can this reach your yearly goal, and what backs that math?",
   },
   access: {
     name: "Access",
@@ -155,12 +227,16 @@ export const CHECK_QUESTIONS: Record<CheckKey, { name: string; question: string 
   },
   execution: {
     name: "Execution and getting paid",
-    question: "can the deal be completed, and what must happen for you to be paid?",
+    question: "can the work be delivered, and what must happen for you to be paid?",
+  },
+  autonomy: {
+    name: "Runs without you",
+    question: "once it is working, what keeps going if you step away for two weeks?",
   },
 };
 
 export const CHECK_SEPARATE_RESULTS =
-  "'You can take part' and 'it can reach your minimum' are separate results.";
+  "'You can take part', 'it can reach your goal' and 'it runs without you' are separate results.";
 
 export const VERDICT_LABEL: Record<Verdict, string> = {
   yes: "Yes",
@@ -198,18 +274,38 @@ export const ACTIONS = {
 } as const;
 
 export const NOT_FOR_ME_REASONS = [
-  "Too much capital",
-  "Too long without getting paid",
-  "It's work I want to stop doing",
-  "Not my thing",
+  "Needs me there to run",
+  "Too many people to manage",
+  "Needs expensive equipment",
+  "Too much debt or capital",
+  "Too close to what I do now",
+  "Doesn't excite me",
 ] as const;
+
+/**
+ * When the same reason sets aside several opportunities, the platform offers
+ * to turn it into a deal-breaker. A reason with no rule here never does.
+ */
+export const REASON_TO_RULE: Record<string, string> = {
+  "Needs me there to run": "Anything that stops when I step away",
+  "Too many people to manage": "A team I have to manage day to day",
+  "Needs expensive equipment": "Expensive equipment that produces the revenue",
+  "Too much debt or capital": "Heavy debt or a large amount of my own capital",
+  "Too close to what I do now": "Work like my current business",
+};
+
+/** How many set aside for the same reason before a rule is suggested. */
+export const SUGGEST_AFTER = 2;
 
 export const CHECK_RESULT_TAG = {
   worth_another_check: "Worth another check",
   dropped: "Dropped",
 } as const;
 
-/** Starting list of mechanisms. Open: the engine may add one that fits none of these. */
+/**
+ * Starting list of mechanisms. Open: the engine may add one that fits none of these.
+ * Some pay per deal and some every month; neither is preferred by itself.
+ */
 export const STARTING_MECHANISMS: { name: string; what: string }[] = [
   { name: "Origination", what: "Finds the deal and passes it to a specialist. Paid at closing." },
   { name: "Brokerage", what: "Runs the sale between buyer and seller. Paid a commission." },
@@ -220,4 +316,14 @@ export const STARTING_MECHANISMS: { name: string; what: string }[] = [
   { name: "Contract coordination", what: "Wins one large contract and coordinates subcontractors." },
   { name: "Buy and transform", what: "Buys an asset, fixes what limits its value, sells it." },
   { name: "Buy and finance", what: "Buys an asset and sells it on installments." },
+  {
+    name: "Recurring service",
+    what: "Solves one narrow problem for a fee every month, delivered remotely by a small team or by software.",
+  },
+  { name: "Niche software", what: "A tool for one industry's specific job, paid by subscription." },
+  {
+    name: "Information or data",
+    what: "Sells data, leads or know-how that a buyer cannot easily put together alone.",
+  },
+  { name: "Asset with income", what: "Owns something that pays, such as land, notes or small real estate." },
 ];

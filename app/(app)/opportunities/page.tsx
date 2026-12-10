@@ -5,7 +5,7 @@ import { Empty, PageHeader, Pill, money } from "@/components/ui";
 import { requireMember } from "@/lib/auth";
 import { getEngineGlance, getProfile, listOpportunities } from "@/lib/db";
 import { WORKING_LIMIT, type Opportunity } from "@/lib/types";
-import { NO_QUOTA_NOTE } from "@/lib/vocab";
+import { LANE_LABEL, NO_QUOTA_NOTE } from "@/lib/vocab";
 
 export const metadata = { title: "Opportunities" };
 
@@ -62,9 +62,9 @@ export default async function OpportunitiesPage() {
   const inMarket = working.filter((o) => o.stage === "in_market").length;
 
   const profileSaved = Boolean(stored.completed_at);
-  const minimum = stored.profile.min_keep_per_deal;
-  const months = stored.profile.months_without_pay;
-  const barSet = profileSaved && minimum != null;
+  const goal = profileSaved ? stored.profile.annual_income_goal : null;
+  const enough = stored.profile.enough_income;
+  const goalSet = goal != null && goal > 0;
 
   // The note goes on every card after the first one with the same mechanism.
   const seenMechanisms = new Set<string>();
@@ -100,16 +100,14 @@ export default async function OpportunitiesPage() {
           sub={ready.length === 0 ? "Nothing yet" : unseen > 0 ? `${unseen} new` : "None new"}
         />
         <Figure
-          label="Your bar"
+          label="Your goal"
           href="/profile"
-          value={barSet ? `${money(minimum)} per deal` : "Not set yet"}
+          value={goalSet ? `${money(goal)} a year` : "Not set yet"}
           sub={
-            barSet ? (
-              months != null ? (
-                `Up to ${months} ${months === 1 ? "month" : "months"} without getting paid`
-              ) : (
-                "Time without getting paid: not set"
-              )
+            goalSet ? (
+              enough != null && enough > 0 ? (
+                `Enough: ${money(enough)}`
+              ) : undefined
             ) : (
               <span className="font-semibold text-brandtx">Set it in My profile</span>
             )
@@ -131,6 +129,7 @@ export default async function OpportunitiesPage() {
               opportunity={opportunity}
               workingCount={working.length}
               sameMechanism={sameMechanism}
+              goal={goalSet ? goal : null}
             />
           ))}
         </div>
@@ -193,6 +192,12 @@ export default async function OpportunitiesPage() {
                 <Link href={`/opportunities/${lead.id}`} className="text-tx2 hover:text-tx">
                   {lead.title}
                 </Link>
+                {lead.lead.lane ? (
+                  <span className="text-[12px] leading-4 text-tx3">
+                    {" "}
+                    · {LANE_LABEL[lead.lead.lane]}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

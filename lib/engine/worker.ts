@@ -12,9 +12,10 @@ import { kickWorker } from "./kick";
  */
 
 /** Seconds a route may run on the host. The routes export the same number. */
-export const MAX_DURATION_S = 300;
+export const MAX_DURATION_S = 800;
 const MARGIN_MS = 30_000;
-const MAX_SESSION_MS = 240_000;
+/** A research session may take this long. Dossiers with many searches need the room. */
+const MAX_SESSION_MS = 540_000;
 /** No job is started with less than this left. */
 const MIN_START_MS = 150_000;
 /** A job that searches the web is only started with room for a whole session. */
@@ -43,8 +44,9 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
   const summary: WorkerSummary = { ran: [], stopped: "", due_left: 0, kicked: false };
   const limit = startedAt + MAX_DURATION_S * 1000 - MARGIN_MS;
 
-  await releaseStuckJobs();
-  if (await workerIsBusy()) {
+  // Both windows are longer than the longest session, so a slow job is not mistaken for a dead one.
+  await releaseStuckJobs(14);
+  if (await workerIsBusy(10)) {
     summary.stopped = "Another worker is running a job.";
     return summary;
   }

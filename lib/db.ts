@@ -585,13 +585,16 @@ export type Settings = {
   dossiers_per_night: number;
   /** Open questions the engine may search in one night. */
   questions_per_night: number;
+  /** Suggested rules the member answered "Not now" to. */
+  dismissed_suggestions: string[];
 };
 
 export const DEFAULT_SETTINGS: Settings = {
   engine_paused: false,
   blocked_domains: [],
-  dossiers_per_night: 2,
+  dossiers_per_night: 3,
   questions_per_night: 6,
+  dismissed_suggestions: [],
 };
 
 export async function getSettings(): Promise<Settings> {

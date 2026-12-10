@@ -5,7 +5,10 @@ import { engineBudget, type EngineBudget } from "@/lib/engine";
 import { db, must } from "@/lib/supabase";
 import {
   CommercialCheckSchema,
+  LANES,
+  LeadSchema,
   ROUTES,
+  type Lane,
   type Question,
   type Route,
   type Stage,
@@ -22,6 +25,8 @@ export type EngineOpportunity = {
   industry: string;
   new_mechanism: boolean;
   origin: "engine" | "member";
+  /** Where the lead comes from. Null until the engine places it. */
+  lane: Lane | null;
   status: Status;
   stage: Stage;
   check_finished: boolean;
@@ -36,7 +41,7 @@ export async function listEngineOpportunities(): Promise<EngineOpportunity[]> {
     await db()
       .from("nm_opportunities")
       .select(
-        "id, title, mechanism, industry, new_mechanism, origin, status, stage, commercial_check, ready_at, working_since, rejected_reason, created_at",
+        "id, title, mechanism, industry, new_mechanism, origin, status, stage, lead, commercial_check, ready_at, working_since, rejected_reason, created_at",
       )
       .order("created_at", { ascending: false })
       .limit(2000),
@@ -49,6 +54,7 @@ export async function listEngineOpportunities(): Promise<EngineOpportunity[]> {
     industry: (row.industry ?? "").trim(),
     new_mechanism: Boolean(row.new_mechanism),
     origin: row.origin === "member" ? "member" : "engine",
+    lane: LeadSchema.parse(row.lead ?? {}).lane,
     status: row.status as Status,
     stage: row.stage as Stage,
     check_finished: Boolean(CommercialCheckSchema.parse(row.commercial_check ?? {}).finished_at),
@@ -57,6 +63,32 @@ export async function listEngineOpportunities(): Promise<EngineOpportunity[]> {
     rejected_reason: row.rejected_reason ?? null,
     created_at: row.created_at,
   }));
+}
+
+/** What the engine writes first in rejected_reason when a lead breaks one of the member's rules. */
+const BROKEN_RULE_PREFIX = "Breaks a deal-breaker";
+
+export type DroppedByRule = { id: string; title: string; reason: string; created_at: string };
+
+/** Leads the engine dropped because they break a deal-breaker, newest first. */
+export async function listDroppedByRules(
+  limit = 20,
+): Promise<{ rows: DroppedByRule[]; total: number }> {
+  const result = await db()
+    .from("nm_opportunities")
+    .select("id, title, rejected_reason, created_at", { count: "exact" })
+    .eq("status", "rejected")
+    .ilike("rejected_reason", `${BROKEN_RULE_PREFIX}%`)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (result.error) throw new Error(`list dropped by rules: ${result.error.message}`);
+  const rows = (result.data ?? []).map((row) => ({
+    id: row.id,
+    title: row.title ?? "",
+    reason: row.rejected_reason ?? "",
+    created_at: row.created_at,
+  }));
+  return { rows, total: result.count ?? rows.length };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -111,6 +143,19 @@ export function funnelOf(opportunities: EngineOpportunity[]): Funnel {
     market: shown.filter((o) => o.stage === "in_market" || o.stage === "paid").length,
     paid: shown.filter((o) => o.stage === "paid").length,
   };
+}
+
+export type LaneCounts = Record<Lane, number> & { unplaced: number };
+
+/** How many live opportunities each lane has. Rejected ones do not count. */
+export function lanesOf(opportunities: EngineOpportunity[]): LaneCounts {
+  const counts = { ...Object.fromEntries(LANES.map((l) => [l, 0])), unplaced: 0 } as LaneCounts;
+  for (const o of opportunities) {
+    if (o.status === "rejected") continue;
+    if (o.lane) counts[o.lane] += 1;
+    else counts.unplaced += 1;
+  }
+  return counts;
 }
 
 export type MechanismRow = {

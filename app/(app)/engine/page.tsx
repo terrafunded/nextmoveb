@@ -12,20 +12,23 @@ import {
   listOpenQuestions,
   listUsageSince,
 } from "@/lib/db";
-import { ROUTES, type Job, type JobKind, type Member, type Route } from "@/lib/types";
-import { ROUTE_LABEL } from "@/lib/vocab";
+import { LANES, ROUTES, type Job, type JobKind, type Member, type Route } from "@/lib/types";
+import { LANE_LABEL, LANE_LINE, ROUTE_LABEL } from "@/lib/vocab";
 import { Access } from "./access";
 import { Controls } from "./controls";
 import {
   countMovedOffWeb,
   daysAgoIso,
   funnelOf,
+  lanesOf,
   lastRuns,
+  listDroppedByRules,
   listEngineOpportunities,
   mechanismsOf,
   nightLabel,
   questionsByRoute,
   readBudget,
+  type DroppedByRule,
   type EngineOpportunity,
 } from "./data";
 import { BlockedSources, OwnLeadForm } from "./forms";
@@ -207,9 +210,13 @@ export default async function EnginePage() {
   const member = await requireMember();
   const isAdmin = member.role === "admin";
 
-  const [opportunities, usage, openQuestions, moved, budget, glance, stored, settings] =
+  const [opportunities, dropped, usage, openQuestions, moved, budget, glance, stored, settings] =
     await Promise.all([
       safe("opportunities", listEngineOpportunities, [] as EngineOpportunity[]),
+      safe("dropped by rules", () => listDroppedByRules(20), {
+        rows: [] as DroppedByRule[],
+        total: 0,
+      }),
       safe("usage", () => listUsageSince(daysAgoIso(30)), []),
       safe("open questions", listOpenQuestions, []),
       safe("moved questions", () => countMovedOffWeb(daysAgoIso(7)), 0),
@@ -226,6 +233,7 @@ export default async function EnginePage() {
     : [[] as Job[], [] as Member[]];
 
   const funnel = funnelOf(opportunities);
+  const lanes = lanesOf(opportunities);
   const mechanisms = mechanismsOf(opportunities);
   const named = mechanisms.filter((m) => m.name);
   const foundByEngine = named.filter((m) => m.found_by_engine).length;
@@ -295,6 +303,23 @@ export default async function EnginePage() {
           sub="It runs every night. An opportunity shows up when its dossier is ready."
         />
       </div>
+
+      <Section
+        title="Where the leads come from"
+        sub="Each round looks in three places, so what you see is not all the same kind of thing."
+      >
+        <ul className="m-0 flex list-none flex-wrap items-stretch gap-2 p-0">
+          {LANES.map((lane) => (
+            <Step key={lane} n={lanes[lane]} label={LANE_LABEL[lane]} line={LANE_LINE[lane]} wide />
+          ))}
+        </ul>
+        {lanes.unplaced > 0 ? (
+          <p className="sm">
+            <b className="num text-tx">{lanes.unplaced}</b> not placed yet. A lead you typed in is
+            placed when its dossier is ready.
+          </p>
+        ) : null}
+      </Section>
 
       <Controls paused={paused} canRun={profileSaved && !paused && !capReached} line={line} />
 
@@ -467,6 +492,39 @@ export default async function EnginePage() {
           ) : null}
         </section>
       </div>
+
+      <Section
+        title={`Dropped by your rules · ${dropped.total}`}
+        sub="The engine drops these before you see them. If one looks wrong, change the rule in My profile."
+      >
+        {dropped.rows.length === 0 ? (
+          <p className="sm">Nothing dropped yet.</p>
+        ) : (
+          <>
+            <ul className="m-0 flex list-none flex-col p-0">
+              {dropped.rows.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-b border-line py-3 first:pt-0 last:border-b-0 last:pb-0"
+                >
+                  <div className="min-w-0 flex-1 basis-[240px]">
+                    <div className="text-[14px] leading-5 font-semibold break-words">
+                      {row.title || "Untitled lead"}
+                    </div>
+                    <p className="sm break-words">{row.reason}</p>
+                  </div>
+                  <span className="sm num shrink-0">
+                    <LocalTime iso={row.created_at} mode="date" />
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {dropped.total > dropped.rows.length ? (
+              <p className="sm">Showing the latest {dropped.rows.length}.</p>
+            ) : null}
+          </>
+        )}
+      </Section>
 
       {isAdmin ? (
         <>

@@ -12,16 +12,18 @@ import {
   updateQuestion,
   type OpportunityPatch,
 } from "@/lib/db";
-import type { ContactKit, Job, Opportunity, Question } from "@/lib/types";
+import { LANES, type ContactKit, type Job, type Opportunity, type Question } from "@/lib/types";
 import { STOP_RULE_NIGHTS, stopRuleText } from "@/lib/vocab";
 import { runSession, urlsIn } from "./anthropic";
 import {
   contactPrompt,
   dossierPrompt,
+  lanePlan,
   questionPrompt,
   refreshPrompt,
   scoutPrompt,
   systemPrompt,
+  type LanePlan,
 } from "./prompts";
 import { enqueueContactKit, enqueueDossierBuild, enqueueDossierRefresh } from "./queue";
 import {
@@ -30,6 +32,7 @@ import {
   DOSSIER_TOOL,
   REFRESH_TOOL,
   SCOUT_TOOL,
+  breakReason,
   dossierProblems,
   parseAnswer,
   parseContact,
@@ -54,7 +57,7 @@ export type JobResult = Record<string, unknown>;
 
 const nowIso = () => new Date().toISOString();
 
-const SEARCHES = { scout: 6, dossier: 8, question: 4 } as const;
+const SEARCHES = { scout: 8, dossier: 8, question: 4 } as const;
 
 function sameTitle(a: string, b: string): boolean {
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -95,12 +98,20 @@ async function runScout(job: Job, budgetMs: number): Promise<JobResult> {
   const wanted = Math.min(Math.max(Number(job.payload.count) || 3, 1), 5);
   const night = job.night ?? nightOf();
 
+  // Each round brings leads that contrast: one per lane when it asks for three,
+  // otherwise more from the lanes that hold fewer so far.
+  const held: LanePlan = { known: 0, digital: 0, asset: 0 };
+  for (const o of existing) {
+    if (o.lane && o.status !== "rejected") held[o.lane] += 1;
+  }
+  const plan = lanePlan(wanted, held);
+
   const session = await runSession({
     kind: "scout",
     jobId: job.id,
     night,
     system: systemPrompt(profile),
-    user: scoutPrompt({ count: wanted, existing }),
+    user: scoutPrompt({ count: wanted, existing, held, plan }),
     tool: SCOUT_TOOL,
     maxSearches: SEARCHES.scout,
     maxTokens: 6000,
@@ -140,6 +151,9 @@ async function runScout(job: Job, budgetMs: number): Promise<JobResult> {
 
   return {
     leads: created.length,
+    lanes: Object.fromEntries(
+      LANES.map((lane) => [lane, created.filter((o) => o.lead.lane === lane).length]),
+    ),
     dossiers_queued: dossiers,
     searches: session.searches,
     cost_usd: session.cost_usd,
@@ -171,6 +185,8 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     budgetMs,
     validate: (output) => {
       const parsed = parseDossier(output);
+      // One broken deal-breaker drops the lead, whatever the outcome says.
+      if (parsed.dossier.rules.breaks.length > 0) return [];
       if (parsed.outcome === "reject") {
         return parsed.reject_reason ? [] : ["reject_reason is empty. Say why in one sentence."];
       }
@@ -185,13 +201,23 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
   const parsed = parseDossier(session.output);
   const usage = { searches: session.searches, cost_usd: session.cost_usd };
 
-  if (parsed.outcome === "reject") {
+  // The dossier may place a lead that had no lane (one the member typed in).
+  const lead =
+    !opportunity.lead.lane && parsed.lane ? { ...opportunity.lead, lane: parsed.lane } : null;
+
+  const breaks = parsed.dossier.rules.breaks;
+  if (parsed.outcome === "reject" || breaks.length > 0) {
+    const reason =
+      (breaks.length > 0 ? breakReason(breaks) : "") ||
+      parsed.reject_reason ||
+      "The research did not hold up.";
     await updateOpportunity(opportunity.id, {
       status: "rejected",
-      rejected_reason: parsed.reject_reason,
+      rejected_reason: reason,
       ...(own && parsed.title ? { title: parsed.title } : {}),
+      ...(lead ? { lead } : {}),
     });
-    return { outcome: "reject", reason: parsed.reject_reason, ...usage };
+    return { outcome: "reject", reason, broke_rule: breaks.length > 0, ...usage };
   }
 
   // A retry of this job starts from a clean list of questions.
@@ -215,6 +241,7 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     status: "ready",
     stage: "dossier",
     ready_at: nowIso(),
+    ...(lead ? { lead } : {}),
     ...(kit ? { contact_kit: kit, contact_sent_at: null } : {}),
   };
   await updateOpportunity(opportunity.id, patch);
@@ -237,6 +264,8 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
 
   return {
     outcome: "ready",
+    bends: parsed.dossier.rules.bends.length,
+    away: parsed.card.away.verdict,
     questions: questions.length,
     contact_kit: Boolean(kit),
     removed_urls: session.blanked_urls,
@@ -299,10 +328,21 @@ async function runDossierRefresh(job: Job, budgetMs: number): Promise<JobResult>
   const stateChanged =
     before.uncertain.money.state !== after.uncertain.money.state ||
     before.uncertain.access.state !== after.uncertain.access.state ||
-    before.keep.amount !== after.keep.amount;
+    before.keep.amount !== after.keep.amount ||
+    before.away.verdict !== after.away.verdict;
 
-  if (opportunity.status === "set_aside" && stateChanged) {
-    const note = parsed.what_changed || "New information changed what is known about the money or the access.";
+  // A refresh never drops an opportunity by itself. When the new answers show it
+  // now breaks a deal-breaker, it says so and the member decides.
+  const breaks = parsed.dossier.rules.breaks;
+  const nowBreaks = breaks.length > 0 && opportunity.dossier.rules.breaks.length === 0;
+  const note = nowBreaks
+    ? breakReason(breaks).replace("Breaks a deal-breaker:", "This now breaks one of your deal-breakers:")
+    : opportunity.status === "set_aside" && stateChanged
+      ? parsed.what_changed ||
+        "New information changed what is known about the money, the access or running without you."
+      : "";
+
+  if (note) {
     patch.new_evidence_note = note;
     await updateOpportunity(opportunity.id, patch);
     await addEvent({
@@ -321,6 +361,7 @@ async function runDossierRefresh(job: Job, budgetMs: number): Promise<JobResult>
   return {
     refreshed: true,
     state_changed: stateChanged,
+    now_breaks_rule: nowBreaks,
     new_questions: fresh.length,
     cost_usd: session.cost_usd,
   };

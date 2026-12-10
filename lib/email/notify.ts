@@ -134,6 +134,7 @@ export async function sendPendingEmails(): Promise<number> {
 
     const email = renderUpdateEmail({
       appUrl: config.appUrl,
+      goal: profile.annual_income_goal,
       opportunities: fresh.slice(0, MAX_CARDS),
       moreOpportunities: Math.max(0, fresh.length - MAX_CARDS),
       contacts: contacts.slice(0, MAX_BOXES),

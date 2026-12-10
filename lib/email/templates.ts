@@ -1,6 +1,7 @@
 import type { Backing, Opportunity, RoleTag } from "@/lib/types";
 import {
   APP_NAME,
+  AWAY_LABEL,
   BACKING_LABEL,
   CANT_SAY_YET,
   CARD_LABELS,
@@ -10,6 +11,7 @@ import {
   ROUTE_LABEL,
   SCENARIO_PREFIX,
   STAGE_LABEL,
+  pathLabel,
 } from "@/lib/vocab";
 
 /**
@@ -258,7 +260,14 @@ function keepText(opportunity: Opportunity): string {
   return lines.join("\n");
 }
 
-function opportunityCard(opportunity: Opportunity, appUrl: string): string {
+/** What happens if the owner steps away for two weeks, as one line. */
+function awayLine(opportunity: Opportunity): string {
+  const away = opportunity.card.away;
+  if (!away.text) return away.verdict === "unknown" ? "Not known yet." : withStop(AWAY_LABEL[away.verdict]);
+  return away.verdict === "unknown" ? away.text : `${withStop(AWAY_LABEL[away.verdict])} ${away.text}`;
+}
+
+function opportunityCard(opportunity: Opportunity, appUrl: string, goal: number | null): string {
   const card = opportunity.card;
   const url = dossierUrl(appUrl, opportunity.id);
 
@@ -282,7 +291,8 @@ function opportunityCard(opportunity: Opportunity, appUrl: string): string {
     `<div style="padding-top:14px;">` +
     line(CARD_LABELS.you_would, esc(card.you_would), true) +
     line(CARD_LABELS.why_it_pays, esc(card.why_it_pays)) +
-    line(CARD_LABELS.keep, keepHtml(opportunity)) +
+    line(pathLabel(goal), keepHtml(opportunity)) +
+    line(CARD_LABELS.away, esc(awayLine(opportunity))) +
     line(CARD_LABELS.main_difficulty, esc(card.main_difficulty)) +
     line(CARD_LABELS.next_step, nextStep) +
     `</div>`;
@@ -293,7 +303,7 @@ function opportunityCard(opportunity: Opportunity, appUrl: string): string {
   );
 }
 
-function opportunityText(opportunity: Opportunity, appUrl: string): string {
+function opportunityText(opportunity: Opportunity, appUrl: string, goal: number | null): string {
   const card = opportunity.card;
   const tags = [opportunity.mechanism, opportunity.industry].filter(Boolean).join(" · ");
   return [
@@ -306,8 +316,11 @@ function opportunityText(opportunity: Opportunity, appUrl: string): string {
     CARD_LABELS.why_it_pays,
     card.why_it_pays,
     "",
-    CARD_LABELS.keep,
+    pathLabel(goal),
     keepText(opportunity),
+    "",
+    CARD_LABELS.away,
+    awayLine(opportunity),
     "",
     CARD_LABELS.main_difficulty,
     card.main_difficulty,
@@ -328,6 +341,8 @@ export type MovedItem = { question: string; body: string };
 
 export type UpdateEmailInput = {
   appUrl: string;
+  /** The member's yearly goal, for the label of the money line. */
+  goal?: number | null;
   opportunities: Opportunity[];
   /** New opportunities that did not fit in this email. */
   moreOpportunities?: number;
@@ -337,6 +352,7 @@ export type UpdateEmailInput = {
 
 export function renderUpdateEmail(input: UpdateEmailInput): RenderedEmail {
   const { appUrl, opportunities, contacts, moved } = input;
+  const goal = input.goal ?? null;
   const more = input.moreOpportunities ?? 0;
   const count = opportunities.length + more;
 
@@ -367,7 +383,7 @@ export function renderUpdateEmail(input: UpdateEmailInput): RenderedEmail {
 
   const rows: string[] = [wordmark(appUrl), heading(title, sub)];
 
-  for (const opportunity of opportunities) rows.push(opportunityCard(opportunity, appUrl));
+  for (const opportunity of opportunities) rows.push(opportunityCard(opportunity, appUrl, goal));
   if (more > 0) {
     rows.push(
       `<p style="margin:0;font-family:${FONT};font-size:14px;line-height:20px;color:${C.tx2};">` +
@@ -410,7 +426,7 @@ export function renderUpdateEmail(input: UpdateEmailInput): RenderedEmail {
 
   const text: string[] = [title];
   if (sub) text.push(sub);
-  for (const opportunity of opportunities) text.push("", "----------", "", opportunityText(opportunity, appUrl));
+  for (const opportunity of opportunities) text.push("", "----------", "", opportunityText(opportunity, appUrl, goal));
   if (more > 0) {
     text.push("", `${more} more ${plural(more, "is", "are")} waiting in ${NAV.opportunities}: ${appUrl}/opportunities`);
   }
@@ -520,7 +536,7 @@ export function renderSundaySummary(input: SummaryInput): RenderedEmail {
               `<a href="${esc(dossierUrl(appUrl, o.id))}" style="color:${C.tx};text-decoration:none;font-weight:600;">${esc(o.title)}</a>` +
               `<div style="font-size:13px;line-height:18px;color:${C.tx2};">` +
               (tags ? `${esc(tags)} · ` : "") +
-              `What you could keep: ${esc(keepLine(o))}</div>`
+              `What you would keep: ${esc(keepLine(o))}</div>`
             );
           }),
         ),
@@ -581,7 +597,7 @@ export function renderSundaySummary(input: SummaryInput): RenderedEmail {
   if (fresh > 0) {
     text.push("", "NEW THIS WEEK");
     for (const o of input.newThisWeek) {
-      text.push(`* ${o.title}. What you could keep: ${keepLine(o)}`, `  ${dossierUrl(appUrl, o.id)}`);
+      text.push(`* ${o.title}. What you would keep: ${keepLine(o)}`, `  ${dossierUrl(appUrl, o.id)}`);
     }
   }
   if (inWork > 0) {
