@@ -762,7 +762,7 @@ export function renderDailyEmail(input: DailyInput): RenderedEmail {
 
   if (thing.kind === "card") {
     const o = thing.opportunity;
-    subject = `Day ${day}: ${clip(lowerFirst(oneLine(o.title)), 78)}`;
+    subject = `Day ${day}: ${clip(lowerFirst(oneLine(o.title)), 64)}`;
     preheader = o.card.you_would || o.title;
     rows.push(
       `<p style="margin:0;font-family:${FONT};font-size:15px;line-height:22px;color:${C.tx2};">One to look at today. Keep it or pass on it, and say why in one tap.</p>`,

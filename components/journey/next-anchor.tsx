@@ -16,5 +16,6 @@ export function NextAnchor({ id }: { id: string }) {
     }
     previous.current = id;
   }, [id]);
-  return <div ref={anchor} aria-hidden className="-mt-4 scroll-mt-4" />;
+  // On a phone the top bar stays in place, so the anchor stops a little lower.
+  return <div ref={anchor} aria-hidden className="-mt-3 scroll-mt-[76px] md:scroll-mt-5" />;
 }

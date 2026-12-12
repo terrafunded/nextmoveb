@@ -95,7 +95,11 @@ export function OutOfScope({ items }: { items: string[] }) {
 /** Undoes every reaction and stops the clock, after typing CLEAR. */
 export function ClearRehearsal({ reactions, started }: { reactions: number; started: boolean }) {
   const [open, setOpen] = useState(false);
-  const [state, action, pending] = useActionState(clearRehearsalAction, INITIAL);
+  const [state, action, pending] = useActionState(async (prev: NoteState, formData: FormData) => {
+    const result = await clearRehearsalAction(prev, formData);
+    if (result.note) setOpen(false);
+    return result;
+  }, INITIAL);
   return (
     <div className="flex flex-col gap-3">
       <p className="sm">

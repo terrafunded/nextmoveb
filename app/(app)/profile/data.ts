@@ -4,21 +4,55 @@ import type { Profile } from "@/lib/types";
 import { REASON_TO_RULE, SUGGEST_AFTER } from "@/lib/vocab";
 import type { Suggestion } from "./state";
 
-/** What only the profile screen reads. Columns from sql/001_nm_schema.sql. */
+/** What only the profile screen reads. Columns from the files in sql/. */
 
 const lower = (s: string) => s.trim().toLowerCase();
 
-/** The reason of every opportunity that is set aside right now. */
+/**
+ * The reasons of every opportunity that is set aside right now: the ones the
+ * member tapped when they passed on it, or the stored text for one set aside
+ * before reasons were kept one by one. Each opportunity counts a reason once.
+ */
 async function setAsideReasons(): Promise<string[]> {
   const rows = must(
     await db()
       .from("nm_opportunities")
-      .select("set_aside_reason")
+      .select("id, set_aside_reason")
       .eq("status", "set_aside")
       .limit(1000),
     "read set-aside reasons",
   );
-  return (rows ?? []).map((row) => String(row.set_aside_reason ?? "").trim()).filter(Boolean);
+  const setAside = rows ?? [];
+  if (setAside.length === 0) return [];
+  const passes = must(
+    await db()
+      .from("nm_reactions")
+      .select("opportunity_id, reasons, created_at")
+      .eq("kind", "pass")
+      .in(
+        "opportunity_id",
+        setAside.map((row) => row.id),
+      )
+      .order("created_at", { ascending: false })
+      .limit(2000),
+    "read pass reactions",
+  );
+  // The latest pass of each opportunity is the one that counts.
+  const tapped = new Map<string, string[]>();
+  for (const pass of passes ?? []) {
+    if (!pass.opportunity_id || tapped.has(pass.opportunity_id)) continue;
+    const reasons = Array.isArray(pass.reasons)
+      ? pass.reasons.filter((item: unknown): item is string => typeof item === "string")
+      : [];
+    tapped.set(pass.opportunity_id, reasons);
+  }
+  const all: string[] = [];
+  for (const row of setAside) {
+    const reasons = tapped.get(row.id);
+    if (reasons && reasons.length > 0) all.push(...new Set(reasons.map((r) => r.trim())));
+    else if (row.set_aside_reason) all.push(String(row.set_aside_reason).trim());
+  }
+  return all.filter(Boolean);
 }
 
 /** The reason as it is written in REASON_TO_RULE, or null when it has no rule. */
