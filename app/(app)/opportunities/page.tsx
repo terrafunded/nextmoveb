@@ -156,7 +156,7 @@ export default async function OpportunitiesPage({
         map={
           showMap ? (
             <>
-              <NextAnchor id={reactedMark} className="-mt-5" />
+              <NextAnchor id={reactedMark} className="relative -top-3 h-0" />
               <ThreadsMap data={threads} searching={searching && view.scouting} writing={writingPortrait} />
             </>
           ) : null
