@@ -709,6 +709,8 @@ The scene:
       : ""
   }
 - Nothing with words on it that would have to be readable: no signs, logos, brand names, licence plates, or screens and papers shown close enough to read.
+- Show the owner's own part of the work. What they hand to a partner, a subcontractor or staff is not the picture.
+- No vehicles and no machinery, unless the business itself is about them.
 - Not an office from a picture library: no handshakes, no people pointing at charts, no posed smiles.
 - Nothing the member rules out in their profile, unless the business is about it.
 ${
