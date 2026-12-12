@@ -684,6 +684,8 @@ export function coverPrompt(input: {
   previous: string;
   /** Who the person in the frame is, when the workspace says so. */
   person: string;
+  /** What the pictures of the other opportunities show, so this one does not repeat them. */
+  others: string[];
 }): string {
   const { opportunity } = input;
   const work = opportunity.dossier.work;
@@ -702,6 +704,7 @@ The name:
 
 The scene:
 - One real moment, in 50 to 80 words: the place, what is in the frame, the time of day and the light.
+- The place is where the thing this business is about really is, when the owner would go there: the land, the counter, the site, the client's door. A desk only when the whole business happens at one.
 - Set it in the member's part of the country when the place matters, with its real landscape and weather.
 - At most one person, seen from behind, from the side or at a distance. Never a face looking at the camera.${
     input.person
@@ -714,8 +717,12 @@ The scene:
 - Not an office from a picture library: no handshakes, no people pointing at charts, no posed smiles.
 - Nothing the member rules out in their profile, unless the business is about it.
 ${
+  input.others.length
+    ? `\nThe pictures of the other opportunities show:\n${input.others.map((o) => `- ${o}`).join("\n")}\nThis one must not look like them: another kind of place, another light.\n`
+    : ""
+}${
   input.previous
-    ? `\nThe picture being replaced showed this: "${input.previous}"\nDescribe a clearly different moment, from another angle of the same business.\n`
+    ? `\nThe picture being replaced showed this: "${input.previous}"\nIt is being made again under the rules above. Keep what was true to the business and change the rest.\n`
     : ""
 }
 Hand it in with submit_cover.`;

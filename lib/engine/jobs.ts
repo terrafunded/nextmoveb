@@ -10,6 +10,7 @@ import {
   getQuestion,
   getSettings,
   insertQuestions,
+  listOpportunities,
   listQuestions,
   listReactions,
   removeCoverImage,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/db";
 import { viewJourney } from "@/lib/journey";
 import { config } from "@/lib/config";
+import { firstSentence } from "@/lib/cover";
 import {
   LANES,
   type ContactKit,
@@ -672,7 +674,15 @@ async function runCover(job: Job, budgetMs: number): Promise<JobResult> {
   let cost = 0;
 
   if (redo || !cover.name || !cover.scene) {
-    const [{ profile }, settings] = await Promise.all([getProfile(), getSettings()]);
+    const [{ profile }, settings, shown] = await Promise.all([
+      getProfile(),
+      getSettings(),
+      listOpportunities(["ready", "working"]),
+    ]);
+    const others = shown
+      .filter((o) => o.id !== opportunity.id && o.cover?.scene)
+      .slice(0, 8)
+      .map((o) => `${o.cover?.name}: ${firstSentence(o.cover?.scene ?? "")}`);
     const session = await runSession({
       kind: "cover",
       jobId: job.id,
@@ -682,6 +692,7 @@ async function runCover(job: Job, budgetMs: number): Promise<JobResult> {
         opportunity,
         previous: redo ? cover.scene : "",
         person: settings.picture_person.trim().slice(0, 160),
+        others,
       }),
       tool: COVER_TOOL,
       maxSearches: 0,
