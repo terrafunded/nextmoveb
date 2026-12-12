@@ -8,7 +8,13 @@ import { useEffect, useRef } from "react";
  * drawn with the next card right under it, or the top of the next card.
  * `id` is anything that changes when they react.
  */
-export function NextAnchor({ id, className = "-mt-3" }: { id: string; className?: string }) {
+export function NextAnchor({
+  id,
+  className = "-mt-3 scroll-mt-[76px] md:scroll-mt-5",
+}: {
+  id: string;
+  className?: string;
+}) {
   const anchor = useRef<HTMLDivElement>(null);
   const previous = useRef<string | null>(null);
   useEffect(() => {
@@ -18,5 +24,5 @@ export function NextAnchor({ id, className = "-mt-3" }: { id: string; className?
     previous.current = id;
   }, [id]);
   // On a phone the top bar stays in place, so the anchor stops a little lower.
-  return <div ref={anchor} aria-hidden className={`scroll-mt-[76px] md:scroll-mt-5 ${className}`} />;
+  return <div ref={anchor} aria-hidden className={className} />;
 }

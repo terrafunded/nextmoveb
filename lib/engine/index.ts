@@ -240,8 +240,9 @@ export async function startResearch(
 }
 
 /**
- * Called after the member reacts. Queues the portrait when enough is new: right
- * away for an answer or a correction, otherwise every second reaction. Answers
+ * Called after the member reacts. Queues the portrait whenever a reaction is
+ * new, from the second one on, so the map of threads on the home page follows
+ * every keep and every pass. An answer or a correction queues it at once. Answers
  * whether it queued one, so the caller can start the worker. It does not start it.
  */
 export async function reactionsChanged(urgent = false): Promise<boolean> {
@@ -256,7 +257,7 @@ export async function reactionsChanged(urgent = false): Promise<boolean> {
     if (settings.engine_paused || !stored.completed_at || !config.anthropicKey) return false;
     if (spent >= config.monthlyCapUsd) return false;
     const fresh = total - portrait.reactions;
-    const due = urgent ? fresh >= 1 : total >= PORTRAIT_FROM && (fresh >= 2 || !portrait.text);
+    const due = fresh >= 1 && (urgent || total >= PORTRAIT_FROM);
     return due ? await enqueuePortrait() : false;
   } catch (error) {
     console.error("engine: reactions hook failed", error instanceof Error ? error.message : error);
