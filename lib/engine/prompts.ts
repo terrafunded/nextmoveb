@@ -704,6 +704,7 @@ The name:
 
 The scene:
 - One real moment, in 50 to 80 words: the place, what is in the frame, the time of day and the light.
+- Good light, on the kind of day that makes someone want to be there: a clear morning, bright midday, late afternoon sun. Never rain, snow, fog or a flat grey sky.
 - The place is where the thing this business is about really is, when the owner would go there: the land, the counter, the site, the client's door. A desk only when the whole business happens at one.
 - Set it in the member's part of the country when the place matters, with its real landscape and weather.
 - At most one person, seen from behind, from the side or at a distance. Never a face looking at the camera.${
@@ -718,7 +719,7 @@ The scene:
 - Nothing the member rules out in their profile, unless the business is about it.
 ${
   input.others.length
-    ? `\nThe pictures of the other opportunities show:\n${input.others.map((o) => `- ${o}`).join("\n")}\nThis one must not look like them: another kind of place, another light.\n`
+    ? `\nThe pictures of the other opportunities show:\n${input.others.map((o) => `- ${o}`).join("\n")}\nThis one must not look like them: another kind of place, another time of day.\n`
     : ""
 }${
   input.previous
