@@ -98,6 +98,9 @@ export default async function OpportunitiesPage({
 
   const writingPortrait = jobs.some((job) => job.kind === "portrait");
   const writingPlan = jobs.some((job) => job.kind === "launch_plan");
+  // True only while the engine looks for opportunities, not while it writes something else.
+  const searching =
+    glance.state === "working" && jobs.some((job) => job.kind === "scout" || job.kind === "dossier");
   // A photograph on its way shows up on its own, while the page is open.
   const makingPictures = jobs.some((job) => job.kind === "cover");
 
@@ -170,7 +173,12 @@ export default async function OpportunitiesPage({
       </JourneyBar>
 
       {showHow ? (
-        <HowItWorks perNight={settings.dossiers_per_night} pile={WAITING_PILE} emailOn={emailEnabled()} />
+        <HowItWorks
+          perNight={settings.dossiers_per_night}
+          pile={WAITING_PILE}
+          exploreDays={view.exploreDays}
+          emailOn={emailEnabled()}
+        />
       ) : null}
 
       {picked ? (
@@ -279,10 +287,15 @@ export default async function OpportunitiesPage({
             Day {view.exploreDays} has passed. Choose up to {WORKING_LIMIT} finalists from your list
             {view.canExtend ? `, or keep looking ${EXTEND_BY_DAYS} more days.` : "."}
           </Empty>
-        ) : glance.state === "working" ? (
+        ) : searching && totalReactions === 0 ? (
           <Empty title="The engine is looking now">
             The first leads appear in a few minutes. Each one shows up here when its dossier is
             ready. You can close this page: nothing depends on it staying open.
+          </Empty>
+        ) : searching ? (
+          <Empty title="The engine is looking for more">
+            It is searching with your reasons in mind. Each new one shows up here when its dossier
+            is ready.
           </Empty>
         ) : (
           <Empty title={totalReactions > 0 ? "You are through what is ready" : "Nothing ready yet"}>

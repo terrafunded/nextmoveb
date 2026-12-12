@@ -7,7 +7,9 @@ import { ChooseControl } from "@/components/journey/controls";
 import { MilestonesPanel } from "@/components/dossier/panels";
 import { LocalTime } from "@/components/local-time";
 import { Empty, PageHeader, Pill, RoutePill, VerdictPill } from "@/components/ui";
+import { CoverThumb } from "@/components/opportunity/cover";
 import { requireMember } from "@/lib/auth";
+import { nameOf } from "@/lib/cover";
 import { countOpportunities, getJourney, listOpportunities } from "@/lib/db";
 import { TEST_ENDS_DAY, viewJourney } from "@/lib/journey";
 import {
@@ -217,10 +219,11 @@ export default async function WorkingPage({
               >
                 <Link
                   href={`/opportunities/${o.id}`}
-                  className="min-w-0 flex-1 basis-[300px] text-[15px] leading-[22px] font-semibold break-words"
+                  className="flex min-w-0 flex-1 basis-[300px] items-center gap-3 text-[16px] leading-[22px] font-semibold break-words"
                   style={{ color: "var(--color-tx)" }}
                 >
-                  {o.title}
+                  <CoverThumb opportunity={o} className="h-[46px] w-[66px]" />
+                  {nameOf(o)}
                 </Link>
                 <ChooseControl id={o.id} className="btn bs" />
               </li>
@@ -318,7 +321,7 @@ export default async function WorkingPage({
                         className="font-semibold break-words"
                         style={{ color: "var(--color-tx)" }}
                       >
-                        {o.title}
+                        {nameOf(o)}
                       </Link>
                       <Tags o={o} />
                     </div>
@@ -343,7 +346,7 @@ export default async function WorkingPage({
                         className="inline-block min-h-[24px] text-[15px] leading-[22px] font-semibold break-words"
                         style={{ color: "var(--color-tx)" }}
                       >
-                        {o.title}
+                        {nameOf(o)}
                       </Link>
                       <Tags o={o} />
                     </div>
@@ -409,7 +412,7 @@ export default async function WorkingPage({
                       className="min-w-0 text-[14px] leading-5 font-semibold break-words"
                       style={{ color: "var(--color-tx)" }}
                     >
-                      {o.title}
+                      {nameOf(o)}
                     </Link>
                     <span className="flex items-center gap-3">
                       {tag ? (
@@ -464,7 +467,7 @@ export default async function WorkingPage({
                       className="text-[14px] leading-5 break-words"
                       style={{ color: fresh ? "var(--color-tx)" : "var(--color-tx2)", fontWeight: fresh ? 600 : 500 }}
                     >
-                      {o.title}
+                      {nameOf(o)}
                     </Link>
                     {o.set_aside_reason ? (
                       <p className="sm mt-1 break-words">

@@ -1,7 +1,6 @@
 import { Flag, Layers, Lightbulb, Moon } from "lucide-react";
 import { dismissHowAction } from "@/app/(app)/journey-actions";
 import { SubmitButton } from "@/components/dossier/form-bits";
-import { EXPLORE_DAYS } from "@/lib/journey";
 import { WORKING_LIMIT } from "@/lib/types";
 import { howItWorks } from "@/lib/vocab";
 
@@ -14,15 +13,18 @@ const ICON = { one: Layers, night: Moon, learn: Lightbulb, clock: Flag } as cons
 export function HowItWorks({
   perNight,
   pile,
+  exploreDays,
   emailOn,
 }: {
   /** New opportunities the engine may research in one night. */
   perNight: number;
   /** How many may wait for a reaction before the engine stops. */
   pile: number;
+  /** The day the search for new ideas ends, which moves when the member asks for more time. */
+  exploreDays: number;
   emailOn: boolean;
 }) {
-  const how = howItWorks({ perNight, pile, finalists: WORKING_LIMIT, exploreDays: EXPLORE_DAYS });
+  const how = howItWorks({ perNight, pile, finalists: WORKING_LIMIT, exploreDays });
   return (
     <section className="@container rounded-[20px] border border-line bg-s1 px-5 py-5 @3xl:px-9" aria-label={how.title}>
       <div className="flex items-center justify-between gap-4">

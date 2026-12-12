@@ -5,6 +5,7 @@ import {
   actionDoneAction,
   actionNotDoneAction,
   reopenChoiceAction,
+  setActionAction,
 } from "@/app/(app)/journey-actions";
 import { SetAsideControl, SubmitButton } from "@/components/dossier/controls";
 import { CoverHero, CoverThumb } from "@/components/opportunity/cover";
@@ -351,6 +352,31 @@ export function TheOne({
             <p className="m-0 text-[15px] leading-[22px] font-semibold break-words">
               {journey.action || "Not said yet."}
             </p>
+            {done ? null : (
+              <details>
+                <summary
+                  className={`${LINK_BUTTON} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}
+                >
+                  Reword it
+                </summary>
+                <form action={setActionAction} className="mt-2 flex flex-wrap gap-2">
+                  <label className="min-w-0 flex-1 basis-[200px]">
+                    <span className="sr-only">What taking action means</span>
+                    <input
+                      className="field"
+                      name="action"
+                      maxLength={300}
+                      required
+                      autoComplete="off"
+                      defaultValue={journey.action}
+                    />
+                  </label>
+                  <SubmitButton className="btn bs" pendingLabel="Saving">
+                    Save
+                  </SubmitButton>
+                </form>
+              </details>
+            )}
             <div className="mt-1.5 flex flex-wrap items-center gap-3">
               {done ? (
                 <form action={actionNotDoneAction}>

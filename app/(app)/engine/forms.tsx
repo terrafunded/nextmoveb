@@ -81,7 +81,9 @@ export function BlockedSources({ domains }: { domains: string[] }) {
           {adding ? "Blocking" : "Block"}
         </button>
       </form>
-      <Feedback state={state} />
+      {state.note && !domains.some((domain) => state.note?.startsWith(domain)) ? null : (
+        <Feedback state={state} />
+      )}
     </div>
   );
 }
