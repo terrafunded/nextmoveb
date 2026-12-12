@@ -1,6 +1,6 @@
 import type { Visit } from "@/lib/db";
 import { nameOf } from "@/lib/cover";
-import { dayIn } from "@/lib/days";
+import { dayIn, timeIn } from "@/lib/days";
 import type { Member, Opportunity, Reaction } from "@/lib/types";
 
 /**
@@ -193,8 +193,9 @@ export type LogKind =
 export type LogEntry = {
   key: string;
   at: string;
-  /** The calendar day in the workspace's time zone. */
+  /** The calendar day and the time of day, both in the workspace's time zone. */
   day: string;
+  time: string;
   kind: LogKind;
   /** First name of who did it. Null when it is not recorded, or it was the engine. */
   who: string | null;
@@ -207,7 +208,7 @@ export type LogEntry = {
   quote: string;
   /** A second line: the question that was answered, or when they were last seen. */
   note: string;
-  /** For a visit: the last moment they were seen that day. */
+  /** For a visit: the time of day they were last seen. */
   until: string | null;
 };
 
@@ -244,7 +245,10 @@ export function buildLog(input: {
     return o ? { id: o.id, name: nameOf(o) } : null;
   };
   const entries: LogEntry[] = [];
-  const add = (entry: Omit<LogEntry, "day" | "reasons" | "quote" | "note" | "until" | "card" | "admin"> & Partial<LogEntry>) =>
+  const add = (
+    entry: Omit<LogEntry, "day" | "time" | "reasons" | "quote" | "note" | "until" | "card" | "admin"> &
+      Partial<LogEntry>,
+  ) =>
     entries.push({
       reasons: [],
       quote: "",
@@ -254,6 +258,7 @@ export function buildLog(input: {
       admin: false,
       ...entry,
       day: dayIn(entry.at, timeZone),
+      time: timeIn(entry.at, timeZone),
     });
 
   for (const visit of input.visits) {
@@ -266,7 +271,7 @@ export function buildLog(input: {
       who: firstName(member),
       admin: member?.role === "admin",
       did: "came in",
-      until: long ? visit.last_at : null,
+      until: long ? timeIn(visit.last_at, timeZone) : null,
     });
   }
 

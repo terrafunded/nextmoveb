@@ -4,7 +4,7 @@ import { LocalTime } from "@/components/local-time";
 import { Empty, PageHeader, Stat } from "@/components/ui";
 import { listMembers, requireAdmin } from "@/lib/auth";
 import { config } from "@/lib/config";
-import { dayLabel } from "@/lib/days";
+import { dayLabel, zoneLabel } from "@/lib/days";
 import {
   getJourney,
   getPortrait,
@@ -53,7 +53,7 @@ function LogLine({ entry }: { entry: LogEntry }) {
   return (
     <li className="grid grid-cols-[64px_14px_minmax(0,1fr)] items-start gap-x-3 py-2">
       <span className="num pt-px text-right text-[13px] leading-[21px] text-tx3">
-        <LocalTime iso={entry.at} mode="time" />
+        {entry.time}
       </span>
       <i
         aria-hidden
@@ -79,7 +79,7 @@ function LogLine({ entry }: { entry: LogEntry }) {
           {entry.until ? (
             <span className="text-tx3">
               {" "}
-              · last seen <LocalTime iso={entry.until} mode="time" />
+              · last seen {entry.until}
             </span>
           ) : null}
         </p>
@@ -216,7 +216,7 @@ export default async function ReportPage({
   // "Only the member" leaves out the engine and what an admin did.
   const memberOnly = logFilter === "member";
   const log = memberOnly ? everything.filter((e) => e.kind !== "engine" && !e.admin) : everything;
-  const zone = config.timezone.split("/").pop()?.replace(/_/g, " ") ?? config.timezone;
+  const zone = zoneLabel(config.timezone);
   const stage =
     view.phase === "explore" || view.phase === "test" || view.phase === "commit"
       ? PHASE_LABEL[view.phase]
@@ -228,7 +228,7 @@ export default async function ReportPage({
     <div className="page">
       <PageHeader
         title={NAV.report}
-        sub={`What the member did, day by day, and what the engine learned from it. Only admins see this page. Days are counted in ${zone} time.`}
+        sub={`What the member did, day by day, and what the engine learned from it. Only admins see this page. Days and times are in ${zone}.`}
       />
 
       <div className="flex flex-wrap gap-3">

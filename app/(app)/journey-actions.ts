@@ -249,3 +249,10 @@ export async function dismissHowAction(): Promise<void> {
   });
   redirect("/opportunities");
 }
+
+/** "How this works": brings the explanation back, until the next "Got it". */
+export async function showHowAction(): Promise<void> {
+  await requireMember();
+  (await cookies()).delete("nm_how");
+  redirect("/opportunities");
+}

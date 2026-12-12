@@ -1,6 +1,11 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { confirmFinalistsAction, extendExploreAction, reopenExploreAction } from "@/app/(app)/journey-actions";
+import {
+  confirmFinalistsAction,
+  extendExploreAction,
+  reopenExploreAction,
+  showHowAction,
+} from "@/app/(app)/journey-actions";
 import { SubmitButton } from "@/components/dossier/controls";
 import { LINK_BUTTON } from "@/components/dossier/shared";
 import { AutoRefresh } from "@/components/journey/auto-refresh";
@@ -230,9 +235,9 @@ export default async function OpportunitiesPage({
               </h2>
               <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
                 {showHow ? null : (
-                  <Link href="/opportunities?how=1" className="text-[13px] font-semibold">
-                    {HOW_REOPEN}
-                  </Link>
+                  <form action={showHowAction}>
+                    <SubmitButton className={LINK_BUTTON}>{HOW_REOPEN}</SubmitButton>
+                  </form>
                 )}
                 {queue.length > 1 ? (
                   <Link
