@@ -25,9 +25,11 @@ import {
   WhoTried,
   Work,
 } from "@/components/opportunity/dossier-sections";
+import { CoverHero, LaneChip } from "@/components/opportunity/cover";
 import { IndustryPill, LanePill, rulesOf } from "@/components/opportunity/pills";
 import { Pill } from "@/components/ui";
 import { requireMember } from "@/lib/auth";
+import { hasOwnName, nameOf } from "@/lib/cover";
 import {
   countOpportunities,
   getJourney,
@@ -90,10 +92,25 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
         </Link>
       </div>
 
+      {researching ? null : (
+        <div className="@container">
+          <CoverHero
+            opportunity={opportunity}
+            eager
+            className="aspect-[5/4] rounded-[20px] @md:aspect-[16/10] @2xl:aspect-[2/1] @4xl:aspect-[3/1]"
+            top={<LaneChip lane={opportunity.lead.lane} />}
+          >
+            <h1 className="display max-w-[16em] text-[34px] leading-[1.02] @2xl:text-[46px] @4xl:text-[58px]">
+              {nameOf(opportunity)}
+            </h1>
+          </CoverHero>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="flex min-w-0 flex-col gap-2" style={{ flex: "1 1 480px" }}>
           <div className="flex flex-wrap items-center gap-2">
-            <LanePill lane={opportunity.lead.lane} />
+            {researching ? <LanePill lane={opportunity.lead.lane} /> : null}
             {opportunity.mechanism ? <Pill tone="dim">{opportunity.mechanism}</Pill> : null}
             {opportunity.industry ? <IndustryPill>{opportunity.industry}</IndustryPill> : null}
             <Pill tone="blue">{STAGE_LABEL[opportunity.stage]}</Pill>
@@ -107,9 +124,15 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
             ) : null}
             {setAside ? <Pill tone="amber">Set aside</Pill> : null}
           </div>
-          <h1 className="m-0 text-[24px] leading-[30px] font-bold tracking-[-0.02em] break-words md:text-[30px] md:leading-9">
-            {opportunity.title}
-          </h1>
+          {researching ? (
+            <h1 className="m-0 text-[24px] leading-[30px] font-bold tracking-[-0.02em] break-words md:text-[30px] md:leading-9">
+              {opportunity.title}
+            </h1>
+          ) : hasOwnName(opportunity) ? (
+            <p className="m-0 max-w-[40em] text-[18px] leading-[27px] text-pretty break-words md:text-[20px] md:leading-[30px]">
+              {opportunity.title}
+            </p>
+          ) : null}
           {setAside ? (
             <p className="sm max-w-[720px] break-words">
               <b className="text-tx">Set aside</b>
@@ -135,7 +158,7 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
       {opportunity.new_evidence_note ? (
         <p
           className="m-0 rounded-lg px-4 py-3 text-[14px] leading-5 break-words"
-          style={{ background: "#0F1A28", color: "#4DA3FF" }}
+          style={{ background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}
         >
           <b>New evidence.</b> {opportunity.new_evidence_note}
         </p>

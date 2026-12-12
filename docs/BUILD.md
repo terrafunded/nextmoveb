@@ -13,6 +13,21 @@ The member's problem is not a lack of ideas. It is deciding. So the product is
 a clock of 90 days that ends with one opportunity picked and a first real step
 taken on it, and everything else serves that.
 
+## What the member sees first
+
+Every opportunity has a face: a short name of two to four words and one
+photograph of the business on an ordinary working day. The card shows the
+photograph, the name, one sentence and three facts (how you get paid, what
+happens if you leave for two weeks, how it sits with your rules). The
+arithmetic, the hard part and the next step wait behind one line. The page is
+light so the photograph carries the color; the sidebar stays dark because the
+logo is drawn for a dark ground.
+
+The engine writes the name and the scene (job `cover`), the image model makes
+the photograph, and it is stored in the public bucket `nm-covers`. The scene
+never promises an outcome and never shows a face looking at the camera. An
+admin can ask for another picture on the Engine page.
+
 ## The 90 days
 
 | Stage | Days | The member | The engine | To move on |
@@ -88,6 +103,8 @@ taken on it, and everything else serves that.
 | `lib/types.ts` | Shapes of card, dossier, contact kit, commercial check, profile, journey, portrait, launch plan, rows |
 | `lib/journey.ts` | The clock: day, stage, what is due. No database, shared by screens, emails and engine |
 | `lib/reacting-order.ts`, `lib/next-step.ts` | Which card comes next, and the one thing to do on a finalist |
+| `lib/cover.ts`, `components/opportunity/cover.tsx` | The short name of an opportunity, and its photograph on a card, a page or a row |
+| `lib/engine/images.ts` | The request to the image model |
 | `lib/vocab.ts` | Exact interface wording |
 | `lib/db.ts` | Reads and writes for the screens and the engine |
 | `lib/auth.ts` | Sign-in (user name and password, access links), sessions, members |

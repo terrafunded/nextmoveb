@@ -15,6 +15,9 @@ export const config = {
   monthlyCapUsd: num(process.env.NM_MONTHLY_CAP_USD, 100),
   cronSecret: process.env.CRON_SECRET ?? "",
   resendKey: process.env.RESEND_API_KEY ?? "",
+  /** Makes the photograph of each opportunity. Without it the cards show no picture. */
+  openaiKey: process.env.OPENAI_API_KEY ?? "",
+  imageModel: process.env.OPENAI_IMAGE_MODEL ?? "gpt-image-2.5-flare",
   emailFrom: process.env.EMAIL_FROM ?? "Next Move B <updates@nextmoveb.com>",
   appUrl: (process.env.APP_URL ?? "https://nextmoveb.com").replace(/\/+$/, ""),
   /** Address the engine calls to start its own worker. It works whatever the state of the custom domain. */
@@ -22,3 +25,4 @@ export const config = {
 };
 
 export const emailEnabled = () => config.resendKey.length > 0;
+export const imagesEnabled = () => config.openaiKey.length > 0;

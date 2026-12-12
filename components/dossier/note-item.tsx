@@ -28,12 +28,12 @@ export function NoteItem({ opportunityId, note }: { opportunityId: string; note:
           <LocalTime iso={note.created_at} mode="date" />
         </span>
         {note.kind === "knowledge" ? (
-          <span className="ev" style={{ background: "#0F1A28", color: "#4DA3FF" }}>
+          <span className="ev" style={{ background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}>
             What you know
           </span>
         ) : null}
         {note.pinned ? (
-          <span className="ev" style={{ background: "#1E2530", color: "#F2F4F7" }}>
+          <span className="ev" style={{ background: "var(--color-s3)", color: "var(--color-tx)" }}>
             Pinned
           </span>
         ) : null}
@@ -94,7 +94,7 @@ export function NoteItem({ opportunityId, note }: { opportunityId: string; note:
           <span className="min-w-0 flex-1 text-[14px] leading-5">Delete this note?</span>
           <SubmitButton
             className="btn bs"
-            style={{ fontSize: 13, color: "#F26D6D" }}
+            style={{ fontSize: 13, color: "var(--color-bad)" }}
             pendingLabel="Deleting"
           >
             Delete

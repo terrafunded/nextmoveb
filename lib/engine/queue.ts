@@ -91,6 +91,22 @@ export async function enqueuePortrait(): Promise<boolean> {
   return true;
 }
 
+/**
+ * The short name and the photograph of an opportunity. `redo` asks for another
+ * picture of one that already has one. Skipped while one is waiting or running.
+ */
+export async function enqueueCover(opportunityId: string, options: { redo?: boolean } = {}): Promise<boolean> {
+  const active = await listActiveJobs();
+  if (active.some((job) => job.kind === "cover" && job.opportunity_id === opportunityId)) return false;
+  await enqueueJob({
+    kind: "cover",
+    opportunity_id: opportunityId,
+    payload: options.redo ? { redo: true } : {},
+    run_after: ahead(),
+  });
+  return true;
+}
+
 /** Writes the first weeks of the opportunity the member picked. */
 export async function enqueueLaunchPlan(opportunityId: string): Promise<boolean> {
   const active = await listActiveJobs();

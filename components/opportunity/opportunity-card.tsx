@@ -1,21 +1,24 @@
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { BackingPill, RoutePill } from "@/components/ui";
 import type { Verdict } from "@/components/journey/reaction-form";
+import { firstSentence, hasOwnName, nameOf } from "@/lib/cover";
 import type { Opportunity } from "@/lib/types";
 import {
+  ACTIONS,
   CANT_SAY_YET,
   CARD_TITLES,
   CHECK_FIRST,
+  GLANCE,
   INCOME_KIND_LABEL,
-  NEW_CATEGORY_PILL,
   RULES,
   SAME_MECHANISM_NOTE,
   pathTitle,
 } from "@/lib/vocab";
 import { CardFooter } from "./card-footer";
-import { AwayMeter, LaneMark, StateMark } from "./marks";
+import { CoverHero, LaneChip } from "./cover";
+import { AwayMeter, StateMark } from "./marks";
 import { awayUnknown, rulesOf } from "./pills";
 
 export { IndustryPill, NewPill } from "./pills";
@@ -100,13 +103,28 @@ function Note({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One opportunity on the Opportunities page: what it is, the path, how it fits, and the reaction. */
+/** One thing worth knowing before reading on, under its label. */
+function Fact({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <dt className="cap">{title}</dt>
+      <dd className="m-0 flex min-w-0 flex-col gap-1 text-[15.5px] leading-[23px] break-words">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * One opportunity on the Opportunities page. The photograph and the name come
+ * first, then one sentence and three facts. The arithmetic, the hard part and
+ * the next step wait behind one line, for whoever wants them before reacting.
+ */
 export function OpportunityCard({
   opportunity: o,
   sameMechanism,
   goal,
   rules = [],
   say = null,
+  eager = false,
 }: {
   opportunity: Opportunity;
   /** True when an earlier card on the page already has this mechanism. */
@@ -117,141 +135,162 @@ export function OpportunityCard({
   rules?: string[];
   /** Opens the reasons at once, for a link that already says keep or pass. */
   say?: Verdict | null;
+  /** True for the first card of the page, whose picture should not wait. */
+  eager?: boolean;
 }) {
   const { card } = o;
   const href = `/opportunities/${o.id}`;
   const keep = card.keep;
   const away = card.away;
   const fit = rulesOf(o);
-  const kind = [o.mechanism, o.industry].filter(Boolean).join(", ");
+  const paid = firstSentence(o.dossier.who_does_what.you_get_paid || o.lead.you_get_paid);
+  const touched = [...fit.breaks, ...fit.bends].map((item) => splitRule(item, rules).rule);
+  const fitTone =
+    fit.breaks.length > 0 ? "var(--color-bad)" : fit.bends.length > 0 ? "var(--color-warn)" : "var(--color-ok)";
 
   return (
-    <article className="@container overflow-hidden rounded-2xl border border-line bg-s1">
-      <header className="flex flex-col gap-4 px-5 pt-5 pb-6 @3xl:px-8 @3xl:pt-7">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <LaneMark lane={o.lead.lane} />
-          {/* On a phone "New" stays on the first row, next to the lane. */}
-          {o.seen_at ? null : (
-            <span className="ml-auto inline-flex items-center gap-1.5 text-[13px] leading-5 font-semibold text-brandtx @3xl:order-last">
-              <i className="h-[7px] w-[7px] rounded-full bg-brand" aria-hidden />
-              New
-            </span>
-          )}
-          {kind ? (
-            <span className="basis-full text-[13px] leading-5 text-tx3 @3xl:basis-auto">{kind}</span>
-          ) : null}
-          {o.new_mechanism ? (
-            <span className="text-[13px] leading-5 font-medium text-brandtx">{NEW_CATEGORY_PILL}</span>
-          ) : null}
-        </div>
-
-        <h2 className="m-0 max-w-[37em] text-[22px] leading-[29px] font-[650] tracking-[-0.016em] text-balance @3xl:text-[25px] @3xl:leading-[32px]">
-          <Link href={href} className="text-tx hover:text-tx">
-            {o.title}
+    <article className="@container overflow-hidden rounded-[20px] border border-line bg-s1 shadow-[0_28px_60px_-36px_rgba(14,28,48,.5)]">
+      <CoverHero
+        opportunity={o}
+        eager={eager}
+        className="aspect-[5/4] @md:aspect-[16/10] @2xl:aspect-[2/1] @3xl:aspect-[12/5] @5xl:aspect-[13/5]"
+        top={
+          <>
+            <LaneChip lane={o.lead.lane} />
+            {o.seen_at ? null : (
+              <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] leading-5 font-semibold text-night">
+                <i className="h-[7px] w-[7px] rounded-full bg-brand" aria-hidden />
+                New
+              </span>
+            )}
+          </>
+        }
+      >
+        <h2 className="display max-w-[16em] text-[34px] leading-[1.02] @2xl:text-[46px] @4xl:text-[60px]">
+          <Link href={href} className="text-white hover:text-white">
+            {nameOf(o)}
           </Link>
         </h2>
+      </CoverHero>
 
-        <div className="flex max-w-[46em] flex-col gap-1">
-          <h3 className="cap">{CARD_TITLES.you_would}</h3>
-          <p className="m-0 text-[16px] leading-[25px] break-words">{card.you_would || NOT_KNOWN}</p>
-        </div>
+      <div className="flex flex-col gap-6 px-5 py-6 @3xl:px-9 @3xl:py-7">
+        {hasOwnName(o) ? (
+          <p className="m-0 max-w-[40em] text-[18px] leading-[27px] text-pretty break-words @3xl:text-[20px] @3xl:leading-[30px]">
+            {o.title}
+          </p>
+        ) : null}
         {sameMechanism ? <p className="sm">{SAME_MECHANISM_NOTE}</p> : null}
-      </header>
 
-      <div className="grid gap-x-8 gap-y-6 px-5 pb-6 @3xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] @3xl:px-8 @3xl:pb-7">
-        <section className="flex flex-col gap-4 rounded-xl bg-s2 p-5 @3xl:p-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h3 className="cap">{pathTitle(goal)}</h3>
+        <dl className="m-0 grid gap-x-10 gap-y-5 @2xl:grid-cols-3">
+          <Fact title={GLANCE.paid}>
+            {paid || NOT_KNOWN}
             {fit.assessed ? (
-              <span className="text-[12.5px] leading-4 text-tx3">{INCOME_KIND_LABEL[card.income_kind]}</span>
+              <span className="text-[13px] leading-[18px] text-tx3">{INCOME_KIND_LABEL[card.income_kind]}</span>
             ) : null}
-          </div>
-
-          {keep.amount ? (
-            <p className="num m-0 text-[28px] leading-[34px] font-[650] tracking-[-0.02em] break-words">
-              {keep.amount}
-            </p>
+          </Fact>
+          <Fact title={CARD_TITLES.away}>
+            {awayUnknown(away) ? <span className="text-tx3">Not known yet</span> : <AwayMeter verdict={away.verdict} />}
+          </Fact>
+          {fit.assessed ? (
+            <Fact title={RULES.title}>
+              <span className="font-semibold" style={{ color: fitTone }}>
+                {fit.breaks.length > 0
+                  ? "Breaks a deal-breaker"
+                  : fit.bends.length > 0
+                    ? RULES.bends(fit.bends.length)
+                    : RULES.fits}
+              </span>
+              {touched.length > 0 ? (
+                <span className="line-clamp-2 text-[13px] leading-[18px] text-tx3">{touched.join(", ")}</span>
+              ) : null}
+            </Fact>
           ) : null}
+        </dl>
+      </div>
 
-          {keep.scenario ? (
-            <div className="flex flex-col gap-1.5">
-              {keep.amount ? <h4 className="cap">{CARD_TITLES.what_it_takes}</h4> : null}
-              <p className="m-0 text-[17.5px] leading-[28px] break-words text-tx2">
-                <Figures text={keep.scenario} />
-              </p>
+      <details className="group/more border-t border-line">
+        <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-5 text-[14px] leading-5 font-semibold text-tx2 hover:text-tx @3xl:px-9 [&::-webkit-details-marker]:hidden">
+          <span className="group-open/more:hidden">{GLANCE.more}</span>
+          <span className="hidden group-open/more:inline">{GLANCE.less}</span>
+          <ChevronDown
+            size={18}
+            className="shrink-0 text-tx3 transition-transform group-open/more:rotate-180"
+            aria-hidden
+          />
+        </summary>
+
+        <div className="grid gap-x-8 gap-y-6 px-5 pt-1 pb-6 @3xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] @3xl:px-9 @3xl:pb-7">
+          <section className="flex flex-col gap-4 rounded-xl bg-s2 p-5 @3xl:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h3 className="cap">{pathTitle(goal)}</h3>
+              {fit.assessed ? (
+                <span className="text-[12.5px] leading-4 text-tx3">{INCOME_KIND_LABEL[card.income_kind]}</span>
+              ) : null}
             </div>
-          ) : null}
 
-          {keep.warning ? (
-            <p className="m-0 border-l-2 border-warn pl-3 text-[14px] leading-[21px] font-medium break-words text-warn">
-              {keep.warning}
-            </p>
-          ) : null}
-
-          <div className="mt-auto flex flex-col gap-2 border-t border-line2 pt-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[14px] leading-5">
-              {keep.amount ? (
-                <span className="text-tx3">{CARD_TITLES.money}</span>
-              ) : (
-                <span>
-                  <span className="text-tx3">{CARD_TITLES.keeps}: </span>
-                  <b className="font-semibold">{CANT_SAY_YET}</b>
-                </span>
-              )}
-              <StateMark state={card.uncertain.money.state} />
-            </div>
-            {keep.text || card.uncertain.money.note ? (
-              <p className="m-0 text-[13px] leading-[19px] break-words text-tx2">
-                {tidy(keep.text || card.uncertain.money.note)}
+            {keep.amount ? (
+              <p className="num m-0 text-[28px] leading-[34px] font-[650] tracking-[-0.02em] break-words">
+                {keep.amount}
               </p>
             ) : null}
-            <div>
-              <BackingPill backing={keep.backing} role={keep.role} />
-            </div>
-          </div>
-        </section>
 
-        <div className="flex min-w-0 flex-col divide-y divide-line">
-          <section className="flex flex-col gap-2 pb-5">
-            <h3 className="cap">{CARD_TITLES.away}</h3>
-            {awayUnknown(away) ? (
-              <p className="m-0 text-[14px] leading-5 text-tx3">Not known yet.</p>
-            ) : (
-              <>
-                <AwayMeter verdict={away.verdict} />
-                {away.text ? (
-                  <p className="m-0 text-[13.5px] leading-5 break-words text-tx2">{away.text}</p>
-                ) : null}
+            {keep.scenario ? (
+              <div className="flex flex-col gap-1.5">
+                {keep.amount ? <h4 className="cap">{CARD_TITLES.what_it_takes}</h4> : null}
+                <p className="m-0 text-[16.5px] leading-[27px] break-words text-tx2">
+                  <Figures text={keep.scenario} />
+                </p>
+              </div>
+            ) : null}
+
+            {keep.warning ? (
+              <p className="m-0 border-l-2 border-warn pl-3 text-[14px] leading-[21px] font-medium break-words text-warn">
+                {keep.warning}
+              </p>
+            ) : null}
+
+            <div className="mt-auto flex flex-col gap-2 border-t border-line2 pt-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[14px] leading-5">
+                {keep.amount ? (
+                  <span className="text-tx3">{CARD_TITLES.money}</span>
+                ) : (
+                  <span>
+                    <span className="text-tx3">{CARD_TITLES.keeps}: </span>
+                    <b className="font-semibold">{CANT_SAY_YET}</b>
+                  </span>
+                )}
+                <StateMark state={card.uncertain.money.state} />
+              </div>
+              {keep.text || card.uncertain.money.note ? (
+                <p className="m-0 text-[13px] leading-[19px] break-words text-tx2">
+                  {tidy(keep.text || card.uncertain.money.note)}
+                </p>
+              ) : null}
+              <div>
+                <BackingPill backing={keep.backing} role={keep.role} />
+              </div>
+            </div>
+          </section>
+
+          <div className="flex min-w-0 flex-col divide-y divide-line">
+            <section className="flex flex-col gap-2 pb-5">
+              <h3 className="cap">{CARD_TITLES.you_would}</h3>
+              <p className="m-0 text-[14px] leading-[21px] break-words">{card.you_would || NOT_KNOWN}</p>
+            </section>
+
+            {awayUnknown(away) || !away.text ? null : (
+              <section className="flex flex-col gap-2 py-5">
+                <h3 className="cap">{CARD_TITLES.away}</h3>
+                <p className="m-0 text-[13.5px] leading-5 break-words text-tx2">{away.text}</p>
                 <div>
                   <BackingPill backing={away.backing} />
                 </div>
-              </>
+              </section>
             )}
-          </section>
 
-          {fit.assessed ? (
-            <section className="flex flex-col gap-2.5 py-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            {fit.assessed && fit.breaks.length + fit.bends.length > 0 ? (
+              <section className="flex flex-col gap-2.5 py-5">
                 <h3 className="cap">{RULES.title}</h3>
-                <span
-                  className="text-[13px] leading-[18px] font-semibold"
-                  style={{
-                    color:
-                      fit.breaks.length > 0
-                        ? "var(--color-bad)"
-                        : fit.bends.length > 0
-                          ? "var(--color-warn)"
-                          : "var(--color-ok)",
-                  }}
-                >
-                  {fit.breaks.length > 0
-                    ? "Breaks a deal-breaker"
-                    : fit.bends.length > 0
-                      ? RULES.bends(fit.bends.length)
-                      : RULES.fits}
-                </span>
-              </div>
-              {fit.breaks.length + fit.bends.length > 0 ? (
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {fit.breaks.map((item, i) => (
                     <RuleLine key={`x${i}`} item={item} known={rules} tone="var(--color-bad)" />
@@ -260,41 +299,48 @@ export function OpportunityCard({
                     <RuleLine key={`b${i}`} item={item} known={rules} tone="var(--color-warn)" />
                   ))}
                 </ul>
+              </section>
+            ) : null}
+
+            <section className="flex flex-col gap-2 pt-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h3 className="cap">{CARD_TITLES.access}</h3>
+                <StateMark state={card.uncertain.access.state} />
+              </div>
+              {card.uncertain.access.note ? (
+                <p className="m-0 text-[13.5px] leading-5 break-words text-tx2">
+                  {tidy(card.uncertain.access.note)}
+                </p>
               ) : null}
             </section>
-          ) : null}
-
-          <section className="flex flex-col gap-2 pt-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <h3 className="cap">{CARD_TITLES.access}</h3>
-              <StateMark state={card.uncertain.access.state} />
-            </div>
-            {card.uncertain.access.note ? (
-              <p className="m-0 text-[13.5px] leading-5 break-words text-tx2">
-                {tidy(card.uncertain.access.note)}
-              </p>
-            ) : null}
-          </section>
+          </div>
         </div>
-      </div>
 
-      <div className="grid gap-x-8 gap-y-5 border-t border-line px-5 py-6 @3xl:grid-cols-3 @3xl:px-8">
-        <Note title={CARD_TITLES.why_it_pays}>{card.why_it_pays || NOT_KNOWN}</Note>
-        <Note title={CARD_TITLES.main_difficulty}>{card.main_difficulty || NOT_KNOWN}</Note>
-        <Note title={CARD_TITLES.next_step}>
-          {card.next_step.text ? <span className="text-tx">{card.next_step.text}</span> : NOT_KNOWN}
-          {card.next_step.text || o.contact_kit ? (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {card.next_step.text ? <RoutePill route={card.next_step.route} /> : null}
-              {o.contact_kit ? (
-                <span className="ev" style={{ background: "#0F1A28", color: "#4DA3FF" }}>
-                  Contact ready
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </Note>
-      </div>
+        <div className="grid gap-x-8 gap-y-5 border-t border-line px-5 py-6 @3xl:grid-cols-3 @3xl:px-9">
+          <Note title={CARD_TITLES.why_it_pays}>{card.why_it_pays || NOT_KNOWN}</Note>
+          <Note title={CARD_TITLES.main_difficulty}>{card.main_difficulty || NOT_KNOWN}</Note>
+          <Note title={CARD_TITLES.next_step}>
+            {card.next_step.text ? <span className="text-tx">{card.next_step.text}</span> : NOT_KNOWN}
+            {card.next_step.text || o.contact_kit ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {card.next_step.text ? <RoutePill route={card.next_step.route} /> : null}
+                {o.contact_kit ? (
+                  <span className="ev" style={{ background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}>
+                    Contact ready
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+          </Note>
+        </div>
+
+        <p className="m-0 border-t border-line px-5 py-4 text-[14px] leading-5 @3xl:px-9">
+          <Link href={href} className="font-semibold">
+            {ACTIONS.open_dossier}
+          </Link>
+          <span className="text-tx3"> for the sources, the open questions and the contact that is prepared.</span>
+        </p>
+      </details>
 
       <CardFooter id={o.id} note={CHECK_FIRST[card.uncertain.check_first]} initial={say} />
     </article>

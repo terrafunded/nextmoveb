@@ -1,11 +1,18 @@
-import { LANES, type Lane, type Opportunity, type Reaction } from "./types";
+import type { Lane, Opportunity, Reaction } from "./types";
+
+/**
+ * The turn of the lanes. It opens with the one furthest from the member's own
+ * trade, so the first thing they see is not more of what they already do.
+ */
+const TURN: (Lane | null)[] = ["contrast", "digital", "known", null];
 
 const time = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
 
 /**
  * The order the member reacts in: the oldest first inside each lane, and the
  * lanes take turns, so two in a row are not the same kind of thing when it can
- * be avoided. The turn starts away from the lane they reacted to last.
+ * be avoided. The first card is from the lane least like their own trade, and
+ * after that the turn starts away from the lane they reacted to last.
  * The screen and the daily email both use it, so they name the same card.
  */
 export function orderForReacting(
@@ -13,7 +20,7 @@ export function orderForReacting(
   reactions: Reaction[],
   laneOf: Map<string, Lane | null>,
 ): Opportunity[] {
-  const lanes: (Lane | null)[] = [...LANES, null];
+  const lanes = TURN;
   const groups = new Map<Lane | null, Opportunity[]>(
     lanes.map((lane) => [
       lane,

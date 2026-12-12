@@ -4,7 +4,8 @@ import { ChevronRight } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { moneyCents, PageHeader, Pill, Stat, type Tone } from "@/components/ui";
 import { listMembers, requireMember } from "@/lib/auth";
-import { config, emailEnabled } from "@/lib/config";
+import { config, emailEnabled, imagesEnabled } from "@/lib/config";
+import { nameOf } from "@/lib/cover";
 import {
   countReactions,
   getEngineGlance,
@@ -13,13 +14,22 @@ import {
   getSettings,
   listJobs,
   listOpenQuestions,
+  listOpportunities,
   listUsageSince,
 } from "@/lib/db";
 import { viewJourney } from "@/lib/journey";
-import { LANES, ROUTES, type Job, type JobKind, type Member, type Route } from "@/lib/types";
+import {
+  LANES,
+  ROUTES,
+  type Job,
+  type JobKind,
+  type Member,
+  type Opportunity,
+  type Route,
+} from "@/lib/types";
 import { LANE_LABEL, LANE_LINE, ROUTE_LABEL } from "@/lib/vocab";
 import { Access } from "./access";
-import { ClearRehearsal, EmailStatus, OutOfScope } from "./admin-tools";
+import { ClearRehearsal, EmailStatus, OutOfScope, Pictures } from "./admin-tools";
 import { Controls } from "./controls";
 import {
   countMovedOffWeb,
@@ -55,6 +65,7 @@ const JOB_KIND_LABEL: Record<JobKind, string> = {
   contact_kit: "Contact kit",
   portrait: "What you want",
   launch_plan: "First weeks of the one picked",
+  cover: "Name and picture",
 };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -99,13 +110,13 @@ function Step({
   wide?: boolean;
 }) {
   const style: CSSProperties = quiet
-    ? { border: "1px dashed #3A4453", flexBasis: wide ? 200 : 120 }
-    : { background: "#171C24", flexBasis: wide ? 200 : 120 };
+    ? { border: "1px dashed var(--color-line3)", flexBasis: wide ? 200 : 120 }
+    : { background: "var(--color-s2)", flexBasis: wide ? 200 : 120 };
   return (
     <li className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-4 py-3.5" style={style}>
       <b
         className="num text-[28px] leading-[34px] font-bold"
-        style={quiet ? { color: "#A9B2BF" } : undefined}
+        style={quiet ? { color: "var(--color-tx2)" } : undefined}
       >
         {n}
       </b>
@@ -134,7 +145,7 @@ function Cell({ label, value }: { label: string; value: number | null }) {
   return (
     <span className="flex items-baseline justify-between gap-3 md:block md:text-right">
       <span className="sm md:hidden">{label}</span>
-      <span className="num" style={value === 0 ? { color: "#A9B2BF" } : undefined}>
+      <span className="num" style={value === 0 ? { color: "var(--color-tx2)" } : undefined}>
         {value ?? ""}
       </span>
     </span>
@@ -191,7 +202,7 @@ function Queue({ jobs, titles }: { jobs: Job[]; titles: Map<string, string> }) {
             {job.error ? (
               <p
                 className="m-0 rounded-lg px-3 py-2 text-[13px] leading-[18px] break-words whitespace-pre-wrap"
-                style={{ background: "rgba(242,109,109,.08)", color: "#F9B4B4" }}
+                style={{ background: "color-mix(in srgb, var(--color-bad) 8%, transparent)", color: "var(--color-bad)" }}
               >
                 {job.error}
               </p>
@@ -246,12 +257,13 @@ export default async function EnginePage() {
     safe("reactions", countReactions, 0),
   ]);
   const view = viewJourney(journey);
-  const [jobs, members] = isAdmin
+  const [jobs, members, shown] = isAdmin
     ? await Promise.all([
         safe("jobs", () => listJobs({ limit: 20 }), [] as Job[]),
         safe("members", listMembers, [] as Member[]),
+        safe("shown", () => listOpportunities(["ready", "working"]), [] as Opportunity[]),
       ])
-    : [[] as Job[], [] as Member[]];
+    : [[] as Job[], [] as Member[], [] as Opportunity[]];
 
   const funnel = funnelOf(opportunities);
   const lanes = lanesOf(opportunities);
@@ -314,7 +326,7 @@ export default async function EnginePage() {
         <Stat
           label="This month"
           value={
-            <span style={nearCap ? { color: "#F0B44C" } : undefined}>
+            <span style={nearCap ? { color: "var(--color-warn)" } : undefined}>
               {moneyCents(budget.spent)} of {moneyCents(budget.cap).replace(/\.00$/, "")}
             </span>
           }
@@ -580,6 +592,26 @@ export default async function EnginePage() {
               recipients={members
                 .filter((m) => m.receives_email && m.email.includes("@"))
                 .map((m) => m.name || m.email)}
+            />
+          </Section>
+
+          <Section
+            title="Pictures"
+            sub="The photograph on each opportunity. Ask for another when one does not show the business well."
+          >
+            <Pictures
+              connected={imagesEnabled()}
+              rows={shown.map((o) => ({
+                  id: o.id,
+                  name: nameOf(o),
+                  image: o.cover?.image ?? null,
+                  making: jobs.some(
+                    (job) =>
+                      job.kind === "cover" &&
+                      job.opportunity_id === o.id &&
+                      (job.status === "queued" || job.status === "running"),
+                ),
+              }))}
             />
           </Section>
 

@@ -219,6 +219,7 @@ export default async function OpportunitiesPage({
                   goal={goalSet ? goal : null}
                   rules={rules}
                   say={i === 0 && asked ? say : null}
+                  eager={i === 0}
                 />
               ))}
             </div>

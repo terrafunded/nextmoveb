@@ -4,6 +4,7 @@ import {
   BACKINGS,
   CardSchema,
   ContactKitSchema,
+  CoverSchema,
   DossierSchema,
   INCOME_KINDS,
   INPUT_ORIGINS,
@@ -553,6 +554,35 @@ export function parseLaunchPlan(output: unknown): LaunchPlan {
     first_payment: parsed.first_payment,
     stop_if: clean(parsed.stop_if, 3),
     written_at: null,
+  };
+}
+
+// ---------- cover ----------
+
+export const COVER_TOOL: SubmitTool = {
+  name: "submit_cover",
+  description: "Hand in the short name of the opportunity and the photograph that shows it. Call it once.",
+  input_schema: {
+    type: "object",
+    properties: {
+      name: str(
+        "Two to four words that name this line of work, the way its owner would say it to a friend. Sentence case, no full stop. For example 'Cell tower lease broker'.",
+      ),
+      scene: str(
+        "One photograph, described in 50 to 80 words for an image model: the place, what is in the frame, the time of day and the light. A real moment of this business.",
+      ),
+    },
+    required: ["name", "scene"],
+  },
+};
+
+export type CoverSubmission = { name: string; scene: string };
+
+export function parseCover(output: unknown): CoverSubmission {
+  const parsed = CoverSchema.parse(output ?? {});
+  return {
+    name: parsed.name.replace(/[.\s]+$/, "").slice(0, 48),
+    scene: parsed.scene.replace(/\s+/g, " ").slice(0, 900),
   };
 }
 

@@ -50,12 +50,12 @@ export function LogoStacked({ width = 176 }: { width?: number }) {
 function EngineLine({ glance }: { glance: EngineGlance }) {
   const dot =
     glance.state === "paused"
-      ? { background: "#F0B44C", boxShadow: "0 0 0 3px rgba(240,180,76,.2)" }
+      ? { background: "var(--color-warn)", boxShadow: "0 0 0 3px color-mix(in srgb, var(--color-warn) 20%, transparent)" }
       : glance.state === "working"
-        ? { background: "#4DA3FF", boxShadow: "0 0 0 3px rgba(77,163,255,.2)" }
+        ? { background: "var(--color-brandtx)", boxShadow: "0 0 0 3px color-mix(in srgb, var(--color-brandtx) 20%, transparent)" }
         : glance.state === "never"
-          ? { background: "#7C8796", boxShadow: "0 0 0 3px rgba(124,135,150,.2)" }
-          : { background: "#3CCB7F", boxShadow: "0 0 0 3px rgba(60,203,127,.2)" };
+          ? { background: "var(--color-tx3)", boxShadow: "0 0 0 3px color-mix(in srgb, var(--color-tx3) 20%, transparent)" }
+          : { background: "var(--color-ok)", boxShadow: "0 0 0 3px color-mix(in srgb, var(--color-ok) 20%, transparent)" };
   return (
     <span className="inline-flex items-center gap-2 text-[13px] leading-[18px] font-medium text-tx2">
       <i className="h-2 w-2 shrink-0 rounded-full" style={dot} />
@@ -79,8 +79,8 @@ function Count({ n, strong }: { n: number; strong?: boolean }) {
       style={{
         height: 20,
         padding: "0 6px",
-        background: strong ? "#0F1A28" : "#171C24",
-        color: strong ? "#4DA3FF" : "#A9B2BF",
+        background: strong ? "var(--color-brandsoft)" : "var(--color-s2)",
+        color: strong ? "var(--color-brandtx)" : "var(--color-tx2)",
       }}
     >
       {n}
@@ -103,7 +103,7 @@ function clockLine(clock: JourneyView): string {
 function Clock({ clock }: { clock: JourneyView }) {
   const share = clock.started ? Math.min(clock.day / JOURNEY_DAYS, 1) : 0;
   const color =
-    clock.phase === "done" ? "#3CCB7F" : clock.late ? "#F0B44C" : "#208EFF";
+    clock.phase === "done" ? "var(--color-ok)" : clock.late ? "var(--color-warn)" : "var(--color-brand)";
   return (
     <Link
       href="/opportunities"
@@ -159,7 +159,7 @@ export function Shell({
   const firstName = member.name.trim().split(/\s+/)[0] || member.email;
   return (
     <div className="min-h-screen md:flex">
-      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col gap-6 border-r border-line px-4 py-6 md:flex">
+      <aside className="night sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col gap-6 px-4 py-6 md:flex">
         <Logo />
         <Clock clock={clock} />
         <nav aria-label="Sections" className="flex flex-col gap-1">
@@ -209,7 +209,7 @@ export function Shell({
         </div>
       </aside>
 
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-bg/95 px-3 py-2 backdrop-blur md:hidden">
+      <header className="night sticky top-0 z-20 flex items-center justify-between px-3 py-2 md:hidden">
         <Logo height={24} />
         {clock.started ? (
           <Link

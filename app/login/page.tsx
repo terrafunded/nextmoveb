@@ -21,7 +21,7 @@ export default async function LoginPage({
   const wait = Math.min(Math.max(Number(minutes) || 15, 1), 24 * 60);
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
+    <main className="night flex min-h-screen items-center justify-center px-4 py-10">
       <div className="card flex w-full max-w-[420px] flex-col gap-6 px-6 pt-10 pb-6">
         <LogoStacked />
         <h1 className="m-0 text-[22px] leading-7 font-bold">Sign in</h1>

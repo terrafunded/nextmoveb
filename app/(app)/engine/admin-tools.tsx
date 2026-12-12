@@ -6,6 +6,8 @@ import { X } from "lucide-react";
 import {
   addOutOfScopeAction,
   clearRehearsalAction,
+  makeMissingCoversAction,
+  newCoverAction,
   previewDailyEmailAction,
   removeOutOfScopeAction,
 } from "./actions";
@@ -16,7 +18,7 @@ const INITIAL: NoteState = {};
 function Feedback({ state }: { state: NoteState }) {
   if (state.error) {
     return (
-      <p className="sm" role="alert" style={{ color: "#F26D6D" }}>
+      <p className="sm" role="alert" style={{ color: "var(--color-bad)" }}>
         {state.error}
       </p>
     );
@@ -109,7 +111,7 @@ export function ClearRehearsal({ reactions, started }: { reactions: number; star
       </p>
       {open ? (
         <form action={action} className="flex flex-col gap-2.5 rounded-lg bg-s2 p-3">
-          <p className="m-0 text-[14px] leading-5" style={{ color: "#F2F4F7" }}>
+          <p className="m-0 text-[14px] leading-5" style={{ color: "var(--color-tx)" }}>
             This deletes every reaction and the text of What you want, stops the clock, and puts
             every opportunity back as not reacted to. Dossiers, answers and notes stay. It cannot be
             undone.
@@ -129,7 +131,7 @@ export function ClearRehearsal({ reactions, started }: { reactions: number; star
             <button
               type="submit"
               className="btn"
-              style={{ background: "rgba(242,109,109,.12)", color: "#F26D6D" }}
+              style={{ background: "color-mix(in srgb, var(--color-bad) 12%, transparent)", color: "var(--color-bad)" }}
               disabled={pending}
             >
               {pending ? "Clearing" : "Clear everything"}
@@ -188,6 +190,92 @@ export function EmailStatus({
         </button>
       </form>
       <Feedback state={state} />
+    </div>
+  );
+}
+
+// ---------- pictures ----------
+
+export type PictureRow = { id: string; name: string; image: string | null; making: boolean };
+
+function PictureButton({ has, making }: { has: boolean; making: boolean }) {
+  const { pending } = useFormStatus();
+  return (
+    <button type="submit" className="btn bs sm-btn" disabled={pending || making}>
+      {making || pending ? "Being made" : has ? "Make another" : "Make it"}
+    </button>
+  );
+}
+
+function Picture({ row }: { row: PictureRow }) {
+  const [state, action] = useActionState(newCoverAction, INITIAL);
+  return (
+    <li className="flex min-w-0 flex-col gap-2">
+      <span
+        className="relative block aspect-[7/4] overflow-hidden rounded-lg bg-s3"
+        aria-hidden={row.image ? undefined : true}
+      >
+        {row.image ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={row.image}
+            alt={`The picture of ${row.name}`}
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <span className="sm absolute inset-0 grid place-items-center">No picture yet</span>
+        )}
+      </span>
+      <span className="text-[14px] leading-5 font-semibold break-words">{row.name}</span>
+      <form action={action} className="flex flex-col gap-1.5">
+        <input type="hidden" name="id" value={row.id} />
+        <div>
+          <PictureButton has={Boolean(row.image)} making={row.making} />
+        </div>
+        <Feedback state={state} />
+      </form>
+    </li>
+  );
+}
+
+function MissingButton() {
+  const { pending } = useFormStatus();
+  return (
+    <button type="submit" className="btn bp sm-btn" disabled={pending}>
+      {pending ? "Starting" : "Make the missing ones"}
+    </button>
+  );
+}
+
+/** The photograph of each opportunity on screen, with a way to ask for another. */
+export function Pictures({ rows, connected }: { rows: PictureRow[]; connected: boolean }) {
+  const [state, action] = useActionState(makeMissingCoversAction, INITIAL);
+  const missing = rows.filter((row) => !row.image && !row.making).length;
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="sm">
+        {connected
+          ? "Connected. Each opportunity gets its picture a few minutes after its dossier."
+          : "Not connected. Add OPENAI_API_KEY on the host and deploy again. Until then the cards show a colored ground."}
+      </p>
+      {rows.length === 0 ? (
+        <p className="sm">No opportunities on screen yet.</p>
+      ) : (
+        <ul className="m-0 grid list-none grid-cols-2 gap-x-4 gap-y-5 p-0 md:grid-cols-3 xl:grid-cols-4">
+          {rows.map((row) => (
+            <Picture key={row.id} row={row} />
+          ))}
+        </ul>
+      )}
+      {missing > 0 ? (
+        <form action={action} className="flex flex-wrap items-center gap-3">
+          <MissingButton />
+          <Feedback state={state} />
+        </form>
+      ) : (
+        <Feedback state={state} />
+      )}
     </div>
   );
 }

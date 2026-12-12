@@ -11,7 +11,7 @@ export default async function EnterPage({ params }: { params: Promise<{ token: s
   const firstName = member?.name.trim().split(/\s+/)[0];
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
+    <main className="night flex min-h-screen items-center justify-center px-4 py-10">
       <div className="card flex w-full max-w-[420px] flex-col gap-6 px-6 pt-10 pb-6">
         <LogoStacked />
         {member ? (

@@ -90,8 +90,8 @@ export function ReactionForm({
                 textAlign: "left",
                 ...(on
                   ? verdict === "keep"
-                    ? { background: "#0F1A28", borderColor: "#208EFF", color: "#F2F4F7" }
-                    : { background: "rgba(240,180,76,.12)", borderColor: "#F0B44C", color: "#F2F4F7" }
+                    ? { background: "var(--color-brandsoft)", borderColor: "var(--color-brand)", color: "var(--color-tx)" }
+                    : { background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", borderColor: "var(--color-warn)", color: "var(--color-tx)" }
                   : {}),
               }}
             >

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { toggleMilestoneAction, workOnAction } from "@/app/(app)/actions";
 import {
   actionDoneAction,
@@ -6,8 +7,10 @@ import {
   reopenChoiceAction,
 } from "@/app/(app)/journey-actions";
 import { SetAsideControl, SubmitButton } from "@/components/dossier/controls";
+import { CoverHero, CoverThumb } from "@/components/opportunity/cover";
 import { LINK_BUTTON } from "@/components/dossier/shared";
 import { Pill, RoutePill, VerdictPill } from "@/components/ui";
+import { hasOwnName, nameOf } from "@/lib/cover";
 import { JOURNEY_DAYS } from "@/lib/journey";
 import { nextStepOf } from "@/lib/next-step";
 import {
@@ -24,10 +27,6 @@ import { ChooseControl, NoteControl } from "./controls";
 
 /** Lists of the 90 days: what the member kept, their finalists, and the one they picked. */
 
-function tags(o: Opportunity): string {
-  return [o.mechanism, o.industry].filter(Boolean).join(" · ");
-}
-
 /** The member's own reasons for keeping something, from their latest reaction to it. */
 function whyKept(reactions: Reaction[], id: string): { reasons: string[]; line: string } | null {
   const mine = reactions.find(
@@ -43,12 +42,35 @@ function Why({ why }: { why: { reasons: string[]; line: string } | null }) {
     <p className="m-0 flex flex-wrap items-center gap-1.5 text-[13px] leading-[18px] text-tx2">
       <span className="text-tx3">You kept it for</span>
       {why.reasons.map((reason) => (
-        <span key={reason} className="ev" style={{ background: "#0F1A28", color: "#4DA3FF" }}>
+        <span key={reason} className="ev" style={{ background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}>
           {reason}
         </span>
       ))}
       {why.line ? <span className="min-w-0 break-words">“{why.line}”</span> : null}
     </p>
+  );
+}
+
+/** A row's picture, its short name, and the full sentence under it. */
+function Named({ o, pill }: { o: Opportunity; pill?: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-start gap-4">
+      <CoverThumb opportunity={o} className="h-[62px] w-[88px]" />
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Link
+            href={`/opportunities/${o.id}`}
+            className="text-[16px] leading-[22px] font-semibold break-words text-tx hover:text-brandtx"
+          >
+            {nameOf(o)}
+          </Link>
+          {pill}
+        </div>
+        {hasOwnName(o) ? (
+          <span className="line-clamp-2 text-[13px] leading-[18px] break-words text-tx2">{o.title}</span>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -92,18 +114,8 @@ export function KeptList({
               key={o.id}
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-line px-5 py-4 last:border-b-0"
             >
-              <div className="flex min-w-0 flex-col gap-1.5" style={{ flex: "1 1 340px" }}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Pill tone="green">Finalist</Pill>
-                  <span className="text-[13px] leading-[18px] text-tx3">{tags(o)}</span>
-                </div>
-                <Link
-                  href={`/opportunities/${o.id}`}
-                  className="text-[15px] leading-[22px] font-semibold break-words"
-                  style={{ color: "#F2F4F7" }}
-                >
-                  {o.title}
-                </Link>
+              <div className="flex min-w-0 flex-col gap-2.5" style={{ flex: "1 1 340px" }}>
+                <Named o={o} pill={<Pill tone="green">Finalist</Pill>} />
                 <Why why={whyKept(reactions, o.id)} />
               </div>
               <Link href={`/opportunities/${o.id}`} className="btn bs" style={{ fontSize: 13 }}>
@@ -116,15 +128,8 @@ export function KeptList({
               key={o.id}
               className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-line px-5 py-4 last:border-b-0"
             >
-              <div className="flex min-w-0 flex-col gap-1.5" style={{ flex: "1 1 340px" }}>
-                <span className="text-[13px] leading-[18px] text-tx3">{tags(o)}</span>
-                <Link
-                  href={`/opportunities/${o.id}`}
-                  className="text-[15px] leading-[22px] font-semibold break-words"
-                  style={{ color: "#F2F4F7" }}
-                >
-                  {o.title}
-                </Link>
+              <div className="flex min-w-0 flex-col gap-2.5" style={{ flex: "1 1 340px" }}>
+                <Named o={o} />
                 <Why why={whyKept(reactions, o.id)} />
               </div>
               <div className="flex flex-wrap items-start gap-2">
@@ -173,14 +178,19 @@ export function FinalistCard({
   const step = nextStepOf(o, questions);
   const notes = reactions.filter((r) => r.opportunity_id === o.id && r.kind === "note").slice(0, 2);
   return (
-    <article className="card flex flex-col gap-4 p-5 md:p-6">
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[13px] leading-[18px] text-tx3">{tags(o)}</span>
-        <h3 className="m-0 text-[18px] leading-[26px] font-[650] tracking-[-0.01em] break-words">
-          <Link href={`/opportunities/${o.id}`} style={{ color: "#F2F4F7" }}>
-            {o.title}
+    <article className="card @container flex flex-col overflow-hidden">
+      <CoverHero opportunity={o} className="aspect-[2/1] @xl:aspect-[3/1]">
+        <h3 className="display text-[28px] leading-[1.04] @xl:text-[34px]">
+          <Link href={`/opportunities/${o.id}`} className="text-white hover:text-white">
+            {nameOf(o)}
           </Link>
         </h3>
+      </CoverHero>
+      <div className="flex flex-col gap-4 p-5 md:p-6">
+      <div className="flex flex-col gap-1.5">
+        {hasOwnName(o) ? (
+          <p className="m-0 text-[15px] leading-[22px] break-words text-tx2">{o.title}</p>
+        ) : null}
         <Why why={whyKept(reactions, o.id)} />
       </div>
 
@@ -230,6 +240,7 @@ export function FinalistCard({
           <ChooseControl id={o.id} className="btn bs" />
         </div>
       ) : null}
+      </div>
     </article>
   );
 }
@@ -274,18 +285,31 @@ export function TheOne({
   const milestonesDone = o.milestones.filter((m) => m.done_at).length;
   const canToggle = o.stage === "in_market" || o.stage === "paid";
   return (
-    <section className="@container overflow-hidden rounded-2xl border border-line bg-s1">
+    <section className="@container overflow-hidden rounded-[20px] border border-line bg-s1 shadow-[0_28px_60px_-36px_rgba(14,28,48,.5)]">
       <AutoRefresh active={writing && !plan} />
-      <header className="flex flex-col gap-2 px-5 pt-6 pb-5 @3xl:px-8">
-        <div className="flex flex-wrap items-center gap-2">
-          <Pill tone="green">{done ? "You are taking action on" : "The one you picked"}</Pill>
-          <span className="text-[13px] leading-[18px] text-tx3">{tags(o)}</span>
-        </div>
-        <h2 className="m-0 max-w-[37em] text-[22px] leading-[29px] font-[650] tracking-[-0.016em] text-balance @3xl:text-[25px] @3xl:leading-[32px]">
-          <Link href={`/opportunities/${o.id}`} style={{ color: "#F2F4F7" }}>
-            {o.title}
+      <CoverHero
+        opportunity={o}
+        eager
+        className="aspect-[5/4] @md:aspect-[16/10] @2xl:aspect-[2/1] @3xl:aspect-[12/5] @5xl:aspect-[13/5]"
+        top={
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] leading-5 font-semibold text-night">
+            <i className="h-[7px] w-[7px] rounded-full bg-ok" aria-hidden />
+            {done ? "You are taking action on" : "The one you picked"}
+          </span>
+        }
+      >
+        <h2 className="display max-w-[16em] text-[34px] leading-[1.02] @2xl:text-[46px] @4xl:text-[60px]">
+          <Link href={`/opportunities/${o.id}`} className="text-white hover:text-white">
+            {nameOf(o)}
           </Link>
         </h2>
+      </CoverHero>
+      <header className="flex flex-col gap-2 px-5 pt-6 pb-5 @3xl:px-9">
+        {hasOwnName(o) ? (
+          <p className="m-0 max-w-[40em] text-[18px] leading-[27px] text-pretty break-words @3xl:text-[20px] @3xl:leading-[30px]">
+            {o.title}
+          </p>
+        ) : null}
         <Why why={whyKept(reactions, o.id)} />
       </header>
 

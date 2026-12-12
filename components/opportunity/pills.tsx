@@ -7,7 +7,7 @@ import { AWAY_LABEL, LANE_LABEL, RULES } from "@/lib/vocab";
 /** Industry sits next to the mechanism, a step quieter. */
 export function IndustryPill({ children }: { children: ReactNode }) {
   return (
-    <span className="pill" style={{ border: "1px solid #2A323E", color: "#A9B2BF" }}>
+    <span className="pill" style={{ border: "1px solid var(--color-line2)", color: "var(--color-tx2)" }}>
       {children}
     </span>
   );
@@ -15,8 +15,8 @@ export function IndustryPill({ children }: { children: ReactNode }) {
 
 export function NewPill() {
   return (
-    <span className="pill" style={{ background: "#0F1A28", color: "#4DA3FF" }}>
-      <i className="h-1.5 w-1.5 rounded-full" style={{ background: "#208EFF" }} />
+    <span className="pill" style={{ background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}>
+      <i className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--color-brand)" }} />
       New
     </span>
   );
@@ -26,17 +26,17 @@ export function NewPill() {
 export function LanePill({ lane }: { lane: Lane | null }) {
   if (!lane) return null;
   return (
-    <span className="pill" style={{ background: "#1E2530", color: "#F2F4F7" }}>
+    <span className="pill" style={{ background: "var(--color-s3)", color: "var(--color-tx)" }}>
       {LANE_LABEL[lane]}
     </span>
   );
 }
 
 const AWAY_STYLE: Record<AwayVerdict, CSSProperties> = {
-  keeps_running: { background: "rgba(60,203,127,.12)", color: "#3CCB7F" },
-  slows: { background: "rgba(240,180,76,.12)", color: "#F0B44C" },
-  stops: { background: "rgba(242,109,109,.12)", color: "#F26D6D" },
-  unknown: { background: "#171C24", color: "#A9B2BF", border: "1px dashed #3A4453" },
+  keeps_running: { background: "color-mix(in srgb, var(--color-ok) 12%, transparent)", color: "var(--color-ok)" },
+  slows: { background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", color: "var(--color-warn)" },
+  stops: { background: "color-mix(in srgb, var(--color-bad) 12%, transparent)", color: "var(--color-bad)" },
+  unknown: { background: "var(--color-s2)", color: "var(--color-tx2)", border: "1px dashed var(--color-line3)" },
 };
 
 /** What happens to the business when the owner steps away for two weeks. */
@@ -94,20 +94,20 @@ export function rulesOf(o: Pick<Opportunity, "card" | "dossier" | "lead">): Rule
 export function RulesPill({ fit }: { fit: RulesFit }) {
   if (fit.breaks.length > 0) {
     return (
-      <span className="pill" style={{ background: "rgba(242,109,109,.12)", color: "#F26D6D" }}>
+      <span className="pill" style={{ background: "color-mix(in srgb, var(--color-bad) 12%, transparent)", color: "var(--color-bad)" }}>
         Breaks a deal-breaker
       </span>
     );
   }
   if (fit.bends.length > 0) {
     return (
-      <span className="pill" style={{ background: "rgba(240,180,76,.12)", color: "#F0B44C" }}>
+      <span className="pill" style={{ background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", color: "var(--color-warn)" }}>
         {RULES.bends(fit.bends.length)}
       </span>
     );
   }
   return (
-    <span className="pill" style={{ background: "rgba(60,203,127,.12)", color: "#3CCB7F" }}>
+    <span className="pill" style={{ background: "color-mix(in srgb, var(--color-ok) 12%, transparent)", color: "var(--color-ok)" }}>
       {RULES.fits}
     </span>
   );

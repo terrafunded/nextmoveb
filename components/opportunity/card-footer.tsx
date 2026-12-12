@@ -23,24 +23,29 @@ export function CardFooter({
   const [open, setOpen] = useState<Verdict | null>(initial);
   const toggle = (verdict: Verdict) => setOpen((current) => (current === verdict ? null : verdict));
   return (
-    <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 @3xl:px-8">
+    <footer className="flex flex-col gap-3 border-t border-line bg-s2 px-5 py-4 @3xl:px-9">
       <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center @2xl:justify-between">
-        <p className="m-0 text-[13px] leading-[18px] text-tx3">{note}</p>
+        <p className="m-0 text-[13px] leading-[18px] text-tx3">
+          {note}
+          {note ? " " : null}
+          <Link href={`/opportunities/${id}`} className="font-semibold whitespace-nowrap">
+            {ACTIONS.open_dossier}
+          </Link>
+        </p>
         <div className="flex flex-col gap-2 @2xl:flex-row-reverse @2xl:items-center">
           <button
             type="button"
-            className="btn bp w-full @2xl:w-auto @2xl:px-6"
+            className="btn bp w-full @2xl:w-auto @2xl:min-w-[148px]"
+            style={{ minHeight: 48 }}
             aria-expanded={open === "keep"}
             onClick={() => toggle("keep")}
           >
             {ACTIONS.keep}
           </button>
-          <Link href={`/opportunities/${id}`} className="btn bs w-full @2xl:w-auto">
-            {ACTIONS.open_dossier}
-          </Link>
           <button
             type="button"
-            className="btn bg w-full @2xl:w-auto"
+            className="btn bs w-full @2xl:w-auto @2xl:min-w-[148px]"
+            style={{ minHeight: 48 }}
             aria-expanded={open === "pass"}
             onClick={() => toggle("pass")}
           >

@@ -675,6 +675,41 @@ When you are done, call submit_portrait.`;
 
 // ---------- launch plan ----------
 
+/**
+ * The face of an opportunity: a short name, and the one photograph the member
+ * sees before reading anything. `previous` is the scene of the picture being replaced.
+ */
+export function coverPrompt(input: { opportunity: Opportunity; previous: string }): string {
+  const { opportunity } = input;
+  const work = opportunity.dossier.work;
+  return `# Task: name this opportunity and describe one photograph of it
+
+No searching. Use only what the dossier already holds.
+
+${dossierSummary(opportunity)}
+A normal week: ${work.normal_week || "Not known"}
+
+The member sees the photograph before they read a word. It should let them picture themselves in this business on a good, ordinary working day. It has to be true to the business: what the owner actually does, or the thing the business is about, in the place where it happens. It must not promise an outcome: no piles of money, no luxury, no celebration.
+
+The name:
+- Two to four words, the way the owner would name their line of work to a friend. For example "Cell tower lease broker".
+- Sentence case. No company style name, no selling adjective, no full stop.
+
+The scene:
+- One real moment, in 50 to 80 words: the place, what is in the frame, the time of day and the light.
+- Set it in the member's part of the country when the place matters, with its real landscape and weather.
+- At most one person, seen from behind, from the side or at a distance. Never a face looking at the camera.
+- Nothing with words on it that would have to be readable: no signs, logos, brand names, licence plates, or screens and papers shown close enough to read.
+- Not an office from a picture library: no handshakes, no people pointing at charts, no posed smiles.
+- Nothing the member rules out in their profile, unless the business is about it.
+${
+  input.previous
+    ? `\nThe picture being replaced showed this: "${input.previous}"\nDescribe a clearly different moment, from another angle of the same business.\n`
+    : ""
+}
+Hand it in with submit_cover.`;
+}
+
 export function launchPrompt(input: {
   opportunity: Opportunity;
   questions: Question[];

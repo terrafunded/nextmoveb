@@ -39,11 +39,11 @@ export function Controls({
     <section className="card flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-4 md:px-6">
       <div className="min-w-0 flex-1 basis-[280px]" aria-live="polite">
         {state.error ? (
-          <p className="sm" style={{ color: "#F26D6D" }}>
+          <p className="sm" style={{ color: "var(--color-bad)" }}>
             {state.error}
           </p>
         ) : state.note ? (
-          <p className="sm" style={{ color: "#F2F4F7" }}>
+          <p className="sm" style={{ color: "var(--color-tx)" }}>
             {state.note}
           </p>
         ) : line ? (

@@ -75,7 +75,7 @@ export function LeadBlock({ lead }: { lead: Lead }) {
     <section className="card flex flex-col gap-4 p-5 md:p-6">
       <p
         className="m-0 rounded-lg px-3 py-2.5 text-[14px] leading-5 font-semibold"
-        style={{ background: "#0F1A28", color: "#4DA3FF" }}
+        style={{ background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}
       >
         The dossier is being researched. It will be complete here when it is ready.
       </p>
@@ -117,13 +117,13 @@ export function WhoDoesWhat({ who }: { who: Dossier["who_does_what"] }) {
         style={{ gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))" }}
       >
         <Tile>
-          <span className="lbl" style={{ color: "#4DA3FF" }}>
+          <span className="lbl" style={{ color: "var(--color-brandtx)" }}>
             {WHO_DOES_WHAT.you_would}
           </span>
           <Value text={who.you_would} />
         </Tile>
         <Tile>
-          <span className="lbl" style={{ color: "#A9B2BF" }}>
+          <span className="lbl" style={{ color: "var(--color-tx2)" }}>
             {WHO_DOES_WHAT.partner_would}
           </span>
           <Value text={who.partner_would} />
@@ -132,13 +132,13 @@ export function WhoDoesWhat({ who }: { who: Dossier["who_does_what"] }) {
           ) : null}
         </Tile>
         <Tile>
-          <span className="lbl" style={{ color: "#A9B2BF" }}>
+          <span className="lbl" style={{ color: "var(--color-tx2)" }}>
             {WHO_DOES_WHAT.client_pays_for}
           </span>
           <Value text={who.client_pays_for} />
         </Tile>
         <Tile>
-          <span className="lbl" style={{ color: "#3CCB7F" }}>
+          <span className="lbl" style={{ color: "var(--color-ok)" }}>
             {WHO_DOES_WHAT.you_get_paid}
           </span>
           <Value text={who.you_get_paid} />
@@ -164,7 +164,7 @@ export function SixQuestions({ answers }: { answers: Dossier["six_questions"] })
             <li key={question} className="flex items-start gap-3 text-[14px] leading-5">
               <span
                 className="num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold"
-                style={{ background: "#0F1A28", color: "#4DA3FF" }}
+                style={{ background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}
               >
                 {i + 1}
               </span>
@@ -189,11 +189,11 @@ export function SixQuestions({ answers }: { answers: Dossier["six_questions"] })
 // ---------- the money ----------
 
 const ORIGIN_STYLE: Record<InputOrigin, CSSProperties> = {
-  your_profile: { background: "#1E2530", color: "#F2F4F7" },
-  operator_statement: { background: "#0F1A28", color: "#4DA3FF" },
-  documented_deal: { background: "rgba(60,203,127,.12)", color: "#3CCB7F" },
-  scenario_input: { background: "rgba(240,180,76,.12)", color: "#F0B44C" },
-  not_known: { background: "#171C24", color: "#A9B2BF", border: "1px dashed #3A4453" },
+  your_profile: { background: "var(--color-s3)", color: "var(--color-tx)" },
+  operator_statement: { background: "var(--color-brandsoft)", color: "var(--color-brandtx)" },
+  documented_deal: { background: "color-mix(in srgb, var(--color-ok) 12%, transparent)", color: "var(--color-ok)" },
+  scenario_input: { background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", color: "var(--color-warn)" },
+  not_known: { background: "var(--color-s2)", color: "var(--color-tx2)", border: "1px dashed var(--color-line3)" },
 };
 
 function RoleLine({ role }: { role: RoleTag }) {
@@ -201,7 +201,7 @@ function RoleLine({ role }: { role: RoleTag }) {
   return (
     <span
       className="text-[11px] leading-[14px] font-semibold"
-      style={{ color: role === "your_role" ? "#3CCB7F" : "#A9B2BF" }}
+      style={{ color: role === "your_role" ? "var(--color-ok)" : "var(--color-tx2)" }}
     >
       {ROLE_TAG_LABEL[role]}
     </span>
@@ -256,7 +256,7 @@ export function Money({
                   <span
                     className="break-words"
                     style={
-                      yours ? { color: "#3CCB7F", fontWeight: 600 } : { color: "#A9B2BF" }
+                      yours ? { color: "var(--color-ok)", fontWeight: 600 } : { color: "var(--color-tx2)" }
                     }
                   >
                     <span className="font-normal text-tx3 @min-[520px]:hidden">Whose it is: </span>
@@ -277,7 +277,7 @@ export function Money({
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-s2 px-4 py-3.5">
         <div className="flex flex-col gap-1">
-          <p className="lbl" style={{ color: "#A9B2BF" }}>
+          <p className="lbl" style={{ color: "var(--color-tx2)" }}>
             What you keep
           </p>
           <div className="num text-[20px] leading-7 font-bold">{m.keep.amount ?? CANT_SAY_YET}</div>
@@ -297,9 +297,9 @@ export function Money({
       {hasScenario ? (
         <div
           className="flex flex-col gap-3 rounded-lg p-4"
-          style={{ border: "1px solid #F0B44C", background: "rgba(240,180,76,.06)" }}
+          style={{ border: "1px solid var(--color-warn)", background: "color-mix(in srgb, var(--color-warn) 6%, transparent)" }}
         >
-          <p className="lbl" style={{ color: "#F0B44C" }}>
+          <p className="lbl" style={{ color: "var(--color-warn)" }}>
             {scenarioTitle}
           </p>
           <p className="num m-0 text-[14px] leading-5 break-words">{m.scenario.text}</p>
@@ -390,7 +390,7 @@ export function Effort({ effort }: { effort: Dossier["effort"] }) {
       >
         {keys.map((key) => (
           <Tile key={key}>
-            <span className="lbl" style={{ color: "#A9B2BF" }}>
+            <span className="lbl" style={{ color: "var(--color-tx2)" }}>
               {EFFORT_LABELS[key]}
             </span>
             <span className="num text-[17px] leading-6 font-bold break-words">
@@ -480,9 +480,9 @@ export function Sources({ sources }: { sources: Dossier["sources"] }) {
 // ---------- what's uncertain and the evidence ladder ----------
 
 const LADDER_COLOR: Record<LadderState, string> = {
-  proven: "#3CCB7F",
-  claimed: "#4DA3FF",
-  not_yet: "#A9B2BF",
+  proven: "var(--color-ok)",
+  claimed: "var(--color-brandtx)",
+  not_yet: "var(--color-tx2)",
 };
 
 function LadderBars({ states }: { states: LadderState[] }) {
@@ -499,10 +499,10 @@ function LadderBars({ states }: { states: LadderState[] }) {
           className="h-1.5 flex-1 rounded-[3px]"
           style={
             state === "proven"
-              ? { background: "#3CCB7F" }
+              ? { background: "var(--color-ok)" }
               : state === "claimed"
-                ? { border: "1.5px solid #4DA3FF" }
-                : { border: "1.5px dashed #3A4453" }
+                ? { border: "1.5px solid var(--color-brandtx)" }
+                : { border: "1.5px dashed var(--color-line3)" }
           }
         />
       ))}
@@ -593,7 +593,7 @@ export function UncertainAndLadder({
           <li key={rung.label} className="flex flex-col gap-0.5">
             <div
               className="flex items-center gap-2.5"
-              style={rung.state === "not_yet" ? { color: "#A9B2BF" } : undefined}
+              style={rung.state === "not_yet" ? { color: "var(--color-tx2)" } : undefined}
             >
               <LadderIcon state={rung.state} />
               <span

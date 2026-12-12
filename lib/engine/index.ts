@@ -1,5 +1,5 @@
 import "server-only";
-import { config } from "@/lib/config";
+import { config, imagesEnabled } from "@/lib/config";
 import {
   addEvent,
   countReactions,
@@ -16,6 +16,7 @@ import {
 import { viewJourney } from "@/lib/journey";
 import {
   enqueueContactKit,
+  enqueueCover,
   enqueueDossierBuild,
   enqueueDossierRefresh,
   enqueueLaunchPlan,
@@ -203,6 +204,11 @@ export async function startResearch(
     }
   }
 
+  // 3b. A name and a photograph for every opportunity on screen that lacks one.
+  for (const opportunity of shown) {
+    if (needsCover(opportunity) && (await enqueueCover(opportunity.id))) other += 1;
+  }
+
   // 4. The first weeks of the one the member picked.
   if (journey.phase === "commit" && journeyData.chosen_id) {
     const chosen = shown.find((o) => o.id === journeyData.chosen_id);
@@ -228,7 +234,7 @@ export async function startResearch(
     scouts > 0 ? "a search for new leads" : "",
     dossiers > 0 ? plural(dossiers, "dossier", "dossiers") : "",
     questions > 0 ? plural(questions, "open question", "open questions") : "",
-    other > 0 ? "what your reactions show" : "",
+    other > 0 ? "names, pictures and what your reactions show" : "",
   ].filter(Boolean);
   return { queued, note: `Research started: ${parts.join(", ")}.` };
 }
@@ -256,6 +262,29 @@ export async function reactionsChanged(urgent = false): Promise<boolean> {
     console.error("engine: reactions hook failed", error instanceof Error ? error.message : error);
     return false;
   }
+}
+
+/** True while an opportunity has no name, or has no photograph and one can be made. */
+function needsCover(opportunity: { cover: { name: string; image: string | null } | null }): boolean {
+  return !opportunity.cover?.name || (!opportunity.cover.image && imagesEnabled());
+}
+
+/** Queues what is missing for every opportunity on screen, and starts the worker. Answers how many. */
+export async function requestMissingCovers(): Promise<number> {
+  const shown = await listOpportunities(["ready", "working"]);
+  let queued = 0;
+  for (const opportunity of shown) {
+    if (needsCover(opportunity) && (await enqueueCover(opportunity.id))) queued += 1;
+  }
+  if (queued > 0) await kickWorker();
+  return queued;
+}
+
+/** Another photograph for one opportunity. The name stays. */
+export async function requestNewCover(opportunityId: string): Promise<boolean> {
+  const queued = await enqueueCover(opportunityId, { redo: true });
+  if (queued) await kickWorker();
+  return queued;
 }
 
 /** Writes the first weeks of the opportunity the member picked. Uses no web searches. */

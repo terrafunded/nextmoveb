@@ -4,6 +4,7 @@ import {
   CardSchema,
   CommercialCheckSchema,
   ContactKitSchema,
+  CoverSchema,
   DossierSchema,
   JourneySchema,
   LaunchPlanSchema,
@@ -43,7 +44,7 @@ const nowIso = () => new Date().toISOString();
 const OPPORTUNITY_COLUMNS =
   "id, title, mechanism, industry, new_mechanism, origin, status, stage, lead, card, dossier, " +
   "contact_kit, contact_sent_at, commercial_check, milestones, set_aside_reason, set_aside_at, " +
-  "new_evidence_note, rejected_reason, ready_at, working_since, seen_at, kept_at, launch_plan, " +
+  "new_evidence_note, rejected_reason, ready_at, working_since, seen_at, kept_at, launch_plan, cover, " +
   "created_at, updated_at";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -58,6 +59,7 @@ export function toOpportunity(row: any): Opportunity {
     milestones: MilestonesSchema.parse(row.milestones ?? []),
     kept_at: row.kept_at ?? null,
     launch_plan: row.launch_plan ? LaunchPlanSchema.parse(row.launch_plan) : null,
+    cover: row.cover ? CoverSchema.parse(row.cover) : null,
   } as Opportunity;
 }
 
@@ -142,6 +144,7 @@ export type OpportunityPatch = Partial<
     | "seen_at"
     | "kept_at"
     | "launch_plan"
+    | "cover"
   >
 >;
 
@@ -693,6 +696,33 @@ export async function markEventsEmailed(ids: string[]): Promise<void> {
     await db().from("nm_events").update({ emailed_at: nowIso() }).in("id", ids),
     "mark events emailed",
   );
+}
+
+// ---------- photographs ----------
+
+/** The bucket of sql/004_covers.sql. Anyone with the address can read a file; only this server writes. */
+const COVER_BUCKET = "nm-covers";
+
+/** Stores a photograph and returns its public address. */
+export async function saveCoverImage(opportunityId: string, bytes: Buffer): Promise<string> {
+  const path = `${opportunityId}/${Date.now()}.jpg`;
+  const bucket = db().storage.from(COVER_BUCKET);
+  const { error } = await bucket.upload(path, bytes, {
+    contentType: "image/jpeg",
+    cacheControl: "31536000",
+    upsert: false,
+  });
+  if (error) throw new Error(`store the photograph: ${error.message}`);
+  return bucket.getPublicUrl(path).data.publicUrl;
+}
+
+/** Removes a photograph that was replaced. Does nothing for an address that is not from the bucket. */
+export async function removeCoverImage(address: string): Promise<void> {
+  const marker = `/object/public/${COVER_BUCKET}/`;
+  const at = address.indexOf(marker);
+  if (at < 0) return;
+  const path = decodeURIComponent(address.slice(at + marker.length).split("?")[0]);
+  await db().storage.from(COVER_BUCKET).remove([path]);
 }
 
 // ---------- settings ----------

@@ -11,7 +11,7 @@ const INITIAL: NoteState = {};
 function Feedback({ state }: { state: NoteState }) {
   if (state.error) {
     return (
-      <p className="sm" role="alert" style={{ color: "#F26D6D" }}>
+      <p className="sm" role="alert" style={{ color: "var(--color-bad)" }}>
         {state.error}
       </p>
     );
@@ -32,7 +32,7 @@ function RemoveChip({ domain }: { domain: string }) {
     <button
       type="submit"
       className="chip max-w-full"
-      style={{ background: "#171C24", color: "#F2F4F7", minHeight: 44 }}
+      style={{ background: "var(--color-s2)", color: "var(--color-tx)", minHeight: 44 }}
       aria-label={`Stop blocking ${domain}`}
       disabled={pending}
     >

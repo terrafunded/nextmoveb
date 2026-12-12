@@ -339,8 +339,8 @@ function Chips({
                 type="button"
                 className="chip max-w-full"
                 style={{
-                  background: "#171C24",
-                  color: "#F2F4F7",
+                  background: "var(--color-s2)",
+                  color: "var(--color-tx)",
                   minHeight: 44,
                   height: "auto",
                   padding: "8px 12px",

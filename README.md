@@ -26,6 +26,8 @@ finalists to starting one.
 | `CRON_SECRET` | yes | Random string. Vercel sends it to the cron routes |
 | `RESEND_API_KEY` | no | Turns on email (the daily email and the Sunday summary) |
 | `EMAIL_FROM` | no | Sender, for example `Next Move B <updates@example.com>` |
+| `OPENAI_API_KEY` | no | Turns on the photograph of each opportunity. Without it the cards show a colored ground |
+| `OPENAI_IMAGE_MODEL` | no | Image model. Defaults to `gpt-image-2.5-flare` |
 | `SUPABASE_URL` | no | Overrides the project URL set in `lib/config.ts` |
 | `APP_URL` | no | Public address used in links. Defaults to the production domain |
 | `NM_MONTHLY_CAP_USD` | no | Monthly research budget. Defaults to 100 |

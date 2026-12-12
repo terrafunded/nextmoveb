@@ -24,7 +24,7 @@ function FreshLink({ state }: { state: LinkState }) {
 
   if (state.error) {
     return (
-      <p className="sm" role="alert" style={{ color: "#F26D6D" }}>
+      <p className="sm" role="alert" style={{ color: "var(--color-bad)" }}>
         {state.error}
       </p>
     );
@@ -140,7 +140,7 @@ function EmailField({ member }: { member: MemberRow }) {
         {pending ? "Saving" : "Save email"}
       </button>
       {state.error ? (
-        <span className="sm" role="alert" style={{ color: "#F26D6D" }}>
+        <span className="sm" role="alert" style={{ color: "var(--color-bad)" }}>
           {state.error}
         </span>
       ) : null}
@@ -210,7 +210,7 @@ export function Access({ members, selfId }: { members: MemberRow[]; selfId: stri
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-s2 px-3 py-2"
               >
                 <input type="hidden" name="member_id" value={member.id} />
-                <p className="sm min-w-0 flex-1 basis-[220px]" style={{ color: "#F2F4F7" }}>
+                <p className="sm min-w-0 flex-1 basis-[220px]" style={{ color: "var(--color-tx)" }}>
                   Remove {member.name || member.email}? Their links and sessions stop working right
                   away.
                 </p>
@@ -226,7 +226,7 @@ export function Access({ members, selfId }: { members: MemberRow[]; selfId: stri
                   <button
                     type="submit"
                     className="btn sm-btn"
-                    style={{ minHeight: 44, background: "rgba(242,109,109,.12)", color: "#F26D6D" }}
+                    style={{ minHeight: 44, background: "color-mix(in srgb, var(--color-bad) 12%, transparent)", color: "var(--color-bad)" }}
                     disabled={removing}
                   >
                     {removing ? "Removing" : "Remove"}
@@ -239,7 +239,7 @@ export function Access({ members, selfId }: { members: MemberRow[]; selfId: stri
       </ul>
 
       {removeState.error ? (
-        <p className="sm" role="alert" style={{ color: "#F26D6D" }}>
+        <p className="sm" role="alert" style={{ color: "var(--color-bad)" }}>
           {removeState.error}
         </p>
       ) : removeState.note ? (

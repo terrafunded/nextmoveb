@@ -12,14 +12,14 @@ import {
 
 /** Small shared pieces. Colors follow the design files exactly. */
 
-const AMBER_SOFT: CSSProperties = { background: "rgba(240,180,76,.12)", color: "#F0B44C" };
-const AMBER_LINE: CSSProperties = { border: "1px solid #F0B44C", color: "#F0B44C" };
-const BLUE_SOFT: CSSProperties = { background: "#0F1A28", color: "#4DA3FF" };
-const GREEN_SOFT: CSSProperties = { background: "rgba(60,203,127,.12)", color: "#3CCB7F" };
+const AMBER_SOFT: CSSProperties = { background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", color: "var(--color-warn)" };
+const AMBER_LINE: CSSProperties = { border: "1px solid var(--color-warn)", color: "var(--color-warn)" };
+const BLUE_SOFT: CSSProperties = { background: "var(--color-brandsoft)", color: "var(--color-brandtx)" };
+const GREEN_SOFT: CSSProperties = { background: "color-mix(in srgb, var(--color-ok) 12%, transparent)", color: "var(--color-ok)" };
 const GRAY_DASHED: CSSProperties = {
-  background: "#171C24",
-  color: "#A9B2BF",
-  border: "1px dashed #3A4453",
+  background: "var(--color-s2)",
+  color: "var(--color-tx2)",
+  border: "1px dashed var(--color-line3)",
 };
 
 const BACKING_STYLE: Record<Backing, CSSProperties> = {
@@ -63,7 +63,7 @@ export function RoutePill({ route }: { route: Route }) {
   return (
     <span
       className="ev"
-      style={{ background: "#171C24", color: "#A9B2BF", border: "1px solid #2A323E" }}
+      style={{ background: "var(--color-s2)", color: "var(--color-tx2)", border: "1px solid var(--color-line2)" }}
     >
       {ROUTE_LABEL[route]}
     </span>
@@ -72,7 +72,7 @@ export function RoutePill({ route }: { route: Route }) {
 
 export function RuleOutPill() {
   return (
-    <span className="ev" style={{ border: "1px solid #F26D6D", color: "#F26D6D" }}>
+    <span className="ev" style={{ border: "1px solid var(--color-bad)", color: "var(--color-bad)" }}>
       {COULD_RULE_OUT}
     </span>
   );
@@ -81,8 +81,8 @@ export function RuleOutPill() {
 const VERDICT_STYLE: Record<Verdict, CSSProperties> = {
   yes: GREEN_SOFT,
   not_yet: AMBER_SOFT,
-  no: { background: "rgba(242,109,109,.12)", color: "#F26D6D" },
-  not_checked: { color: "#7C8796", border: "1px dashed #3A4453" },
+  no: { background: "color-mix(in srgb, var(--color-bad) 12%, transparent)", color: "var(--color-bad)" },
+  not_checked: { color: "var(--color-tx3)", border: "1px dashed var(--color-line3)" },
 };
 
 export function VerdictPill({ verdict }: { verdict: Verdict }) {
@@ -96,14 +96,14 @@ export function VerdictPill({ verdict }: { verdict: Verdict }) {
 export type Tone = "gray" | "dim" | "blue" | "blueLine" | "green" | "amber" | "amberLine" | "red";
 
 const TONE_STYLE: Record<Tone, CSSProperties> = {
-  gray: { background: "#1E2530", color: "#F2F4F7" },
-  dim: { background: "#171C24", color: "#A9B2BF" },
+  gray: { background: "var(--color-s3)", color: "var(--color-tx)" },
+  dim: { background: "var(--color-s2)", color: "var(--color-tx2)" },
   blue: BLUE_SOFT,
-  blueLine: { border: "1px solid #208EFF", color: "#4DA3FF" },
+  blueLine: { border: "1px solid var(--color-brand)", color: "var(--color-brandtx)" },
   green: GREEN_SOFT,
   amber: AMBER_SOFT,
   amberLine: AMBER_LINE,
-  red: { background: "rgba(242,109,109,.12)", color: "#F26D6D" },
+  red: { background: "color-mix(in srgb, var(--color-bad) 12%, transparent)", color: "var(--color-bad)" },
 };
 
 export function Pill({ tone = "dim", children }: { tone?: Tone; children: ReactNode }) {
@@ -131,20 +131,20 @@ export function LadderIcon({ state }: { state: LadderState }) {
   };
   if (state === "proven") {
     return (
-      <svg {...common} style={{ ...common.style, color: "#3CCB7F" }}>
+      <svg {...common} style={{ ...common.style, color: "var(--color-ok)" }}>
         <path d="M20 6 9 17l-5-5" />
       </svg>
     );
   }
   if (state === "claimed") {
     return (
-      <svg {...common} style={{ ...common.style, color: "#4DA3FF" }}>
+      <svg {...common} style={{ ...common.style, color: "var(--color-brandtx)" }}>
         <circle cx="12" cy="12" r="9" />
       </svg>
     );
   }
   return (
-    <svg {...common} strokeDasharray="3 3" style={{ ...common.style, color: "#7C8796" }}>
+    <svg {...common} strokeDasharray="3 3" style={{ ...common.style, color: "var(--color-tx3)" }}>
       <circle cx="12" cy="12" r="9" />
     </svg>
   );

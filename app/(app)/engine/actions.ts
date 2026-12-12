@@ -21,9 +21,15 @@ import {
   setSetting,
 } from "@/lib/db";
 import { JourneySchema, PortraitSchema } from "@/lib/types";
-import { emailEnabled } from "@/lib/config";
+import { emailEnabled, imagesEnabled } from "@/lib/config";
 import { sendDailyEmail } from "@/lib/email/daily";
-import { kickWorker, researchOwnLead, startResearch } from "@/lib/engine";
+import {
+  kickWorker,
+  requestMissingCovers,
+  requestNewCover,
+  researchOwnLead,
+  startResearch,
+} from "@/lib/engine";
 import type { LinkState, NoteState } from "./state";
 
 const MAX_BLOCKED = 50;
@@ -295,4 +301,40 @@ export async function previewDailyEmailAction(): Promise<NoteState> {
   return result.sent > 0
     ? { note: `Sent to ${admin.email}. ${result.note}` }
     : { error: result.note };
+}
+
+// ---------- pictures (admin) ----------
+
+/** Names and photographs for every opportunity on screen that lacks one. */
+export async function makeMissingCoversAction(): Promise<NoteState> {
+  await requireAdmin();
+  try {
+    const queued = await requestMissingCovers();
+    revalidatePath("/engine");
+    if (queued === 0) return { note: "Nothing is missing, or it is already being made." };
+    return {
+      note: imagesEnabled()
+        ? `Making ${queued}. Each takes a minute or two and shows up on its own.`
+        : `Naming ${queued}. The pictures wait for the image key.`,
+    };
+  } catch (error) {
+    logged("make missing covers failed", error);
+    return { error: "That could not be started. Try again." };
+  }
+}
+
+/** Another photograph for one opportunity. The one it has stays until the new one is ready. */
+export async function newCoverAction(_prev: NoteState, formData: FormData): Promise<NoteState> {
+  await requireAdmin();
+  const id = text(formData, "id", 60);
+  if (!id) return { error: "That opportunity was not found." };
+  if (!imagesEnabled()) return { error: "The image key is not set on the host." };
+  try {
+    const queued = await requestNewCover(id);
+    revalidatePath("/engine");
+    return { note: queued ? "On its way. It takes a minute or two." : "One is already being made." };
+  } catch (error) {
+    logged("new cover failed", error);
+    return { error: "That could not be started. Try again." };
+  }
 }

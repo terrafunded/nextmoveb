@@ -12,18 +12,30 @@ import {
   insertQuestions,
   listQuestions,
   listReactions,
+  removeCoverImage,
+  saveCoverImage,
   savePortrait,
   updateOpportunity,
   updateQuestion,
   type OpportunityPatch,
 } from "@/lib/db";
 import { viewJourney } from "@/lib/journey";
-import { LANES, type ContactKit, type Job, type Opportunity, type Question } from "@/lib/types";
+import { config } from "@/lib/config";
+import {
+  LANES,
+  type ContactKit,
+  type Cover,
+  type Job,
+  type Opportunity,
+  type Question,
+} from "@/lib/types";
 import { STOP_RULE_NIGHTS, stopRuleText } from "@/lib/vocab";
 import { runSession, urlsIn } from "./anthropic";
 import { engineContext } from "./context";
+import { makePhotograph } from "./images";
 import {
   contactPrompt,
+  coverPrompt,
   dossierPrompt,
   lanePlan,
   launchPrompt,
@@ -34,10 +46,11 @@ import {
   systemPrompt,
   type LanePlan,
 } from "./prompts";
-import { enqueueContactKit, enqueueDossierBuild, enqueueDossierRefresh } from "./queue";
+import { enqueueContactKit, enqueueCover, enqueueDossierBuild, enqueueDossierRefresh } from "./queue";
 import {
   ANSWER_TOOL,
   CONTACT_TOOL,
+  COVER_TOOL,
   DOSSIER_TOOL,
   LAUNCH_TOOL,
   PORTRAIT_TOOL,
@@ -47,6 +60,7 @@ import {
   dossierProblems,
   parseAnswer,
   parseContact,
+  parseCover,
   parseDossier,
   parseLaunchPlan,
   parseLeads,
@@ -258,6 +272,12 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     ...(kit ? { contact_kit: kit, contact_sent_at: null } : {}),
   };
   await updateOpportunity(opportunity.id, patch);
+  // Its name and its photograph come next, ahead of the night's other research.
+  try {
+    await enqueueCover(opportunity.id);
+  } catch (error) {
+    console.error("engine: could not queue the cover", error instanceof Error ? error.message : error);
+  }
 
   await addEvent({
     kind: "opportunity_ready",
@@ -630,6 +650,82 @@ async function runLaunchPlan(job: Job, budgetMs: number): Promise<JobResult> {
 
 // ---------- entry ----------
 
+// ---------- cover ----------
+
+const NO_COVER: Cover = { name: "", scene: "", image: null, image_at: null, model: null };
+
+/**
+ * Gives an opportunity its short name and its photograph. The words are saved
+ * before the picture is asked for, so a picture that fails does not lose them.
+ * Without an image key it stops after the words and says so.
+ */
+async function runCover(job: Job, budgetMs: number): Promise<JobResult> {
+  const opportunity = job.opportunity_id ? await getOpportunity(job.opportunity_id) : null;
+  if (!opportunity) return { skipped: "The opportunity no longer exists." };
+  if (opportunity.status === "researching" || opportunity.status === "rejected") {
+    return { skipped: `There is no dossier yet (status ${opportunity.status}).` };
+  }
+  const startedAt = Date.now();
+  const night = job.night ?? nightOf();
+  const redo = job.payload.redo === true;
+  let cover: Cover = opportunity.cover ?? NO_COVER;
+  let cost = 0;
+
+  if (redo || !cover.name || !cover.scene) {
+    const { profile } = await getProfile();
+    const session = await runSession({
+      kind: "cover",
+      jobId: job.id,
+      night,
+      system: systemPrompt(profile),
+      user: coverPrompt({ opportunity, previous: redo ? cover.scene : "" }),
+      tool: COVER_TOOL,
+      maxSearches: 0,
+      maxTokens: 6000,
+      budgetMs,
+      validate: (output) => {
+        const parsed = parseCover(output);
+        const problems: string[] = [];
+        if (!parsed.name) problems.push("name is empty.");
+        if (parsed.name.split(/\s+/).length > 5) problems.push("name is longer than four words.");
+        if (parsed.scene.length < 120) problems.push("scene is too short to make a photograph from.");
+        return problems;
+      },
+    });
+    const parsed = parseCover(session.output);
+    // Another picture keeps the name the member already knows it by.
+    cover = { ...cover, name: cover.name || parsed.name, scene: parsed.scene };
+    cost += session.cost_usd;
+    await updateOpportunity(opportunity.id, { cover });
+  }
+
+  if (!config.openaiKey) {
+    return { cover: true, image: false, note: "The image key is not set.", cost_usd: cost };
+  }
+  if (cover.image && !redo) {
+    return { cover: true, image: true, note: "It already has a photograph.", cost_usd: cost };
+  }
+
+  const photo = await makePhotograph({
+    scene: cover.scene,
+    jobId: job.id,
+    night,
+    budgetMs: budgetMs - (Date.now() - startedAt),
+  });
+  const replaced = cover.image;
+  const address = await saveCoverImage(opportunity.id, photo.bytes);
+  cover = { ...cover, image: address, image_at: nowIso(), model: photo.model };
+  await updateOpportunity(opportunity.id, { cover });
+  if (replaced) {
+    try {
+      await removeCoverImage(replaced);
+    } catch (error) {
+      console.error("engine: could not remove the old photograph", error instanceof Error ? error.message : error);
+    }
+  }
+  return { cover: true, image: true, model: photo.model, cost_usd: cost + photo.cost_usd };
+}
+
 export async function runJob(job: Job, budgetMs: number): Promise<JobResult> {
   switch (job.kind) {
     case "scout":
@@ -646,6 +742,8 @@ export async function runJob(job: Job, budgetMs: number): Promise<JobResult> {
       return runPortrait(job, budgetMs);
     case "launch_plan":
       return runLaunchPlan(job, budgetMs);
+    case "cover":
+      return runCover(job, budgetMs);
     default:
       throw new Error(`Unknown kind of job: ${String(job.kind)}`);
   }

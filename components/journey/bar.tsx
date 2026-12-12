@@ -105,8 +105,8 @@ export function JourneyBar({
     view.phase === "explore" || view.phase === "test" || view.phase === "commit" ? view.phase : null;
 
   return (
-    <section className="@container overflow-hidden rounded-2xl border border-line bg-s1">
-      <div className="grid gap-x-12 gap-y-6 px-5 py-6 @3xl:grid-cols-[minmax(220px,auto)_minmax(0,1fr)] @3xl:items-center @3xl:px-8">
+    <section className="@container overflow-hidden rounded-[20px] border border-line bg-s1">
+      <div className="grid gap-x-12 gap-y-5 px-5 py-5 @3xl:grid-cols-[minmax(220px,auto)_minmax(0,1fr)] @3xl:items-center @3xl:px-9">
         <div className="flex flex-col gap-1">
           <h1 className="cap">
             {JOURNEY.title}
@@ -120,9 +120,9 @@ export function JourneyBar({
           </h1>
           {view.started ? (
             <>
-              <p className="num m-0 flex items-baseline gap-2 text-[40px] leading-[46px] font-[680] tracking-[-0.03em]">
+              <p className="display num flex items-baseline gap-2 text-[46px] leading-[48px]">
                 Day {Math.min(view.day, 999)}
-                <span className="text-[18px] leading-6 font-medium tracking-normal text-tx3">
+                <span className="font-sans text-[17px] leading-6 font-medium tracking-normal text-tx3 [font-stretch:100%]">
                   of {JOURNEY_DAYS}
                 </span>
               </p>
@@ -149,10 +149,9 @@ export function JourneyBar({
             </>
           ) : (
             <>
-              <p className="m-0 text-[26px] leading-8 font-[680] tracking-[-0.02em]">
+              <p className="display text-[30px] leading-[33px] @3xl:max-w-[11em]">
                 {JOURNEY_DAYS} days to pick one and get moving
               </p>
-              <p className="sm">{JOURNEY.not_started}. React to what is here first, or start now.</p>
             </>
           )}
         </div>
@@ -171,7 +170,7 @@ export function JourneyBar({
       </div>
 
       {view.gate || children ? (
-        <div className="flex flex-col gap-3 border-t border-line px-5 py-4 @2xl:flex-row @2xl:items-center @2xl:justify-between @3xl:px-8">
+        <div className="flex flex-col gap-3 border-t border-line bg-s2 px-5 py-3.5 @2xl:flex-row @2xl:items-center @2xl:justify-between @3xl:px-9">
           {view.gate ? (
             <p className="m-0 min-w-0 text-[14.5px] leading-[21px] break-words">
               <b
@@ -192,6 +191,8 @@ export function JourneyBar({
               </span>
               : {view.phase === "commit" && journey.action ? journey.action : view.gate.text}
             </p>
+          ) : view.phase === "not_started" ? (
+            <p className="sm">{JOURNEY.not_started}. React to what is here first, or start now.</p>
           ) : (
             <span />
           )}

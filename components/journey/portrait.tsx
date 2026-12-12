@@ -41,8 +41,8 @@ export function PortraitBlock({
           <p className="sm mt-0.5">{JOURNEY.portrait_sub}</p>
         </div>
         {writing ? (
-          <span className="pill" style={{ background: "#0F1A28", color: "#4DA3FF" }}>
-            <i className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ background: "#208EFF" }} />
+          <span className="pill" style={{ background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}>
+            <i className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ background: "var(--color-brand)" }} />
             {has ? "Being rewritten" : "Being written"}
           </span>
         ) : has ? (
@@ -146,7 +146,7 @@ export function PortraitBlock({
           action={answerPortraitAction}
           className="flex flex-col gap-2.5 rounded-xl border border-brand bg-brandsoft p-4"
         >
-          <p className="cap" style={{ color: "#4DA3FF" }}>
+          <p className="cap" style={{ color: "var(--color-brandtx)" }}>
             One question
           </p>
           <p className="m-0 text-[15.5px] leading-[23px] font-semibold break-words">

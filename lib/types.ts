@@ -322,6 +322,20 @@ export const PortraitSchema = lenient({
 });
 export type Portrait = z.infer<typeof PortraitSchema>;
 
+/** The face of an opportunity: a short name and one photograph. Stored with the opportunity. */
+export const CoverSchema = lenient({
+  /** Two to four words that name the line of work, such as "Cell tower lease broker". */
+  name: str,
+  /** What the photograph shows. Written by the engine for the image model. */
+  scene: str,
+  /** Public address of the photograph. Null until it is made. */
+  image: nstr,
+  image_at: nstr,
+  /** The image model that made it. */
+  model: nstr,
+});
+export type Cover = z.infer<typeof CoverSchema>;
+
 /** The first weeks of the one the member picked. Stored with the opportunity. */
 export const LaunchPlanSchema = lenient({
   /** Three to five things to do in the first seven days. */
@@ -417,6 +431,8 @@ export type Opportunity = {
   /** When the member said "Keep it". Null while they have not reacted. */
   kept_at: string | null;
   launch_plan: LaunchPlan | null;
+  /** The short name and the photograph. Null until the engine makes them. */
+  cover: Cover | null;
   created_at: string;
   updated_at: string;
 };
@@ -471,6 +487,7 @@ export const JOB_KINDS = [
   "contact_kit",
   "portrait",
   "launch_plan",
+  "cover",
 ] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 

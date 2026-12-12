@@ -85,6 +85,13 @@ export const LANE_LINE: Record<Lane, string> = {
   contrast: "Unlike anything shown so far. Little capital, no equipment, nothing to do with your industry.",
 };
 
+/** The lines of a card that show before anything is opened. */
+export const GLANCE = {
+  paid: "How you get paid",
+  more: "The numbers, the hard part and the next step",
+  less: "Hide the details",
+} as const;
+
 export const RULES = {
   title: "Your rules",
   fits: "Fits your rules",

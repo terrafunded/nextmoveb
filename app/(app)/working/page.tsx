@@ -33,11 +33,11 @@ export const metadata = { title: "Finalists" };
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const STAGE_DOT: Record<Stage, string> = {
-  lead: "#208EFF",
-  dossier: "#208EFF",
-  commercial_check: "#F0B44C",
-  in_market: "#3CCB7F",
-  paid: "#3CCB7F",
+  lead: "var(--color-brand)",
+  dossier: "var(--color-brand)",
+  commercial_check: "var(--color-warn)",
+  in_market: "var(--color-ok)",
+  paid: "var(--color-ok)",
 };
 
 /** Short headers for the Active table. Cards and results use the full names. */
@@ -171,9 +171,9 @@ export default async function WorkingPage({
           role="status"
           className="m-0 rounded-lg px-4 py-3 text-[14px] leading-5"
           style={{
-            background: "rgba(240,180,76,.12)",
-            border: "1px solid rgba(240,180,76,.45)",
-            color: "#F0B44C",
+            background: "color-mix(in srgb, var(--color-warn) 12%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--color-warn) 45%, transparent)",
+            color: "var(--color-warn)",
           }}
         >
           You already have 3 finalists. Set one aside to add another.
@@ -183,7 +183,7 @@ export default async function WorkingPage({
       {view.phase === "explore" && working.length > 0 ? (
         <section
           className="card flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-5"
-          style={{ borderColor: "#208EFF" }}
+          style={{ borderColor: "var(--color-brand)" }}
         >
           <div className="min-w-0 flex-1 basis-[320px]">
             <h2 className="h3">Ready to test {working.length === 1 ? "this one" : "these"}?</h2>
@@ -201,7 +201,7 @@ export default async function WorkingPage({
       ) : null}
 
       {view.phase === "test" && working.length > 0 ? (
-        <section className="card flex flex-col gap-4 p-5" style={{ borderColor: "#208EFF" }}>
+        <section className="card flex flex-col gap-4 p-5" style={{ borderColor: "var(--color-brand)" }}>
           <div>
             <h2 className="h3">Pick the one</h2>
             <p className="sm mt-0.5">
@@ -218,7 +218,7 @@ export default async function WorkingPage({
                 <Link
                   href={`/opportunities/${o.id}`}
                   className="min-w-0 flex-1 basis-[300px] text-[15px] leading-[22px] font-semibold break-words"
-                  style={{ color: "#F2F4F7" }}
+                  style={{ color: "var(--color-tx)" }}
                 >
                   {o.title}
                 </Link>
@@ -316,7 +316,7 @@ export default async function WorkingPage({
                       <Link
                         href={`/opportunities/${o.id}`}
                         className="font-semibold break-words"
-                        style={{ color: "#F2F4F7" }}
+                        style={{ color: "var(--color-tx)" }}
                       >
                         {o.title}
                       </Link>
@@ -341,7 +341,7 @@ export default async function WorkingPage({
                       <Link
                         href={`/opportunities/${o.id}`}
                         className="inline-block min-h-[24px] text-[15px] leading-[22px] font-semibold break-words"
-                        style={{ color: "#F2F4F7" }}
+                        style={{ color: "var(--color-tx)" }}
                       >
                         {o.title}
                       </Link>
@@ -407,7 +407,7 @@ export default async function WorkingPage({
                     <Link
                       href={`/opportunities/${o.id}`}
                       className="min-w-0 text-[14px] leading-5 font-semibold break-words"
-                      style={{ color: "#F2F4F7" }}
+                      style={{ color: "var(--color-tx)" }}
                     >
                       {o.title}
                     </Link>
@@ -462,7 +462,7 @@ export default async function WorkingPage({
                     <Link
                       href={`/opportunities/${o.id}`}
                       className="text-[14px] leading-5 break-words"
-                      style={{ color: fresh ? "#F2F4F7" : "#A9B2BF", fontWeight: fresh ? 600 : 500 }}
+                      style={{ color: fresh ? "var(--color-tx)" : "var(--color-tx2)", fontWeight: fresh ? 600 : 500 }}
                     >
                       {o.title}
                     </Link>
@@ -492,7 +492,7 @@ export default async function WorkingPage({
                   {fresh ? (
                     <div
                       className="flex items-start gap-2.5 rounded-lg px-3.5 py-3"
-                      style={{ flex: "1 1 100%", background: "#0F1A28", border: "1px solid #208EFF" }}
+                      style={{ flex: "1 1 100%", background: "var(--color-brandsoft)", border: "1px solid var(--color-brand)" }}
                     >
                       <Info
                         size={18}

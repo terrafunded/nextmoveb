@@ -127,7 +127,7 @@ export function QuestionsPanel({
                 {q.could_rule_out ? <RuleOutPill /> : null}
                 <RoutePill route={q.route} />
                 {q.route === "web" ? (
-                  <span className="ev" style={{ background: "#0F1A28", color: "#4DA3FF" }}>
+                  <span className="ev" style={{ background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}>
                     {q.web_attempts > 0 ? nights(q.web_attempts) : "Searching tonight"}
                   </span>
                 ) : null}
@@ -224,7 +224,7 @@ export function ContactPanel({ opportunity }: { opportunity: Opportunity }) {
 
   if (!kit || !hasKit) {
     return (
-      <section id="contact" className={SECTION} style={{ borderColor: "#208EFF" }}>
+      <section id="contact" className={SECTION} style={{ borderColor: "var(--color-brand)" }}>
         <h2 className="h3">{CONTACT_KIT.title}</h2>
         <p className="sm">
           {opportunity.status === "working"
@@ -236,7 +236,7 @@ export function ContactPanel({ opportunity }: { opportunity: Opportunity }) {
   }
 
   return (
-    <section id="contact" className={SECTION} style={{ borderColor: "#208EFF" }}>
+    <section id="contact" className={SECTION} style={{ borderColor: "var(--color-brand)" }}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="h3">{CONTACT_KIT.title}</h2>
         {sentAt ? (
@@ -360,7 +360,7 @@ export function CheckPanel({ opportunity }: { opportunity: Opportunity }) {
         })}
       </ol>
 
-      <p className="sm rounded-lg bg-s2 px-3 py-2.5" style={{ color: "#F2F4F7" }}>
+      <p className="sm rounded-lg bg-s2 px-3 py-2.5" style={{ color: "var(--color-tx)" }}>
         {CHECK_SEPARATE_RESULTS}
       </p>
 
@@ -392,7 +392,7 @@ export function CheckPanel({ opportunity }: { opportunity: Opportunity }) {
       ) : null}
 
       {!closed && allYes ? (
-        <p className="sm" style={{ color: "#3CCB7F" }}>
+        <p className="sm" style={{ color: "var(--color-ok)" }}>
           Every answer is Yes. The milestones are open.
         </p>
       ) : null}
@@ -422,14 +422,14 @@ function MilestoneMark({ n, done, bare }: { n: number; done: boolean; bare?: boo
   return done ? (
     <span
       className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
-      style={{ background: "rgba(60,203,127,.12)", color: "#3CCB7F" }}
+      style={{ background: "color-mix(in srgb, var(--color-ok) 12%, transparent)", color: "var(--color-ok)" }}
     >
       <Check size={14} strokeWidth={2.25} aria-hidden />
     </span>
   ) : (
     <span
       className="num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-bold text-tx2"
-      style={{ border: "1.5px dashed #3A4453" }}
+      style={{ border: "1.5px dashed var(--color-line3)" }}
     >
       {bare ? null : n}
     </span>
@@ -480,7 +480,7 @@ export function MilestonesPanel({
           <Link
             href={`/opportunities/${opportunity.id}`}
             className="min-w-0 text-[15px] leading-[22px] font-semibold break-words"
-            style={{ color: "#F2F4F7" }}
+            style={{ color: "var(--color-tx)" }}
           >
             {opportunity.title}
           </Link>
@@ -491,7 +491,7 @@ export function MilestonesPanel({
             <div
               key={r.n}
               className="flex flex-col gap-2 rounded-lg border px-4 py-3.5"
-              style={{ borderColor: r.done_at ? "rgba(60,203,127,.45)" : "#2A323E" }}
+              style={{ borderColor: r.done_at ? "color-mix(in srgb, var(--color-ok) 45%, transparent)" : "var(--color-line2)" }}
             >
               <div className="flex items-start gap-2.5">
                 <MilestoneMark n={r.n} done={Boolean(r.done_at)} bare />

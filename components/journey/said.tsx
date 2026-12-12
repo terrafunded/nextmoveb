@@ -54,8 +54,8 @@ export function SaidPanel({
                       className="ev"
                       style={
                         r.kind === "pass"
-                          ? { background: "rgba(240,180,76,.12)", color: "#F0B44C" }
-                          : { background: "#0F1A28", color: "#4DA3FF" }
+                          ? { background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", color: "var(--color-warn)" }
+                          : { background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }
                       }
                     >
                       {reason}
