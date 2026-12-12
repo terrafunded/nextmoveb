@@ -464,6 +464,10 @@ export type SummaryInput = {
   needs: NeedItem[];
   spent: number;
   cap: number;
+  /** Where the 90 days stand, in one line. Empty before the clock starts. */
+  clockLine?: string;
+  /** A few sentences in the first person, ready to read to the member's peer group. */
+  forGroup?: string[];
 };
 
 function section(name: string, html: string): string {
@@ -501,6 +505,12 @@ export function renderSundaySummary(input: SummaryInput): RenderedEmail {
     ` ${inWork} of ${input.workingLimit} in work.`;
 
   const rows: string[] = [wordmark(appUrl), heading(subject, sub)];
+
+  if (input.clockLine) {
+    rows.push(
+      `<p style="margin:0;font-family:${FONT};font-size:15px;line-height:22px;font-weight:600;color:${C.tx};">${esc(input.clockLine)}</p>`,
+    );
+  }
 
   // What needs the member.
   rows.push(
@@ -586,10 +596,27 @@ export function renderSundaySummary(input: SummaryInput): RenderedEmail {
   );
   rows.push(section("Research this week", rowsHtml(research)));
 
+  const forGroup = (input.forGroup ?? []).filter(Boolean);
+  if (forGroup.length > 0) {
+    rows.push(
+      box({
+        bg: C.raised,
+        border: C.line2,
+        html:
+          label("To read to your group", C.tx2) +
+          `<div style="padding-top:8px;font-size:15px;line-height:23px;color:${C.tx};">${forGroup
+            .map((sentence) => esc(sentence))
+            .join(" ")}</div>`,
+      }),
+    );
+  }
+
   rows.push(button(`Open ${NAV.opportunities}`, `${appUrl}/opportunities`));
   rows.push(footer(appUrl));
 
-  const text: string[] = [subject, sub, "", "WHAT NEEDS YOU THIS WEEK"];
+  const text: string[] = [subject, sub];
+  if (input.clockLine) text.push(input.clockLine);
+  text.push("", "WHAT NEEDS YOU THIS WEEK");
   if (input.needs.length === 0) text.push("Nothing is waiting on you this week.");
   for (const need of input.needs) {
     text.push(`* ${need.text}${need.detail ? ` (${need.detail})` : ""}`, `  ${need.url}`);
@@ -605,6 +632,7 @@ export function renderSundaySummary(input: SummaryInput): RenderedEmail {
     for (const { opportunity, where } of input.working) text.push(`* ${opportunity.title}: ${where}`);
   }
   text.push("", "RESEARCH THIS WEEK", ...researchText);
+  if (forGroup.length > 0) text.push("", "TO READ TO YOUR GROUP", forGroup.join(" "));
   text.push("", `Open ${NAV.opportunities}: ${appUrl}/opportunities`, "", footerText(appUrl));
 
   return {
@@ -622,4 +650,235 @@ export function whereItStands(opportunity: Opportunity): string {
     return `${stage} · milestone ${reached} of ${opportunity.milestones.length}`;
   }
   return stage;
+}
+
+// ---------- 3. the daily email: one thing ----------
+
+export type DailyThing =
+  | {
+      kind: "card";
+      opportunity: Opportunity;
+      /** How many more are waiting after this one. */
+      more: number;
+    }
+  | { kind: "question"; question: string }
+  | { kind: "nudge"; label: string; text: string; url: string; button: string }
+  | {
+      kind: "step";
+      /** "Today, on one of your finalists" or "Today, on the one you picked". */
+      where: string;
+      opportunity: Opportunity;
+      label: string;
+      text: string;
+      url: string;
+      intro_ask?: string;
+      /** The other finalists, by title. */
+      others: string[];
+    }
+  | { kind: "plan"; opportunity: Opportunity; actions: string[]; action: string };
+
+export type DailyInput = {
+  appUrl: string;
+  goal?: number | null;
+  day: number;
+  totalDays: number;
+  daysLeft: number;
+  /** What is due next, already as a sentence. Empty when nothing is. */
+  dueLine: string;
+  /** True when the current stage is past its day. */
+  late: boolean;
+  /** A question the portrait asks, shown under a card. */
+  question?: string | null;
+  thing: DailyThing;
+};
+
+/** The 90 days as a thin bar that works in every mail client. */
+function clockBar(day: number, totalDays: number, late: boolean): string {
+  const share = Math.max(2, Math.min(100, Math.round((day / totalDays) * 100)));
+  const color = late ? C.warn : C.brand;
+  return (
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">` +
+    `<tr><td width="${share}%" height="6" bgcolor="${color}" style="background:${color};border-radius:3px;font-size:0;line-height:0;">&nbsp;</td>` +
+    (share < 100
+      ? `<td height="6" bgcolor="${C.raised}" style="background:${C.raised};border-radius:3px;font-size:0;line-height:0;">&nbsp;</td>`
+      : "") +
+    `</tr></table>`
+  );
+}
+
+function twoButtons(left: { text: string; url: string }, right: { text: string; url: string }): string {
+  const cell = (b: { text: string; url: string }, primary: boolean) =>
+    `<td width="50%" align="center" bgcolor="${primary ? C.primary : C.raised}" style="background:${
+      primary ? C.primary : C.raised
+    };border:1px solid ${primary ? C.primary : C.line2};border-radius:8px;">` +
+    `<a href="${esc(b.url)}" style="display:block;padding:12px 10px;font-family:${FONT};font-size:15px;line-height:22px;font-weight:600;color:${
+      primary ? "#ffffff" : C.tx
+    };text-decoration:none;">${esc(b.text)}</a></td>`;
+  return (
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-spacing:0;">` +
+    `<tr>${cell(left, false)}<td width="10" style="font-size:0;line-height:0;">&nbsp;</td>${cell(right, true)}</tr></table>`
+  );
+}
+
+/** The card of the day: shorter than the one in the app, with the two answers under it. */
+function dailyCard(opportunity: Opportunity, appUrl: string, goal: number | null): string {
+  const card = opportunity.card;
+  const url = dossierUrl(appUrl, opportunity.id);
+  let pills = "";
+  if (opportunity.mechanism) pills += pill(opportunity.mechanism, `background:${C.raised};color:${C.tx2};`);
+  if (opportunity.industry) pills += pill(opportunity.industry, `border:1px solid ${C.line2};color:${C.tx2};`);
+  const body =
+    `<div>${pills}</div>` +
+    `<div style="padding-top:6px;"><a href="${esc(url)}" style="font-family:${FONT};font-size:18px;line-height:25px;font-weight:600;color:${C.tx};text-decoration:none;">${esc(opportunity.title)}</a></div>` +
+    `<div style="padding-top:14px;">` +
+    line(CARD_LABELS.you_would, esc(card.you_would), true) +
+    line(pathLabel(goal), keepHtml(opportunity)) +
+    line(CARD_LABELS.away, esc(awayLine(opportunity))) +
+    line(CARD_LABELS.main_difficulty, esc(card.main_difficulty)) +
+    `</div>`;
+  const react = (say: "keep" | "pass") => `${appUrl}/opportunities?card=${opportunity.id}&say=${say}`;
+  return (
+    box({ bg: C.card, border: C.line, padding: "18px 16px", html: body }) +
+    `<div style="padding-top:12px;">${twoButtons(
+      { text: "Not for me", url: react("pass") },
+      { text: "Keep it", url: react("keep") },
+    )}</div>` +
+    `<div style="padding-top:10px;text-align:center;font-family:${FONT};font-size:14px;line-height:20px;">${link("Read the dossier first", url)}</div>`
+  );
+}
+
+export function renderDailyEmail(input: DailyInput): RenderedEmail {
+  const { appUrl, thing, day, totalDays } = input;
+  const goal = input.goal ?? null;
+  const home = `${appUrl}/opportunities`;
+  const left = `${input.daysLeft} ${plural(input.daysLeft, "day", "days")} left.`;
+  const sub = [left, input.dueLine].filter(Boolean).join(" ");
+  const title = `Day ${day} of ${totalDays}`;
+
+  let subject: string;
+  let preheader: string;
+  const rows: string[] = [wordmark(appUrl), heading(title, sub), clockBar(day, totalDays, input.late)];
+  const text: string[] = [title, sub, ""];
+
+  if (thing.kind === "card") {
+    const o = thing.opportunity;
+    subject = `Day ${day}: ${clip(lowerFirst(oneLine(o.title)), 78)}`;
+    preheader = o.card.you_would || o.title;
+    rows.push(
+      `<p style="margin:0;font-family:${FONT};font-size:15px;line-height:22px;color:${C.tx2};">One to look at today. Keep it or pass on it, and say why in one tap.</p>`,
+    );
+    rows.push(dailyCard(o, appUrl, goal));
+    if (thing.more > 0) {
+      rows.push(
+        `<p style="margin:0;font-family:${FONT};font-size:13px;line-height:18px;color:${C.tx2};">` +
+          `${thing.more} more ${plural(thing.more, "is", "are")} waiting after this one. ${link("See them", `${home}?all=1`)}.</p>`,
+      );
+    }
+    text.push(
+      "ONE TO LOOK AT TODAY",
+      opportunityText(o, appUrl, goal),
+      "",
+      `Keep it: ${home}?card=${o.id}&say=keep`,
+      `Not for me: ${home}?card=${o.id}&say=pass`,
+    );
+    if (thing.more > 0) text.push(`${thing.more} more waiting: ${home}?all=1`);
+  } else if (thing.kind === "question") {
+    subject = `Day ${day}: one question`;
+    preheader = thing.question;
+    text.push("ONE QUESTION", thing.question, `Answer it: ${home}`);
+  } else if (thing.kind === "nudge") {
+    subject = `Day ${day}: ${lowerFirst(stripStop(thing.label))}`;
+    preheader = thing.text;
+    rows.push(
+      box({
+        bg: C.card,
+        border: C.line,
+        padding: "18px 16px",
+        html:
+          `<div style="font-family:${FONT};font-size:17px;line-height:24px;font-weight:600;color:${C.tx};">${esc(thing.label)}</div>` +
+          `<div style="padding-top:4px;font-size:14px;line-height:20px;color:${C.tx2};">${esc(thing.text)}</div>`,
+      }) + `<div style="padding-top:12px;">${button(thing.button, thing.url)}</div>`,
+    );
+    text.push(thing.label.toUpperCase(), thing.text, `${thing.button}: ${thing.url}`);
+  } else if (thing.kind === "step") {
+    const o = thing.opportunity;
+    subject = `Day ${day}: ${lowerFirst(stripStop(thing.label))}`;
+    preheader = `${o.title}. ${thing.text}`;
+    rows.push(
+      box({
+        bg: C.card,
+        border: C.line,
+        padding: "18px 16px",
+        html:
+          label(thing.where) +
+          `<div style="padding-top:6px;font-family:${FONT};font-size:17px;line-height:24px;font-weight:600;color:${C.tx};">${esc(thing.label)}</div>` +
+          `<div style="padding-top:4px;font-size:14px;line-height:20px;color:${C.tx2};">${esc(thing.text)}</div>` +
+          `<div style="padding-top:10px;font-size:13px;line-height:18px;color:${C.tx3};">${esc(o.title)}</div>` +
+          (thing.intro_ask
+            ? `<div style="padding-top:12px;">` +
+              box({
+                bg: C.raised,
+                border: C.raised,
+                radius: 8,
+                padding: "10px 12px",
+                html: `<span style="font-size:13px;line-height:19px;color:${C.tx2};"><b style="color:${C.tx};">Ask your group for an introduction:</b> ${esc(thing.intro_ask)}</span>`,
+              }) +
+              `</div>`
+            : ""),
+      }) + `<div style="padding-top:12px;">${button("Open it", thing.url)}</div>`,
+    );
+    if (thing.others.length > 0) {
+      rows.push(
+        `<p style="margin:0;font-family:${FONT};font-size:13px;line-height:19px;color:${C.tx2};">Your other ${plural(thing.others.length, "finalist", "finalists")}: ${thing.others
+          .map((t) => esc(clip(t, 90)))
+          .join(" · ")}. ${link("See all", `${appUrl}/working`)}.</p>`,
+      );
+    }
+    text.push(thing.where.toUpperCase(), thing.label, thing.text, o.title);
+    if (thing.intro_ask) text.push(`Ask your group for an introduction: ${thing.intro_ask}`);
+    text.push(`Open it: ${thing.url}`);
+  } else {
+    const o = thing.opportunity;
+    subject = `Day ${day}: this week on the one you picked`;
+    preheader = thing.actions[0] ?? o.title;
+    rows.push(
+      box({
+        bg: C.card,
+        border: C.line,
+        padding: "18px 16px",
+        html:
+          label("This week") +
+          `<div style="padding-top:4px;font-size:13px;line-height:18px;color:${C.tx3};">${esc(o.title)}</div>` +
+          `<div style="padding-top:10px;">${rowsHtml(
+            thing.actions.map((action, i) => `<b style="color:${C.link};">${i + 1}.</b> ${esc(action)}`),
+          )}</div>` +
+          (thing.action
+            ? `<div style="padding-top:14px;font-size:13px;line-height:19px;color:${C.tx2};">By day ${totalDays}, taking action means: <b style="color:${C.tx};">${esc(thing.action)}</b></div>`
+            : ""),
+      }) + `<div style="padding-top:12px;">${button("Open it", home)}</div>`,
+    );
+    text.push("THIS WEEK", o.title, ...thing.actions.map((action, i) => `${i + 1}. ${action}`));
+    if (thing.action) text.push(`By day ${totalDays}, taking action means: ${thing.action}`);
+    text.push(`Open it: ${home}`);
+  }
+
+  // The question the portrait asks rides along with a card, or is the whole email.
+  const question = thing.kind === "question" ? thing.question : thing.kind === "card" ? input.question : null;
+  if (question) {
+    rows.push(
+      box({
+        bg: C.soft,
+        border: C.brand,
+        html:
+          label("One question", C.link) +
+          `<div style="padding-top:6px;font-size:15px;line-height:22px;font-weight:600;color:${C.tx};">${esc(question)}</div>` +
+          `<div style="padding-top:8px;font-size:14px;line-height:20px;">${link("Answer it in one line", home)}</div>`,
+      }),
+    );
+    if (thing.kind === "card") text.push("", "ONE QUESTION", question, `Answer it: ${home}`);
+  }
+
+  rows.push(footer(appUrl));
+  text.push("", "----------", "", footerText(appUrl));
+  return { subject, html: shell({ title: subject, preheader, rows }), text: text.join("\n") };
 }

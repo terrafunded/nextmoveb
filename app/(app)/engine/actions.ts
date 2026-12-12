@@ -10,9 +10,19 @@ import {
   removeMember,
   requireAdmin,
   requireMember,
+  setMemberEmail,
   setMemberEmails,
 } from "@/lib/auth";
-import { getSettings, setSetting } from "@/lib/db";
+import {
+  clearAllReactions,
+  getSettings,
+  saveJourney,
+  savePortrait,
+  setSetting,
+} from "@/lib/db";
+import { JourneySchema, PortraitSchema } from "@/lib/types";
+import { emailEnabled } from "@/lib/config";
+import { sendDailyEmail } from "@/lib/email/daily";
 import { kickWorker, researchOwnLead, startResearch } from "@/lib/engine";
 import type { LinkState, NoteState } from "./state";
 
@@ -187,4 +197,102 @@ export async function removeMemberAction(_prev: NoteState, formData: FormData): 
     logged("remove member failed", error);
     return { error: "The person could not be removed. Try again in a moment." };
   }
+}
+
+/** Sets the address a member gets email at. Fields: member_id, email. */
+export async function setMemberEmailAction(_prev: NoteState, formData: FormData): Promise<NoteState> {
+  await requireAdmin();
+  const memberId = text(formData, "member_id");
+  const email = text(formData, "email", 200).toLowerCase();
+  if (!memberId) return {};
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { error: "That email does not look right.", value: email };
+  }
+  try {
+    const other = await findMemberByEmail(email);
+    if (other && other.id !== memberId) return { error: "Someone else already uses that email.", value: email };
+    await setMemberEmail(memberId, email);
+    await setMemberEmails(memberId, true);
+    revalidatePath("/engine");
+    return { note: "Saved. They get the emails from now on." };
+  } catch (error) {
+    logged("set member email failed", error);
+    return { error: "It could not be saved. Try again in a moment.", value: email };
+  }
+}
+
+// ---------- out of scope (admin) ----------
+
+const MAX_OUT_OF_SCOPE = 12;
+
+/** Adds a kind of business the engine never brings on its own. Field: item. */
+export async function addOutOfScopeAction(_prev: NoteState, formData: FormData): Promise<NoteState> {
+  await requireAdmin();
+  const item = text(formData, "item", 200);
+  if (item.length < 4) return { error: "Describe it in a few words.", value: item };
+  try {
+    const { never_propose } = await getSettings();
+    const current = Array.isArray(never_propose) ? never_propose : [];
+    if (current.some((entry) => entry.toLowerCase() === item.toLowerCase())) {
+      return { note: "That one was already on the list." };
+    }
+    if (current.length >= MAX_OUT_OF_SCOPE) {
+      return { error: `The list holds up to ${MAX_OUT_OF_SCOPE}. Remove one first.`, value: item };
+    }
+    await setSetting("never_propose", [...current, item]);
+    revalidatePath("/engine");
+    return { note: "Added. It applies from the next search on." };
+  } catch (error) {
+    logged("add out of scope failed", error);
+    return { error: "It could not be saved. Try again in a moment.", value: item };
+  }
+}
+
+/** Field: item. */
+export async function removeOutOfScopeAction(formData: FormData): Promise<void> {
+  await requireAdmin();
+  const item = text(formData, "item", 200);
+  const { never_propose } = await getSettings();
+  const current = Array.isArray(never_propose) ? never_propose : [];
+  await setSetting(
+    "never_propose",
+    current.filter((entry) => entry !== item),
+  );
+  revalidatePath("/engine");
+}
+
+// ---------- rehearsal (admin) ----------
+
+/**
+ * "Clear the rehearsal": stops the clock and undoes every reaction, so the
+ * member starts clean. Field: confirm, which must read CLEAR.
+ */
+export async function clearRehearsalAction(_prev: NoteState, formData: FormData): Promise<NoteState> {
+  await requireAdmin();
+  if (text(formData, "confirm").toUpperCase() !== "CLEAR") {
+    return { error: "Type CLEAR to confirm." };
+  }
+  try {
+    await clearAllReactions();
+    await saveJourney(JourneySchema.parse({}));
+    await savePortrait(PortraitSchema.parse({}));
+    revalidatePath("/", "layout");
+    return { note: "Cleared. The clock is stopped and nothing has been reacted to." };
+  } catch (error) {
+    logged("clear rehearsal failed", error);
+    return { error: "It could not be cleared. Try again in a moment." };
+  }
+}
+
+// ---------- email (admin) ----------
+
+/** "Send me today's email": a preview to the admin's own address. Nobody else gets it. */
+export async function previewDailyEmailAction(): Promise<NoteState> {
+  const admin = await requireAdmin();
+  if (!emailEnabled()) return { error: "Email is not connected yet." };
+  if (!admin.email.includes("@")) return { error: "Your own account has no email address." };
+  const result = await sendDailyEmail({ previewTo: admin.email });
+  return result.sent > 0
+    ? { note: `Sent to ${admin.email}. ${result.note}` }
+    : { error: result.note };
 }

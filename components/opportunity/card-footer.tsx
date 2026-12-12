@@ -2,49 +2,55 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { workOnAction } from "@/app/(app)/actions";
-import { SetAsideForm, SubmitButton } from "@/components/dossier/controls";
-import { LIMIT_LINE } from "@/components/dossier/shared";
+import { ReactionForm, type Verdict } from "@/components/journey/reaction-form";
 import { ACTIONS } from "@/lib/vocab";
 
-/** The three actions of a card, in one row. The reasons for "Not for me" open under it. */
+/**
+ * The actions of a card: keep it, pass on it, or read the dossier first.
+ * Keeping or passing opens the reasons right under the buttons.
+ */
 export function CardFooter({
   id,
-  full,
   note,
+  initial = null,
 }: {
   id: string;
-  /** True when the member already has the most opportunities allowed in work. */
-  full: boolean;
   /** One quiet line on the left, such as what to check first. */
   note?: string;
+  /** Opens the reasons at once, for a link that already says keep or pass. */
+  initial?: Verdict | null;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<Verdict | null>(initial);
+  const toggle = (verdict: Verdict) => setOpen((current) => (current === verdict ? null : verdict));
   return (
     <footer className="flex flex-col gap-3 border-t border-line px-5 py-4 @3xl:px-8">
       <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center @2xl:justify-between">
-        <p className="m-0 text-[13px] leading-[18px] text-tx3">{full ? LIMIT_LINE : note}</p>
+        <p className="m-0 text-[13px] leading-[18px] text-tx3">{note}</p>
         <div className="flex flex-col gap-2 @2xl:flex-row-reverse @2xl:items-center">
-          <form action={workOnAction}>
-            <input type="hidden" name="id" value={id} />
-            <SubmitButton className="btn bp w-full @2xl:w-auto @2xl:px-5" disabled={full} pendingLabel="Starting">
-              {ACTIONS.work}
-            </SubmitButton>
-          </form>
+          <button
+            type="button"
+            className="btn bp w-full @2xl:w-auto @2xl:px-6"
+            aria-expanded={open === "keep"}
+            onClick={() => toggle("keep")}
+          >
+            {ACTIONS.keep}
+          </button>
           <Link href={`/opportunities/${id}`} className="btn bs w-full @2xl:w-auto">
             {ACTIONS.open_dossier}
           </Link>
           <button
             type="button"
             className="btn bg w-full @2xl:w-auto"
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open === "pass"}
+            onClick={() => toggle("pass")}
           >
             {ACTIONS.not_for_me}
           </button>
         </div>
       </div>
-      {open ? <SetAsideForm id={id} onClose={() => setOpen(false)} /> : null}
+      {open ? (
+        <ReactionForm key={open} id={id} verdict={open} onClose={() => setOpen(null)} />
+      ) : null}
     </footer>
   );
 }

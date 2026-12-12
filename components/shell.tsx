@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ClipboardList, Database, Inbox, LogOut, User } from "lucide-react";
 import { signOutAction } from "@/app/actions";
 import type { EngineGlance, OpportunityCounts } from "@/lib/db";
+import { JOURNEY_DAYS, PHASE_LABEL, type JourneyView } from "@/lib/journey";
 import type { Member } from "@/lib/types";
 import { NAV } from "@/lib/vocab";
 import { LocalTime } from "./local-time";
@@ -87,28 +88,85 @@ function Count({ n, strong }: { n: number; strong?: boolean }) {
   );
 }
 
+/** One line on where the 90 days stand, for the small clock in the sidebar. */
+function clockLine(clock: JourneyView): string {
+  if (clock.phase === "done") return "Taking action";
+  if (clock.phase === "explore" || clock.phase === "test" || clock.phase === "commit") {
+    const stage = PHASE_LABEL[clock.phase];
+    if (!clock.gate) return stage;
+    return clock.late ? `${stage} · past day ${clock.gate.day}` : `${stage} · due day ${clock.gate.day}`;
+  }
+  return "";
+}
+
+/** The 90 days at a glance. It links to the page where the clock lives. */
+function Clock({ clock }: { clock: JourneyView }) {
+  const share = clock.started ? Math.min(clock.day / JOURNEY_DAYS, 1) : 0;
+  const color =
+    clock.phase === "done" ? "#3CCB7F" : clock.late ? "#F0B44C" : "#208EFF";
+  return (
+    <Link
+      href="/opportunities"
+      className="mx-1 flex flex-col gap-2 rounded-xl border border-line px-3 py-3 hover:border-line2"
+      aria-label="Your 90 days"
+    >
+      {clock.started ? (
+        <>
+          <span className="flex items-baseline justify-between gap-2">
+            <b className="num text-[15px] leading-5 font-semibold text-tx">
+              Day {clock.day}
+              <span className="font-medium text-tx3"> of {JOURNEY_DAYS}</span>
+            </b>
+            {clock.phase === "done" ? null : (
+              <span className="num text-[12px] leading-4 text-tx3">{clock.daysLeft} left</span>
+            )}
+          </span>
+          <span className="block h-1 overflow-hidden rounded-full bg-s3">
+            <span
+              className="block h-full rounded-full"
+              style={{ width: `${Math.round(share * 100)}%`, background: color }}
+            />
+          </span>
+          <span className="text-[12px] leading-4 text-tx3">{clockLine(clock)}</span>
+        </>
+      ) : (
+        <>
+          <b className="text-[14px] leading-5 font-semibold text-tx">{JOURNEY_DAYS} days</b>
+          <span className="text-[12px] leading-4 text-tx3">The clock has not started</span>
+        </>
+      )}
+    </Link>
+  );
+}
+
 /** Sidebar on desktop, top bar and tab bar on a phone. */
 export function Shell({
   member,
   counts,
+  waiting,
   glance,
+  clock,
   children,
 }: {
   member: Member;
   counts: OpportunityCounts;
+  /** Opportunities the member has not reacted to yet. */
+  waiting: number;
   glance: EngineGlance;
+  clock: JourneyView;
   children: ReactNode;
 }) {
   const firstName = member.name.trim().split(/\s+/)[0] || member.email;
   return (
     <div className="min-h-screen md:flex">
-      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col gap-8 border-r border-line px-4 py-6 md:flex">
+      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col gap-6 border-r border-line px-4 py-6 md:flex">
         <Logo />
+        <Clock clock={clock} />
         <nav aria-label="Sections" className="flex flex-col gap-1">
           <NavLink href="/opportunities" className="nav shell-nav">
             <Inbox {...ICON} />
             <span>{NAV.opportunities}</span>
-            <Count n={counts.ready} strong />
+            <Count n={waiting} strong />
           </NavLink>
           <NavLink href="/working" className="nav shell-nav">
             <ClipboardList {...ICON} />
@@ -153,6 +211,14 @@ export function Shell({
 
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-bg/95 px-3 py-2 backdrop-blur md:hidden">
         <Logo height={24} />
+        {clock.started ? (
+          <Link
+            href="/opportunities"
+            className="num rounded-full border border-line2 px-2.5 py-1 text-[12px] leading-4 font-semibold text-tx2"
+          >
+            Day {clock.day} of {JOURNEY_DAYS}
+          </Link>
+        ) : null}
         <NavLink
           href="/engine"
           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-tx2"

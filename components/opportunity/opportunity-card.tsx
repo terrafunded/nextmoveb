@@ -2,7 +2,8 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { BackingPill, RoutePill } from "@/components/ui";
-import { WORKING_LIMIT, type Opportunity } from "@/lib/types";
+import type { Verdict } from "@/components/journey/reaction-form";
+import type { Opportunity } from "@/lib/types";
 import {
   CANT_SAY_YET,
   CARD_TITLES,
@@ -99,22 +100,23 @@ function Note({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One opportunity on the Opportunities page: what it is, the path, how it fits, three actions. */
+/** One opportunity on the Opportunities page: what it is, the path, how it fits, and the reaction. */
 export function OpportunityCard({
   opportunity: o,
-  workingCount,
   sameMechanism,
   goal,
   rules = [],
+  say = null,
 }: {
   opportunity: Opportunity;
-  workingCount: number;
   /** True when an earlier card on the page already has this mechanism. */
   sameMechanism: boolean;
   /** What the member wants to clear in a year, when the profile has it. */
   goal: number | null;
   /** The member's own deal-breakers and preferences, to name the ones a card bends. */
   rules?: string[];
+  /** Opens the reasons at once, for a link that already says keep or pass. */
+  say?: Verdict | null;
 }) {
   const { card } = o;
   const href = `/opportunities/${o.id}`;
@@ -122,7 +124,6 @@ export function OpportunityCard({
   const away = card.away;
   const fit = rulesOf(o);
   const kind = [o.mechanism, o.industry].filter(Boolean).join(", ");
-  const full = workingCount >= WORKING_LIMIT && o.status !== "working";
 
   return (
     <article className="@container overflow-hidden rounded-2xl border border-line bg-s1">
@@ -295,7 +296,7 @@ export function OpportunityCard({
         </Note>
       </div>
 
-      <CardFooter id={o.id} full={full} note={CHECK_FIRST[card.uncertain.check_first]} />
+      <CardFooter id={o.id} note={CHECK_FIRST[card.uncertain.check_first]} initial={say} />
     </article>
   );
 }

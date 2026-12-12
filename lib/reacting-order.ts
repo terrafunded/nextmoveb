@@ -1,0 +1,37 @@
+import { LANES, type Lane, type Opportunity, type Reaction } from "./types";
+
+const time = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
+
+/**
+ * The order the member reacts in: the oldest first inside each lane, and the
+ * lanes take turns, so two in a row are not the same kind of thing when it can
+ * be avoided. The turn starts away from the lane they reacted to last.
+ * The screen and the daily email both use it, so they name the same card.
+ */
+export function orderForReacting(
+  waiting: Opportunity[],
+  reactions: Reaction[],
+  laneOf: Map<string, Lane | null>,
+): Opportunity[] {
+  const lanes: (Lane | null)[] = [...LANES, null];
+  const groups = new Map<Lane | null, Opportunity[]>(
+    lanes.map((lane) => [
+      lane,
+      waiting
+        .filter((o) => o.lead.lane === lane)
+        .sort((a, b) => time(a.ready_at ?? a.created_at) - time(b.ready_at ?? b.created_at)),
+    ]),
+  );
+  const last = reactions.find((r) => (r.kind === "keep" || r.kind === "pass") && r.opportunity_id);
+  const lastLane = last?.opportunity_id ? (laneOf.get(last.opportunity_id) ?? null) : undefined;
+  const start = lastLane === undefined ? 0 : (lanes.indexOf(lastLane) + 1) % lanes.length;
+  const turn = [...lanes.slice(start), ...lanes.slice(0, start)];
+  const ordered: Opportunity[] = [];
+  while (ordered.length < waiting.length) {
+    for (const lane of turn) {
+      const next = groups.get(lane)?.shift();
+      if (next) ordered.push(next);
+    }
+  }
+  return ordered;
+}

@@ -1,12 +1,15 @@
 import Link from "next/link";
 import { Info } from "lucide-react";
 import { bringBackAction } from "@/app/(app)/actions";
+import { confirmFinalistsAction } from "@/app/(app)/journey-actions";
 import { SubmitButton } from "@/components/dossier/controls";
+import { ChooseControl } from "@/components/journey/controls";
 import { MilestonesPanel } from "@/components/dossier/panels";
 import { LocalTime } from "@/components/local-time";
 import { Empty, PageHeader, Pill, RoutePill, VerdictPill } from "@/components/ui";
 import { requireMember } from "@/lib/auth";
-import { countOpportunities, listOpportunities } from "@/lib/db";
+import { countOpportunities, getJourney, listOpportunities } from "@/lib/db";
+import { TEST_ENDS_DAY, viewJourney } from "@/lib/journey";
 import {
   CHECK_KEYS,
   STAGES,
@@ -20,11 +23,12 @@ import {
   CHECK_QUESTIONS,
   CHECK_RESULT_TAG,
   CHECK_SEPARATE_RESULTS,
+  JOURNEY,
   STAGE_LABEL,
   STAGE_LINE,
 } from "@/lib/vocab";
 
-export const metadata = { title: "Working on" };
+export const metadata = { title: "Finalists" };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -119,11 +123,13 @@ export default async function WorkingPage({
   searchParams: Promise<{ limit?: string }>;
 }) {
   await requireMember();
-  const [{ limit }, opportunities, counts] = await Promise.all([
+  const [{ limit }, opportunities, counts, journey] = await Promise.all([
     searchParams,
     listOpportunities(["working", "set_aside"]),
     countOpportunities(),
+    getJourney(),
   ]);
+  const view = viewJourney(journey);
 
   const working = opportunities
     .filter((o) => o.status === "working")
@@ -156,8 +162,8 @@ export default async function WorkingPage({
   return (
     <div className="page">
       <PageHeader
-        title="Working on"
-        sub="Up to 5 at a time. Each one moves by evidence, then by what happens in the market."
+        title="Finalists"
+        sub="Up to 3. Each one is tested with real conversations before you pick one."
       />
 
       {limit === "1" ? (
@@ -170,8 +176,68 @@ export default async function WorkingPage({
             color: "#F0B44C",
           }}
         >
-          You already have 5 in work. Set one aside to start another.
+          You already have 3 finalists. Set one aside to add another.
         </p>
+      ) : null}
+
+      {view.phase === "explore" && working.length > 0 ? (
+        <section
+          className="card flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-5"
+          style={{ borderColor: "#208EFF" }}
+        >
+          <div className="min-w-0 flex-1 basis-[320px]">
+            <h2 className="h3">Ready to test {working.length === 1 ? "this one" : "these"}?</h2>
+            <p className="sm mt-0.5">
+              When you confirm, the search for new ideas stops and the research goes to your
+              finalists. You can go back while day {view.exploreDays} has not passed.
+            </p>
+          </div>
+          <form action={confirmFinalistsAction}>
+            <SubmitButton className="btn bp" pendingLabel="Saving">
+              {JOURNEY.finalists}
+            </SubmitButton>
+          </form>
+        </section>
+      ) : null}
+
+      {view.phase === "test" && working.length > 0 ? (
+        <section className="card flex flex-col gap-4 p-5" style={{ borderColor: "#208EFF" }}>
+          <div>
+            <h2 className="h3">Pick the one</h2>
+            <p className="sm mt-0.5">
+              Due by day {TEST_ENDS_DAY}. Today is day {view.day}. Pick when an operator and a possible
+              client have told you what you needed to hear.
+            </p>
+          </div>
+          <ul className="m-0 flex list-none flex-col gap-3 p-0">
+            {working.map((o) => (
+              <li
+                key={o.id}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-3 first:border-t-0 first:pt-0"
+              >
+                <Link
+                  href={`/opportunities/${o.id}`}
+                  className="min-w-0 flex-1 basis-[300px] text-[15px] leading-[22px] font-semibold break-words"
+                  style={{ color: "#F2F4F7" }}
+                >
+                  {o.title}
+                </Link>
+                <ChooseControl id={o.id} className="btn bs" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {(view.phase === "commit" || view.phase === "done") && journey.chosen_id ? (
+        <section className="card flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-5">
+          <p className="m-0 min-w-0 flex-1 basis-[320px] text-[15px] leading-[22px]">
+            You picked one. Its first weeks are on the Opportunities page.
+          </p>
+          <Link href="/opportunities" className="btn bs">
+            Open it
+          </Link>
+        </section>
       ) : null}
 
       <section className="card flex flex-col gap-4 p-5">
@@ -192,9 +258,9 @@ export default async function WorkingPage({
       </section>
 
       {nothing ? (
-        <Empty title="Nothing in work yet">
+        <Empty title="No finalists yet">
           <p className="m-0">
-            Open an opportunity and tap Work on this. You can keep up to 5 going.
+            Keep the opportunities that pull you, then make up to 3 of them finalists.
           </p>
           <p className="mt-4 mb-0">
             <Link href="/opportunities" className="btn bp">
@@ -207,18 +273,18 @@ export default async function WorkingPage({
       {!nothing ? (
         <section className="flex flex-col gap-3">
           <SectionHead
-            title="Active"
+            title="Finalists"
             count={`${working.length} of ${WORKING_LIMIT}`}
             note={
               working.length >= WORKING_LIMIT
-                ? "To add a sixth, set one aside."
-                : "Each one moves when there is evidence, not on a deadline."
+                ? "To add another, set one aside."
+                : "Each one moves when there is evidence from a real conversation."
             }
           />
 
           {working.length === 0 ? (
             <div className="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-              <p className="sm">Nothing in work right now.</p>
+              <p className="sm">No finalists right now.</p>
               <Link href="/opportunities" className="btn bs" style={{ fontSize: 13 }}>
                 Go to Opportunities
               </Link>

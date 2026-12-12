@@ -5,19 +5,27 @@ import {
   CommercialCheckSchema,
   ContactKitSchema,
   DossierSchema,
+  JourneySchema,
+  LaunchPlanSchema,
   LeadSchema,
   MilestonesSchema,
+  PortraitSchema,
   ProfileSchema,
+  REACTION_KINDS,
   SourceSchema,
   type Backing,
   type EventKind,
   type EventRow,
   type Job,
   type JobKind,
+  type Journey,
   type Note,
   type Opportunity,
+  type Portrait,
   type Profile,
   type Question,
+  type Reaction,
+  type ReactionKind,
   type Route,
   type Status,
   type UsageRow,
@@ -25,7 +33,7 @@ import {
 
 /**
  * The only place that names tables and columns for the screens.
- * Column names come from sql/001_nm_schema.sql.
+ * Column names come from the files in sql/.
  */
 
 const nowIso = () => new Date().toISOString();
@@ -35,7 +43,8 @@ const nowIso = () => new Date().toISOString();
 const OPPORTUNITY_COLUMNS =
   "id, title, mechanism, industry, new_mechanism, origin, status, stage, lead, card, dossier, " +
   "contact_kit, contact_sent_at, commercial_check, milestones, set_aside_reason, set_aside_at, " +
-  "new_evidence_note, rejected_reason, ready_at, working_since, seen_at, created_at, updated_at";
+  "new_evidence_note, rejected_reason, ready_at, working_since, seen_at, kept_at, launch_plan, " +
+  "created_at, updated_at";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function toOpportunity(row: any): Opportunity {
@@ -47,6 +56,8 @@ export function toOpportunity(row: any): Opportunity {
     contact_kit: row.contact_kit ? ContactKitSchema.parse(row.contact_kit) : null,
     commercial_check: CommercialCheckSchema.parse(row.commercial_check ?? {}),
     milestones: MilestonesSchema.parse(row.milestones ?? []),
+    kept_at: row.kept_at ?? null,
+    launch_plan: row.launch_plan ? LaunchPlanSchema.parse(row.launch_plan) : null,
   } as Opportunity;
 }
 
@@ -94,6 +105,17 @@ export async function countOpportunities(): Promise<OpportunityCounts> {
   return counts;
 }
 
+/** Opportunities that are ready and that the member has not kept or passed on yet. */
+export async function countWaiting(): Promise<number> {
+  const result = await db()
+    .from("nm_opportunities")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "ready")
+    .is("kept_at", null);
+  if (result.error) throw new Error(`count waiting: ${result.error.message}`);
+  return result.count ?? 0;
+}
+
 /** Fields a screen or the engine may change. JSON fields are stored as given. */
 export type OpportunityPatch = Partial<
   Pick<
@@ -118,6 +140,8 @@ export type OpportunityPatch = Partial<
     | "ready_at"
     | "working_since"
     | "seen_at"
+    | "kept_at"
+    | "launch_plan"
   >
 >;
 
@@ -257,6 +281,103 @@ export async function answerQuestionAsMember(
     answered_by: "member",
     answered_at: nowIso(),
   });
+}
+
+// ---------- reactions ----------
+
+const REACTION_COLUMNS =
+  "id, opportunity_id, kind, reasons, line, question, day, member_id, created_at";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function toReaction(row: any): Reaction {
+  const reasons = Array.isArray(row.reasons)
+    ? row.reasons.filter((item: unknown): item is string => typeof item === "string")
+    : [];
+  return {
+    ...row,
+    kind: (REACTION_KINDS as readonly string[]).includes(row.kind) ? row.kind : "note",
+    reasons,
+    line: row.line ?? "",
+    question: row.question ?? null,
+    day: row.day ?? null,
+  } as Reaction;
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+/** What the member said about something they saw. The engine learns from these. */
+export async function addReaction(input: {
+  kind: ReactionKind;
+  opportunity_id?: string | null;
+  reasons?: string[];
+  line?: string;
+  question?: string | null;
+  day?: number | null;
+  member_id?: string | null;
+}): Promise<void> {
+  must(
+    await db().from("nm_reactions").insert({
+      kind: input.kind,
+      opportunity_id: input.opportunity_id ?? null,
+      reasons: input.reasons ?? [],
+      line: input.line ?? "",
+      question: input.question ?? null,
+      day: input.day ?? null,
+      member_id: input.member_id ?? null,
+    }),
+    "add reaction",
+  );
+}
+
+/** Reactions, newest first. */
+export async function listReactions(
+  options: { limit?: number; opportunityId?: string } = {},
+): Promise<Reaction[]> {
+  let query = db()
+    .from("nm_reactions")
+    .select(REACTION_COLUMNS)
+    .order("created_at", { ascending: false });
+  if (options.opportunityId) query = query.eq("opportunity_id", options.opportunityId);
+  const rows = must(await query.limit(options.limit ?? 300), "list reactions");
+  return (rows ?? []).map(toReaction);
+}
+
+/**
+ * Undoes every reaction: nothing is kept, nothing is a finalist, nothing is set
+ * aside, and the list of reactions is empty. For rehearsing before the member
+ * starts for real. Dossiers, questions and notes are left as they are.
+ */
+export async function clearAllReactions(): Promise<void> {
+  must(await db().from("nm_reactions").delete().not("id", "is", null), "clear reactions");
+  must(
+    await db()
+      .from("nm_opportunities")
+      .update({
+        status: "ready",
+        kept_at: null,
+        launch_plan: null,
+        working_since: null,
+        set_aside_reason: null,
+        set_aside_at: null,
+        new_evidence_note: null,
+        updated_at: nowIso(),
+      })
+      .in("status", ["working", "set_aside"]),
+    "reset opportunities",
+  );
+  must(
+    await db()
+      .from("nm_opportunities")
+      .update({ kept_at: null, launch_plan: null, updated_at: nowIso() })
+      .eq("status", "ready")
+      .not("kept_at", "is", null),
+    "reset kept opportunities",
+  );
+}
+
+export async function countReactions(): Promise<number> {
+  const result = await db().from("nm_reactions").select("id", { count: "exact", head: true });
+  if (result.error) throw new Error(`count reactions: ${result.error.message}`);
+  return result.count ?? 0;
 }
 
 // ---------- notes ----------
@@ -590,6 +711,57 @@ export type Settings = {
   /** Kinds of business the engine never brings on its own. Only an admin changes it. */
   never_propose: string[];
 };
+
+// ---------- the 90 days ----------
+
+async function readSetting(key: string): Promise<unknown> {
+  const row = must(
+    await db().from("nm_settings").select("value").eq("key", key).maybeSingle(),
+    `read ${key}`,
+  );
+  return row?.value ?? null;
+}
+
+async function writeSetting(key: string, value: unknown): Promise<void> {
+  must(
+    await db().from("nm_settings").upsert({ key, value, updated_at: nowIso() }),
+    `save ${key}`,
+  );
+}
+
+/** The clock of the 90 days. An empty one before the member starts it. */
+export async function getJourney(): Promise<Journey> {
+  return JourneySchema.parse((await readSetting("journey")) ?? {});
+}
+
+export async function saveJourney(journey: Journey): Promise<void> {
+  await writeSetting("journey", journey);
+}
+
+/** What the member's reactions show about what they want. Empty until the engine writes it. */
+export async function getPortrait(): Promise<Portrait> {
+  return PortraitSchema.parse((await readSetting("portrait")) ?? {});
+}
+
+export async function savePortrait(portrait: Portrait): Promise<void> {
+  await writeSetting("portrait", portrait);
+}
+
+/** The last daily email: the date it went out (UTC) and what it carried. */
+export type DailyMark = { date: string; opportunity_id: string | null };
+
+export async function getDailyMark(): Promise<DailyMark | null> {
+  const value = (await readSetting("daily")) as Partial<DailyMark> | null;
+  if (!value || typeof value.date !== "string") return null;
+  return {
+    date: value.date,
+    opportunity_id: typeof value.opportunity_id === "string" ? value.opportunity_id : null,
+  };
+}
+
+export async function saveDailyMark(mark: DailyMark): Promise<void> {
+  await writeSetting("daily", mark);
+}
 
 export const DEFAULT_SETTINGS: Settings = {
   engine_paused: false,

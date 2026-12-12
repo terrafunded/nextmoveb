@@ -2,7 +2,10 @@ import "server-only";
 import { config } from "@/lib/config";
 import {
   addEvent,
+  countReactions,
   createOpportunity,
+  getJourney,
+  getPortrait,
   getProfile,
   getSettings,
   listOpenQuestions,
@@ -10,10 +13,13 @@ import {
   monthCostUsd,
   updateOpportunity,
 } from "@/lib/db";
+import { viewJourney } from "@/lib/journey";
 import {
   enqueueContactKit,
   enqueueDossierBuild,
   enqueueDossierRefresh,
+  enqueueLaunchPlan,
+  enqueuePortrait,
   enqueueQuestion,
   enqueueScout,
 } from "./queue";
@@ -45,6 +51,16 @@ export type StartResult = {
 const SCOUT_COUNT = 3;
 /** A scout runs when fewer leads than this would be left waiting for a dossier. */
 const MIN_BACKLOG = 2;
+/**
+ * The engine stops building dossiers when this many opportunities are waiting
+ * for the member's reaction. They react to about one a day, so more than this
+ * is research nobody has asked for yet. Before the clock starts the pile is
+ * larger, so the first session has enough to react to.
+ */
+const WAITING_BUFFER = 5;
+const WAITING_BUFFER_BEFORE_START = 8;
+/** The portrait is first written from this many reactions. */
+const PORTRAIT_FROM = 2;
 /** A lead whose dossier failed this many separate times is dropped instead of tried forever. */
 const MAX_FAILED_BUILDS = 3;
 
@@ -83,16 +99,43 @@ export async function startResearch(
   }
 
   const night = nightOf();
+  const journeyData = await getJourney();
+  const journey = viewJourney(journeyData);
   let dossiers = 0;
   let questions = 0;
   let scouts = 0;
+  let other = 0;
 
-  // 1. Dossiers for leads that have none, oldest first, within the nightly limit.
-  const researching = (await listOpportunities(["researching"])).sort((a, b) =>
-    a.created_at.localeCompare(b.created_at),
-  );
+  // 0. The portrait, when the member reacted since it was written. And the plan
+  //    of the one they picked, if it is still missing.
+  try {
+    const [total, portrait] = await Promise.all([countReactions(), getPortrait()]);
+    if (total >= PORTRAIT_FROM && total > portrait.reactions && (await enqueuePortrait())) other += 1;
+  } catch (error) {
+    console.error("engine: portrait check failed", error instanceof Error ? error.message : error);
+  }
+
+  // 1. Dossiers for leads that have none, oldest first. While the member is
+  //    exploring, the engine keeps a small pile waiting for them and no more.
+  //    Once they have finalists, no new idea is researched: a lead they typed
+  //    in themselves is the only exception.
+  const [researching, shown] = await Promise.all([
+    listOpportunities(["researching"]),
+    listOpportunities(["ready", "working"]),
+  ]);
+  researching.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const waitingForMember = shown.filter((o) => o.status === "ready" && !o.kept_at).length;
+  const buffer = journey.started ? WAITING_BUFFER : WAITING_BUFFER_BEFORE_START;
   const failed = await failedDossierBuilds(researching.map((o) => o.id));
-  let room = Math.max(settings.dossiers_per_night - (await countDossierBuilds(night)), 0);
+  let room = journey.scouting
+    ? Math.max(
+        Math.min(
+          settings.dossiers_per_night - (await countDossierBuilds(night)),
+          buffer - waitingForMember,
+        ),
+        0,
+      )
+    : 0;
   let waiting = 0;
   for (const opportunity of researching) {
     // A build that failed even after its retries (it timed out or stayed incomplete)
@@ -117,22 +160,40 @@ export async function startResearch(
     }
   }
 
-  // 2. A scout when few leads would be left waiting.
-  if (waiting < MIN_BACKLOG && (await enqueueScout(SCOUT_COUNT, night))) scouts += 1;
+  // 2. A scout when few leads would be left waiting, only while exploring and
+  //    only while the pile for the member is not full.
+  if (
+    journey.scouting &&
+    waiting < MIN_BACKLOG &&
+    waitingForMember + dossiers + waiting < buffer &&
+    (await enqueueScout(SCOUT_COUNT, night))
+  ) {
+    scouts += 1;
+  }
 
-  // 3. Open questions the web could answer, not searched today.
+  // 3. Open questions the web could answer, not searched today. With finalists,
+  //    only theirs. With one picked, only that one's.
+  const active = shown.filter((o) =>
+    journey.phase === "commit"
+      ? o.id === journeyData.chosen_id
+      : journey.phase === "test"
+        ? o.status === "working"
+        : true,
+  );
   const open = (await listOpenQuestions()).filter(
     (q) => q.route === "web" && (q.last_searched_at ?? "").slice(0, 10) !== night,
   );
-  if (open.length > 0) {
-    const active = await listOpportunities(["working", "ready"]);
-    const statusOf = new Map(active.map((o) => [o.id, o.status]));
+  if (open.length > 0 && active.length > 0) {
+    const statusOf = new Map(active.map((o) => [o.id, o]));
+    const rank = (id: string) => {
+      const o = statusOf.get(id);
+      return o?.status === "working" ? 0 : o?.kept_at ? 1 : 2;
+    };
     const ordered = open
       .filter((q) => statusOf.has(q.opportunity_id))
       .sort(
         (a, b) =>
-          Number(statusOf.get(b.opportunity_id) === "working") -
-            Number(statusOf.get(a.opportunity_id) === "working") ||
+          rank(a.opportunity_id) - rank(b.opportunity_id) ||
           Number(b.could_rule_out) - Number(a.could_rule_out) ||
           a.position - b.position,
       );
@@ -142,16 +203,62 @@ export async function startResearch(
     }
   }
 
-  const queued = dossiers + questions + scouts;
+  // 4. The first weeks of the one the member picked.
+  if (journey.phase === "commit" && journeyData.chosen_id) {
+    const chosen = shown.find((o) => o.id === journeyData.chosen_id);
+    if (chosen && !chosen.launch_plan && (await enqueueLaunchPlan(chosen.id))) other += 1;
+  }
+
+  const queued = dossiers + questions + scouts + other;
   await kickWorker();
 
-  if (queued === 0) return { queued, note: "Nothing new to research right now." };
+  if (queued === 0) {
+    if (!journey.scouting && journey.started) {
+      return { queued, note: "The search for new ideas is over. Nothing else to research right now." };
+    }
+    if (journey.scouting && waitingForMember >= buffer) {
+      return {
+        queued,
+        note: `${waitingForMember} opportunities are waiting for your reaction. The engine looks for more when you get through them.`,
+      };
+    }
+    return { queued, note: "Nothing new to research right now." };
+  }
   const parts = [
     scouts > 0 ? "a search for new leads" : "",
     dossiers > 0 ? plural(dossiers, "dossier", "dossiers") : "",
     questions > 0 ? plural(questions, "open question", "open questions") : "",
+    other > 0 ? "what your reactions show" : "",
   ].filter(Boolean);
   return { queued, note: `Research started: ${parts.join(", ")}.` };
+}
+
+/**
+ * Called after the member reacts. Writes the portrait again when enough is new:
+ * right away for an answer or a correction, otherwise every second reaction.
+ */
+export async function reactionsChanged(urgent = false): Promise<void> {
+  try {
+    const [settings, stored, total, portrait, spent] = await Promise.all([
+      getSettings(),
+      getProfile(),
+      countReactions(),
+      getPortrait(),
+      monthCostUsd(),
+    ]);
+    if (settings.engine_paused || !stored.completed_at || !config.anthropicKey) return;
+    if (spent >= config.monthlyCapUsd) return;
+    const fresh = total - portrait.reactions;
+    const due = urgent ? fresh >= 1 : total >= PORTRAIT_FROM && (fresh >= 2 || !portrait.text);
+    if (due && (await enqueuePortrait())) await kickWorker();
+  } catch (error) {
+    console.error("engine: reactions hook failed", error instanceof Error ? error.message : error);
+  }
+}
+
+/** Writes the first weeks of the opportunity the member picked. Uses no web searches. */
+export async function requestLaunchPlan(opportunityId: string): Promise<void> {
+  if (await enqueueLaunchPlan(opportunityId)) await kickWorker();
 }
 
 /**

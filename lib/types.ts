@@ -71,7 +71,20 @@ export type BusinessPlan = (typeof BUSINESS_PLANS)[number];
 export const GOAL_BASES = ["undecided", "business_profit", "take_home"] as const;
 export type GoalBasis = (typeof GOAL_BASES)[number];
 
-export const WORKING_LIMIT = 5;
+/** Finalists the member can have in work at once. Three, so the choice stays a choice. */
+export const WORKING_LIMIT = 3;
+
+/** What the member says about what they see. Stored in nm_reactions. */
+export const REACTION_KINDS = [
+  "keep",
+  "pass",
+  "finalist",
+  "chosen",
+  "note",
+  "answer",
+  "correction",
+] as const;
+export type ReactionKind = (typeof REACTION_KINDS)[number];
 
 // ---------- helpers ----------
 
@@ -240,6 +253,8 @@ export const ContactKitSchema = lenient({
   what_to_ask: list(str),
   message_draft: str,
   moves_forward: str,
+  /** One or two sentences to ask people the member already knows for an introduction. */
+  intro_ask: str,
   /** The open question this contact is meant to answer, when there is one. */
   question_id: nstr,
 });
@@ -270,6 +285,56 @@ export const MilestonesSchema = z
     [1, 2, 3, 4].map((n) => ({ n, done_at: rows.find((r) => r.n === n)?.done_at ?? null })),
   );
 export type Milestones = z.infer<typeof MilestonesSchema>;
+
+// ---------- the 90 days ----------
+
+/** The clock. Stored in nm_settings under "journey". */
+export const JourneySchema = lenient({
+  /** When the member pressed start. Null until then. */
+  started_at: nstr,
+  /** What "taking action" means to the member by day 90, in their words. */
+  action: str,
+  /** The day the search for new ideas ends. 30, unless the member asked for more time. */
+  explore_days: z.number().int().min(1).max(90).catch(30),
+  /** When the member confirmed their finalists. Testing starts here. */
+  finalists_at: nstr,
+  /** The one they picked, and when. */
+  chosen_id: nstr,
+  chosen_at: nstr,
+  /** When they said they are taking action. The clock stops here. */
+  done_at: nstr,
+});
+export type Journey = z.infer<typeof JourneySchema>;
+
+/** What the member's reactions show about what they want. Stored in nm_settings under "portrait". */
+export const PortraitSchema = lenient({
+  /** A short paragraph addressed to the member. Empty until there are enough reactions. */
+  text: str,
+  /** Each pattern with the reactions it comes from. */
+  signals: list(lenient({ pattern: str, evidence: str })),
+  /** One question whose answer would sharpen the picture. Null when there is none. */
+  question: nstr,
+  /** How many reactions it was written from. */
+  reactions: z.number().int().min(0).catch(0),
+  updated_at: nstr,
+  /** When the member said "This sounds like me", for the text as it was then. */
+  approved_at: nstr,
+});
+export type Portrait = z.infer<typeof PortraitSchema>;
+
+/** The first weeks of the one the member picked. Stored with the opportunity. */
+export const LaunchPlanSchema = lenient({
+  /** Three to five things to do in the first seven days. */
+  this_week: list(str),
+  /** What comes after, a few weeks at a time, up to day 90. */
+  weeks: list(lenient({ label: str, focus: str, actions: list(str) })),
+  /** What counts as the first payment or commitment, and by when it should arrive. */
+  first_payment: str,
+  /** Signs that say stop and go back to the other finalists. */
+  stop_if: list(str),
+  written_at: nstr,
+});
+export type LaunchPlan = z.infer<typeof LaunchPlanSchema>;
 
 // ---------- profile ----------
 
@@ -349,8 +414,23 @@ export type Opportunity = {
   ready_at: string | null;
   working_since: string | null;
   seen_at: string | null;
+  /** When the member said "Keep it". Null while they have not reacted. */
+  kept_at: string | null;
+  launch_plan: LaunchPlan | null;
   created_at: string;
   updated_at: string;
+};
+
+export type Reaction = {
+  id: string;
+  opportunity_id: string | null;
+  kind: ReactionKind;
+  reasons: string[];
+  line: string;
+  question: string | null;
+  day: number | null;
+  member_id: string | null;
+  created_at: string;
 };
 
 export type Question = {
@@ -384,7 +464,14 @@ export type Note = {
   updated_at: string;
 };
 
-export const JOB_KINDS = ["scout", "dossier", "question", "contact_kit"] as const;
+export const JOB_KINDS = [
+  "scout",
+  "dossier",
+  "question",
+  "contact_kit",
+  "portrait",
+  "launch_plan",
+] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 export type Job = {

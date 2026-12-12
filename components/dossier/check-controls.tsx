@@ -152,7 +152,7 @@ export function CloseCheck({ id }: { id: string }) {
       <p className="sm">
         {tag === "dropped"
           ? "Dropped sets it aside with this reason. You can bring it back later."
-          : "It stays in work. You can start another check when you have more to test."}
+          : "It stays a finalist. You can start another check when you have more to test."}
       </p>
       <div className="flex flex-wrap gap-2">
         <SubmitButton className="btn bp" style={{ fontSize: 13 }} pendingLabel="Closing">

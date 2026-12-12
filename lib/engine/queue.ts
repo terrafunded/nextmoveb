@@ -77,3 +77,27 @@ export async function enqueueScout(count: number, night: string | null): Promise
   await enqueueJob({ kind: "scout", payload: { count }, night });
   return true;
 }
+
+/** Jobs the member is waiting for go ahead of the night's research. */
+function ahead(): string {
+  return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+}
+
+/** Writes the portrait again from the member's reactions. Skipped while one is waiting. */
+export async function enqueuePortrait(): Promise<boolean> {
+  const active = await listActiveJobs();
+  if (active.some((job) => job.kind === "portrait" && job.status === "queued")) return false;
+  await enqueueJob({ kind: "portrait", run_after: ahead() });
+  return true;
+}
+
+/** Writes the first weeks of the opportunity the member picked. */
+export async function enqueueLaunchPlan(opportunityId: string): Promise<boolean> {
+  const active = await listActiveJobs();
+  const duplicate = active.some(
+    (job) => job.kind === "launch_plan" && job.opportunity_id === opportunityId,
+  );
+  if (duplicate) return false;
+  await enqueueJob({ kind: "launch_plan", opportunity_id: opportunityId, run_after: ahead() });
+  return true;
+}

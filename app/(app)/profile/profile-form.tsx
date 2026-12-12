@@ -755,28 +755,23 @@ export function ProfileForm({
           <Box tight>
             <div className="mb-1">
               <h2 className="h3">Email</h2>
-              <p className="sm mt-0.5">No daily email and no quota.</p>
+              <p className="sm mt-0.5">One email a day at most, with one thing in it.</p>
             </div>
             <SwitchRow
               id="email-opportunity"
               name="email_opportunity"
-              title="Tell me when an opportunity is ready"
+              title="The daily email: one opportunity to react to, or the one thing to do today"
               defaultChecked={profile.email_opportunity}
-            />
-            <Divider />
-            <SwitchRow
-              id="email-contact"
-              name="email_contact"
-              title="Tell me when a contact is ready to send"
-              defaultChecked={profile.email_contact}
             />
             <Divider />
             <SwitchRow
               id="email-sunday"
               name="email_sunday"
-              title="Sunday summary"
+              title="Sunday summary, with what to tell your group"
               defaultChecked={profile.email_sunday}
             />
+            {/* Kept as it is stored: the daily email carries what this one used to. */}
+            {profile.email_contact ? <input type="hidden" name="email_contact" value="on" /> : null}
             {!emailOn ? (
               <p className="sm mt-1 border-t border-line pt-3">
                 Email is not connected yet. These apply once it is.

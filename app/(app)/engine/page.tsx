@@ -4,17 +4,22 @@ import { ChevronRight } from "lucide-react";
 import { LocalTime } from "@/components/local-time";
 import { moneyCents, PageHeader, Pill, Stat, type Tone } from "@/components/ui";
 import { listMembers, requireMember } from "@/lib/auth";
+import { config, emailEnabled } from "@/lib/config";
 import {
+  countReactions,
   getEngineGlance,
+  getJourney,
   getProfile,
   getSettings,
   listJobs,
   listOpenQuestions,
   listUsageSince,
 } from "@/lib/db";
+import { viewJourney } from "@/lib/journey";
 import { LANES, ROUTES, type Job, type JobKind, type Member, type Route } from "@/lib/types";
 import { LANE_LABEL, LANE_LINE, ROUTE_LABEL } from "@/lib/vocab";
 import { Access } from "./access";
+import { ClearRehearsal, EmailStatus, OutOfScope } from "./admin-tools";
 import { Controls } from "./controls";
 import {
   countMovedOffWeb,
@@ -48,6 +53,8 @@ const JOB_KIND_LABEL: Record<JobKind, string> = {
   dossier: "Dossier",
   question: "Open question",
   contact_kit: "Contact kit",
+  portrait: "What you want",
+  launch_plan: "First weeks of the one picked",
 };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -210,21 +217,35 @@ export default async function EnginePage() {
   const member = await requireMember();
   const isAdmin = member.role === "admin";
 
-  const [opportunities, dropped, usage, openQuestions, moved, budget, glance, stored, settings] =
-    await Promise.all([
-      safe("opportunities", listEngineOpportunities, [] as EngineOpportunity[]),
-      safe("dropped by rules", () => listDroppedByRules(20), {
-        rows: [] as DroppedByRule[],
-        total: 0,
-      }),
-      safe("usage", () => listUsageSince(daysAgoIso(30)), []),
-      safe("open questions", listOpenQuestions, []),
-      safe("moved questions", () => countMovedOffWeb(daysAgoIso(7)), 0),
-      readBudget(),
-      getEngineGlance(),
-      getProfile(),
-      getSettings(),
-    ]);
+  const [
+    opportunities,
+    dropped,
+    usage,
+    openQuestions,
+    moved,
+    budget,
+    glance,
+    stored,
+    settings,
+    journey,
+    reactionCount,
+  ] = await Promise.all([
+    safe("opportunities", listEngineOpportunities, [] as EngineOpportunity[]),
+    safe("dropped by rules", () => listDroppedByRules(20), {
+      rows: [] as DroppedByRule[],
+      total: 0,
+    }),
+    safe("usage", () => listUsageSince(daysAgoIso(30)), []),
+    safe("open questions", listOpenQuestions, []),
+    safe("moved questions", () => countMovedOffWeb(daysAgoIso(7)), 0),
+    readBudget(),
+    getEngineGlance(),
+    getProfile(),
+    getSettings(),
+    getJourney(),
+    safe("reactions", countReactions, 0),
+  ]);
+  const view = viewJourney(journey);
   const [jobs, members] = isAdmin
     ? await Promise.all([
         safe("jobs", () => listJobs({ limit: 20 }), [] as Job[]),
@@ -258,7 +279,15 @@ export default async function EnginePage() {
     "This month's budget is used up. Research starts again next month."
   ) : glance.state === "working" ? (
     "A round is running now."
-  ) : null;
+  ) : view.phase === "test" ? (
+    "No new ideas now. Each night it searches the open questions of your finalists and prepares your contacts."
+  ) : view.phase === "commit" || view.phase === "done" ? (
+    "It works only on the one you picked."
+  ) : view.phase === "explore" && !view.scouting ? (
+    `The search for new ideas ended on day ${view.exploreDays}. It starts again only if you keep looking.`
+  ) : (
+    "It runs every night. It keeps a few opportunities waiting for your reaction and looks for more as you react."
+  );
 
   const memberRows: MemberRow[] = members.map((m) => ({
     id: m.id,
@@ -542,6 +571,30 @@ export default async function EnginePage() {
 
           <Section title="Access" sub="Who can enter, and who gets the emails.">
             <Access members={memberRows} selfId={member.id} />
+          </Section>
+
+          <Section title="Email" sub="The daily email and the Sunday summary.">
+            <EmailStatus
+              connected={emailEnabled()}
+              from={config.emailFrom}
+              recipients={members
+                .filter((m) => m.receives_email && m.email.includes("@"))
+                .map((m) => m.name || m.email)}
+            />
+          </Section>
+
+          <Section
+            title="Out of scope"
+            sub="Kinds of business the engine never brings on its own. The member does not see this list. A lead they type in themselves is still researched."
+          >
+            <OutOfScope items={settings.never_propose} />
+          </Section>
+
+          <Section
+            title="Rehearsal"
+            sub="Try the whole flow before the member starts, then clear it so they begin clean."
+          >
+            <ClearRehearsal reactions={reactionCount} started={view.started} />
           </Section>
         </>
       ) : null}

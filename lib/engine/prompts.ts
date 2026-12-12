@@ -1,13 +1,17 @@
 import "server-only";
+import { JOURNEY_DAYS, type JourneyView } from "@/lib/journey";
 import {
   LANES,
   type Card,
   type Dossier,
+  type Journey,
   type Lane,
   type Lead,
   type Opportunity,
+  type Portrait,
   type Profile,
   type Question,
+  type Reaction,
 } from "@/lib/types";
 import {
   BACKING_LABEL,
@@ -258,9 +262,11 @@ function briefLine(o: OpportunityBrief): string {
       : o.status === "rejected"
         ? `dropped by the engine${o.rejected_reason ? `: "${o.rejected_reason}"` : ""}`
         : o.status === "working"
-          ? "the member is working on it"
+          ? "a finalist of the member"
           : o.status === "ready"
-            ? "already shown"
+            ? o.kept
+              ? "shown, and the member kept it"
+              : "already shown"
             : "already in research";
   return `- ${o.title}${tags ? ` [${tags}]` : ""} (${state})`;
 }
@@ -382,7 +388,7 @@ How to work, with about 8 searches:
 6. Fill in the work (to start, a normal week, when it breaks, two weeks away, to grow) and what it costs to try. "Not known" is a valid answer.
 7. Check what you found against every deal-breaker and every preference in the profile, and fill in rules.breaks and rules.bends. List only what the evidence shows.
 8. Write the open questions (three to six), each with its route, ordered by what could rule the opportunity out: the economics of the path first, then whether it runs without the owner, then access. Use the web route only when a search could plausibly answer it. When the two-weeks-away verdict is unknown, one of the questions asks it.
-9. Write contact_kit for the first question in your list whose route is operator or commercial: who to contact (a kind of firm or person, not invented names), up to three questions word for word, a short first message in the member's voice that does not overclaim, and which answer would move it forward or rule it out. Null when no question needs a contact.
+9. Write contact_kit for the first question in your list whose route is operator or commercial: who to contact (a kind of firm or person, not invented names), up to three questions word for word, a short first message in the member's voice that does not overclaim, which answer would move it forward or rule it out, and intro_ask: one or two sentences the member can say to the owners in their peer group or to their clients to be introduced to that kind of person. Null when no question needs a contact.
 10. Anything that leans on contacts or facts the profile marks as not confirmed is "to_confirm", and "your access" is to_confirm when the way in rests on them.
 
 Use outcome "reject", with the reason in one sentence, when:
@@ -534,6 +540,197 @@ Write:
 - what_to_ask: up to three questions, word for word, the decisive one first. Ask for facts about what happened (what was paid, how many clients, how the owner's week goes), not for opinions.
 - message_draft: a short first message in the member's voice, three or four sentences. It says in general terms who they are and why they are writing, and asks the first question. It does not overclaim, does not promise deals or volume, and does not mention research tools or AI.
 - moves_forward: which answer would move this forward and which would rule it out, with the number that decides when there is one (for example the volume the path to the yearly goal needs).
+- intro_ask: one or two sentences the member can say or send to people they already know (the owners in their peer group, their clients) to be introduced to this kind of contact. A warm introduction beats a cold message. It names the kind of person and says the member has a few questions for them. Empty when an introduction makes no sense.
 
 When you are done, call submit_contact.`;
+}
+
+// ---------- what the reactions show (context for every session) ----------
+
+const REACTION_VERB: Record<Reaction["kind"], string> = {
+  keep: "KEPT",
+  pass: "PASSED ON",
+  finalist: "MADE A FINALIST",
+  chosen: "PICKED AS THE ONE",
+  note: "NOTE ON",
+  answer: "ANSWERED",
+  correction: "CORRECTED THE PORTRAIT",
+};
+
+/** One reaction as a line of plain text. `label` is the opportunity's title, when it has one. */
+function reactionLine(reaction: Reaction, label: string | null): string {
+  const said = [
+    reaction.reasons.length > 0 ? reaction.reasons.join("; ") : "",
+    reaction.line ? `"${reaction.line}"` : "",
+  ]
+    .filter(Boolean)
+    .join(". ");
+  const when = reaction.day ? ` (day ${reaction.day})` : "";
+  if (reaction.kind === "answer") {
+    return `- ANSWERED${when} "${reaction.question ?? "a question"}": ${said || "no text"}`;
+  }
+  if (reaction.kind === "correction") {
+    return `- CORRECTED THE PORTRAIT${when}: ${said || "no text"}`;
+  }
+  const what = label ? `"${label}"` : "an opportunity that is gone";
+  return `- ${REACTION_VERB[reaction.kind]}${when} ${what}${said ? `: ${said}` : ""}`;
+}
+
+/** The reactions, newest first, as lines. Shared by the context block and the portrait task. */
+export function reactionLines(reactions: Reaction[], titles: Map<string, string>): string {
+  return reactions
+    .map((r) => reactionLine(r, r.opportunity_id ? (titles.get(r.opportunity_id) ?? null) : null))
+    .join("\n");
+}
+
+/** What every session is told about the member's reactions. Empty when there are none. */
+export function learnedBlock(input: {
+  portrait: Portrait;
+  reactions: Reaction[];
+  titles: Map<string, string>;
+}): string {
+  if (input.reactions.length === 0) return "";
+  const portrait = input.portrait.text
+    ? `What they seem to want, written from their reactions${
+        input.portrait.approved_at ? " and confirmed by the member" : ", not confirmed by the member yet"
+      }:\n${input.portrait.text}\n\n`
+    : "";
+  return `# What the member's reactions show so far
+The member reacts to each opportunity: they keep it or pass on it, and say why. These reactions are the best evidence of what they want, better than the profile.
+${portrait}Their reactions, newest first, in their own words:
+${reactionLines(input.reactions, input.titles)}
+
+Use them. Bring more of what they keep and say why they kept it. Never bring a lead that repeats a reason they passed for. When two reactions pull against each other, the newer one counts more, and a correction counts most. Do not quote these lines back to the member and do not mention that you read them.`;
+}
+
+/** What every session is told about the 90 days. Empty before the clock starts. */
+export function journeyBlock(input: {
+  journey: Journey;
+  view: JourneyView;
+  finalists: string[];
+  chosen: string | null;
+}): string {
+  const { journey, view } = input;
+  if (!view.started) return "";
+  const action = journey.action
+    ? `By day ${JOURNEY_DAYS}, "taking action" means this to them: "${journey.action}".`
+    : `They have not said what "taking action" means to them by day ${JOURNEY_DAYS}.`;
+  const stage =
+    view.phase === "explore"
+      ? view.scouting
+        ? `Stage: explore. They react to about one opportunity a day. The search for new ideas ends on day ${view.exploreDays}, when they choose up to 3 finalists.`
+        : `Stage: explore, past its last day (day ${view.exploreDays}). The search for new ideas is over. They still have to choose up to 3 finalists from what they kept.`
+      : view.phase === "test"
+        ? `Stage: test. No new ideas are wanted. The finalists are:\n${input.finalists.map((t) => `  - ${t}`).join("\n") || "  - none listed"}\nEvery answer should help them choose one by day 60, through conversations with operators and with possible clients.`
+        : view.phase === "commit"
+          ? `Stage: start. They picked one: "${input.chosen ?? "not found"}". Everything now serves the first real step on it.`
+          : "They said they are taking action. The 90 days are closed.";
+  return `# Where the member is in their 90 days
+The member gave themselves ${JOURNEY_DAYS} days to pick one opportunity and be taking action on it. Today is day ${view.day}. ${view.daysLeft} days are left.
+${stage}
+${action}`;
+}
+
+// ---------- portrait ----------
+
+export function portraitPrompt(input: {
+  reactions: Reaction[];
+  titles: Map<string, string>;
+  /** The portrait as it stands, if there is one. */
+  current: Portrait;
+  /** Questions the member was already asked. */
+  asked: string[];
+}): string {
+  const few = input.reactions.length < 3;
+  const current = input.current.text
+    ? `The portrait as it stands (written from ${input.current.reactions} reactions):\n${input.current.text}`
+    : "There is no portrait yet. This is the first one.";
+  const asked = input.asked.length
+    ? input.asked.map((q) => `- ${q}`).join("\n")
+    : "None yet.";
+  return `# Task: write what the member wants, from their reactions
+
+No searching. The member could not say what they want in their next business when asked directly. What they can do is react to a concrete opportunity. Below is everything they have said so far: what they kept, what they passed on, the reasons they tapped and the lines they wrote. Each opportunity is named by its title.
+
+${reactionLines(input.reactions, input.titles)}
+
+${current}
+
+Write the portrait again from all of it:
+- text: one short paragraph, at most 90 words, addressed to the member as "you". Say what they seem to want and what they do not want, in terms of the shape of a business: how the money comes in, who the clients are and how many, how much it needs the owner, what the owner does in a normal week, what it costs to try. Do not describe industries and do not list the opportunities. Only what the reactions show: no guesses about their character and no advice. When two reactions pull against each other, say so in plain words instead of smoothing it over.
+- signals: three to six patterns, strongest first, each with the reactions it comes from. Name an opportunity by a short label of two to four words, not its full title.
+- question: one question whose answer would settle the biggest thing the reactions leave unclear. Make it concrete and answerable in one line. The best questions put two things they reacted to side by side ("You kept X and passed on Y, and both need a small team. What made X different?"). Do not repeat or rephrase a question from the list below. Null when nothing important is unclear.
+
+Rules:
+- A correction from the member outranks every pattern you see. If they said the portrait was wrong about something, the new text must reflect what they said.
+- A reason they tapped is a fact. A line they wrote is a fact. A pattern across them is your reading: write it as "you seem to", not as a verdict.
+- Do not flatter, do not encourage, do not tell them what to choose.
+${few ? "- There are fewer than three reactions. Keep the text to one or two sentences, say it is early, and give at most two signals." : ""}
+
+Questions the member was already asked:
+${asked}
+
+When you are done, call submit_portrait.`;
+}
+
+// ---------- launch plan ----------
+
+export function launchPrompt(input: {
+  opportunity: Opportunity;
+  questions: Question[];
+  knowledge: string[];
+  reactions: Reaction[];
+  journey: Journey;
+  view: JourneyView;
+}): string {
+  const { opportunity, view, journey } = input;
+  const questions = input.questions.length ? input.questions.map(questionLine).join("\n") : "None.";
+  const knowledge = input.knowledge.length
+    ? input.knowledge.map((k) => `- ${k}`).join("\n")
+    : "Nothing added.";
+  const said = input.reactions.length
+    ? reactionLines(input.reactions, new Map([[opportunity.id, opportunity.title]]))
+    : "Nothing yet.";
+  const check = opportunity.commercial_check;
+  const kit = opportunity.contact_kit;
+  const work = opportunity.dossier.work;
+  const cost = opportunity.dossier.try_cost;
+  return `# Task: write the first weeks of the one the member picked
+
+No searching. Use only what the dossier, the answers and the member's own notes already hold.
+
+${dossierSummary(opportunity)}
+To get it started: ${work.to_start || "Not known"}
+Money to test it: ${cost.to_test || "Not known"}. The most a test can lose: ${cost.most_you_can_lose || "Not known"}.
+Main difficulty: ${opportunity.card.main_difficulty || "Not known"}
+Commercial check so far: economics ${check.economics.verdict}, access ${check.access.verdict}, execution ${check.execution.verdict}, runs without you ${check.autonomy.verdict}.
+${kit ? `A contact is prepared: ${kit.who.replace(/[.\s]+$/, "")}. It has ${opportunity.contact_sent_at ? "been sent" : "not been sent yet"}.` : "No contact is prepared yet."}
+
+Open and answered questions:
+${questions}
+
+What the member says they know about this business:
+${knowledge}
+
+What the member said about this opportunity:
+${said}
+
+Today is day ${view.day} of ${JOURNEY_DAYS}, so ${view.daysLeft} days are left. ${
+    journey.action
+      ? `By day ${JOURNEY_DAYS}, "taking action" means this to them: "${journey.action}". The plan ends there.`
+      : `They have not said what "taking action" means to them, so the plan ends at a first payment or a signed commitment.`
+  }
+
+Write a plan for one person who still runs their current business and has a few hours a week for this:
+- this_week: three to five actions for the next seven days. Each starts with a verb, names who or what, and is small enough to finish in one sitting. The first one is a conversation with a real person: an operator or a possible client. When a contact is prepared and not sent, sending it is the first action.
+- weeks: what comes after, in two to four blocks that together run to day ${JOURNEY_DAYS}. Label each block with the days it covers. Each has one focus and two to four actions. Put the test that costs money only after the conversations that could rule it out.
+- first_payment: what the first payment or signed commitment would be, who it comes from, and the day it should have arrived by if this is working.
+- stop_if: two or three plain signs that say stop and go back to the other finalists. Tie them to the open questions that could rule it out.
+
+Rules:
+- Nothing that breaks a deal-breaker, and no spending above a limit the profile sets.
+- No invented names, prices or dates. Where a number is not known, the action is to find it out.
+- Do not promise an outcome. Do not say the plan will work.
+
+When you are done, call submit_launch_plan.`;
 }

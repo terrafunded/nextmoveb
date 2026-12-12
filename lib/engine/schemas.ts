@@ -9,7 +9,9 @@ import {
   INPUT_ORIGINS,
   LADDER_STATES,
   LANES,
+  LaunchPlanSchema,
   LeadSchema,
+  PortraitSchema,
   ROLE_TAGS,
   ROUTES,
   SourceSchema,
@@ -19,7 +21,9 @@ import {
   type ContactKit,
   type Dossier,
   type Lane,
+  type LaunchPlan,
   type Lead,
+  type Portrait,
   type Route,
   type Source,
 } from "@/lib/types";
@@ -356,8 +360,11 @@ const contactKitSchema: Json = {
       "A short first message in the member's voice. It says who they are in general terms and what they are asking. It does not overclaim, promise deals or mention this research tool.",
     ),
     moves_forward: str("What answer would move this forward, and what answer would rule it out."),
+    intro_ask: str(
+      "One or two sentences the member can say or send to people they already know (the owners in their peer group, their clients) to be introduced to this kind of contact. It names the kind of person and says the member has a few questions for them. No invented names. Empty when an introduction makes no sense.",
+    ),
   },
-  required: ["who", "what_to_ask", "message_draft", "moves_forward"],
+  required: ["who", "what_to_ask", "message_draft", "moves_forward", "intro_ask"],
 };
 
 export const DOSSIER_TOOL: SubmitTool = {
@@ -448,9 +455,106 @@ export const CONTACT_TOOL: SubmitTool = {
   input_schema: {
     type: "object",
     properties: (contactKitSchema.properties ?? {}) as Json,
-    required: ["who", "what_to_ask", "message_draft", "moves_forward"],
+    required: ["who", "what_to_ask", "message_draft", "moves_forward", "intro_ask"],
   },
 };
+
+// ---------- portrait ----------
+
+export const PORTRAIT_TOOL: SubmitTool = {
+  name: "submit_portrait",
+  description: "Hand in what the member's reactions show about what they want. Call it once.",
+  input_schema: {
+    type: "object",
+    properties: {
+      text: str(
+        "One short paragraph, at most 90 words, addressed to the member as 'you'. What they seem to want and not want in their next business, in terms of its shape: how the money comes in, who the clients are, how much it needs them, what their week looks like. Only what the reactions show.",
+      ),
+      signals: arr(
+        "Three to six patterns, the strongest first. Fewer when there are few reactions.",
+        obj("One pattern.", {
+          pattern: str(
+            "One sentence addressed to the member, for example 'You pass on anything where many small clients each pay little.'",
+          ),
+          evidence: str(
+            "The reactions it comes from, in a few words, naming each opportunity by a short label, for example '2 passes: the payroll service and the inspection packages.'",
+          ),
+        }),
+      ),
+      question: nullableStr(
+        "One question for the member whose answer would settle the biggest thing the reactions leave unclear. Concrete, answerable in one line, and not asked before. Null when nothing important is unclear.",
+      ),
+    },
+    required: ["text", "signals", "question"],
+  },
+};
+
+export type PortraitSubmission = Pick<Portrait, "text" | "signals" | "question">;
+
+export function parsePortrait(output: unknown): PortraitSubmission {
+  const parsed = PortraitSchema.parse(output ?? {});
+  return {
+    text: parsed.text.slice(0, 900),
+    signals: parsed.signals
+      .filter((s) => s.pattern)
+      .slice(0, 6)
+      .map((s) => ({ pattern: s.pattern.slice(0, 240), evidence: s.evidence.slice(0, 240) })),
+    question: parsed.question ? parsed.question.slice(0, 300) : null,
+  };
+}
+
+// ---------- launch plan ----------
+
+export const LAUNCH_TOOL: SubmitTool = {
+  name: "submit_launch_plan",
+  description: "Hand in the first weeks of the opportunity the member picked. Call it once.",
+  input_schema: {
+    type: "object",
+    properties: {
+      this_week: arr(
+        "Three to five actions for the next seven days. Each starts with a verb and is small enough to finish in one sitting. The first one is a conversation with a real person.",
+        str("One action."),
+        { minItems: 3, maxItems: 5 },
+      ),
+      weeks: arr(
+        "What comes after the first week, in two to four blocks that end on the last day of the 90.",
+        obj("One block.", {
+          label: str("The days it covers, for example 'Days 8 to 21'."),
+          focus: str("What this block is for, in one sentence."),
+          actions: arr("Two to four actions.", str("One action, starting with a verb."), {
+            maxItems: 4,
+          }),
+        }),
+        { maxItems: 4 },
+      ),
+      first_payment: str(
+        "What the first payment or signed commitment would be, who it comes from, and the day of the 90 it should have arrived by if this is working. One or two sentences.",
+      ),
+      stop_if: arr(
+        "Two or three plain signs that say stop and go back to the other finalists.",
+        str("One sign, as a sentence."),
+        { maxItems: 3 },
+      ),
+    },
+    required: ["this_week", "weeks", "first_payment", "stop_if"],
+  },
+};
+
+export function parseLaunchPlan(output: unknown): LaunchPlan {
+  const parsed = LaunchPlanSchema.parse(output ?? {});
+  const clean = (items: string[], max: number) =>
+    items.map((item) => item.trim()).filter(Boolean).slice(0, max);
+  return {
+    this_week: clean(parsed.this_week, 5),
+    weeks: parsed.weeks
+      .filter((w) => w.label && (w.focus || w.actions.length > 0))
+      .slice(0, 4)
+      .map((w) => ({ label: w.label, focus: w.focus, actions: clean(w.actions, 4) })),
+    first_payment: parsed.first_payment,
+    stop_if: clean(parsed.stop_if, 3),
+    written_at: null,
+  };
+}
 
 // ---------- parsers ----------
 

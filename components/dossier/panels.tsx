@@ -64,16 +64,21 @@ function hostOf(url: string): string {
 export function DossierActions({
   opportunity,
   workingCount,
+  canChoose,
 }: {
   opportunity: Opportunity;
   workingCount: number;
+  /** True when the clock runs and nothing is picked yet. */
+  canChoose: boolean;
 }) {
   return (
     <DossierActionsBar
       id={opportunity.id}
       status={opportunity.status}
       stage={opportunity.stage}
+      kept={Boolean(opportunity.kept_at)}
       full={workingCount >= WORKING_LIMIT && opportunity.status !== "working"}
+      canChoose={canChoose}
       reviewAgain={Boolean(opportunity.new_evidence_note)}
     />
   );
@@ -224,7 +229,7 @@ export function ContactPanel({ opportunity }: { opportunity: Opportunity }) {
         <p className="sm">
           {opportunity.status === "working"
             ? "The engine is preparing your next contact. It will be here shortly."
-            : "Your next contact is prepared when you start working on this."}
+            : "Your next contact is prepared when you make this a finalist."}
         </p>
       </section>
     );
@@ -274,6 +279,20 @@ export function ContactPanel({ opportunity }: { opportunity: Opportunity }) {
       {kit.moves_forward ? (
         <Field label={CONTACT_KIT.moves_forward}>
           <p className={`${BODY} break-words`}>{kit.moves_forward}</p>
+        </Field>
+      ) : null}
+
+      {kit.intro_ask ? (
+        <Field label={CONTACT_KIT.intro_ask}>
+          <p className="sm">A warm introduction gets answered more often than a cold message.</p>
+          <blockquote
+            className={`${BODY} mt-0.5 rounded-lg border border-line2 p-3 break-words whitespace-pre-wrap`}
+          >
+            {kit.intro_ask}
+          </blockquote>
+          <div className="mt-1">
+            <CopyButton text={kit.intro_ask} label="Copy the ask" />
+          </div>
         </Field>
       ) : null}
 
@@ -390,7 +409,7 @@ export function CheckPanel({ opportunity }: { opportunity: Opportunity }) {
         <p className="sm">
           {opportunity.status === "set_aside"
             ? "Bring it back to run the check."
-            : "Start working on this to run the check."}
+            : "Make it a finalist to run the check."}
         </p>
       ) : null}
     </section>
@@ -435,7 +454,7 @@ function MilestoneToggle({ id, n, done }: { id: string; n: number; done: boolean
 
 /**
  * The four milestones up to a first payment. `variant="market"` is the wider
- * card used on Working on, headed by the opportunity itself.
+ * card used on Finalists, headed by the opportunity itself.
  */
 export function MilestonesPanel({
   opportunity,

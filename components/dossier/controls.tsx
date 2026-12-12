@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { useFormStatus } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import {
   answerQuestionAction,
   bringBackAction,
@@ -10,52 +9,16 @@ import {
   startCheckAction,
   workOnAction,
 } from "@/app/(app)/actions";
+import { ChooseControl } from "@/components/journey/controls";
+import { ReactionForm } from "@/components/journey/reaction-form";
 import type { Stage, Status } from "@/lib/types";
 import { ACTIONS, CONTACT_KIT, NOT_FOR_ME_REASONS } from "@/lib/vocab";
+import { SubmitButton, afterAction } from "./form-bits";
 import { LIMIT_LINE, LINK_BUTTON } from "./shared";
 
+export { SubmitButton, afterAction };
+
 /** Small interactive pieces shared by the dossier panels and the cards. */
-
-type FormAction = (formData: FormData) => Promise<void>;
-
-/** Runs a server action from a form and then calls `after`, whatever the outcome. */
-export function afterAction(action: FormAction, after: () => void): FormAction {
-  return async (formData) => {
-    try {
-      await action(formData);
-    } finally {
-      after();
-    }
-  };
-}
-
-/** Submit button that knows when its form is being sent. */
-export function SubmitButton({
-  className = "btn bp",
-  style,
-  disabled,
-  pendingLabel,
-  children,
-}: {
-  className?: string;
-  style?: CSSProperties;
-  disabled?: boolean;
-  pendingLabel?: string;
-  children: ReactNode;
-}) {
-  const { pending } = useFormStatus();
-  return (
-    <button
-      type="submit"
-      className={className}
-      style={style}
-      disabled={disabled || pending}
-      aria-busy={pending || undefined}
-    >
-      {pending && pendingLabel ? pendingLabel : children}
-    </button>
-  );
-}
 
 // ---------- set aside ----------
 
@@ -172,21 +135,27 @@ export function DossierActionsBar({
   id,
   status,
   stage,
+  kept,
   full,
+  canChoose,
   reviewAgain,
 }: {
   id: string;
   status: Status;
   stage: Stage;
-  /** True when five are already in work and this one is not among them. */
+  /** True when the member already said "Keep it". */
+  kept: boolean;
+  /** True when three are already finalists and this one is not among them. */
   full: boolean;
+  /** True when the clock runs, this is a finalist and nothing is picked yet. */
+  canChoose: boolean;
   reviewAgain: boolean;
 }) {
-  const [open, setOpen] = useState<"aside" | "know" | null>(null);
+  const [open, setOpen] = useState<"keep" | "aside" | "know" | null>(null);
   const [sent, setSent] = useState(false);
   const here = `/opportunities/${id}`;
   const canStartCheck = stage === "lead" || stage === "dossier";
-  const toggle = (panel: "aside" | "know") => {
+  const toggle = (panel: "keep" | "aside" | "know") => {
     setSent(false);
     setOpen((current) => (current === panel ? null : panel));
   };
@@ -194,22 +163,25 @@ export function DossierActionsBar({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
+        {status === "ready" && !kept ? (
+          <button
+            type="button"
+            className="btn bp"
+            aria-expanded={open === "keep"}
+            onClick={() => toggle("keep")}
+          >
+            {ACTIONS.keep}
+          </button>
+        ) : null}
+
         {status === "ready" ? (
-          <>
-            <form action={workOnAction}>
-              <input type="hidden" name="id" value={id} />
-              <input type="hidden" name="next" value={here} />
-              <SubmitButton className="btn bp" disabled={full} pendingLabel="Starting">
-                {ACTIONS.work}
-              </SubmitButton>
-            </form>
-            <form action={startCheckAction}>
-              <input type="hidden" name="id" value={id} />
-              <SubmitButton className="btn bs" disabled={full} pendingLabel="Starting">
-                {ACTIONS.start_check}
-              </SubmitButton>
-            </form>
-          </>
+          <form action={workOnAction}>
+            <input type="hidden" name="id" value={id} />
+            <input type="hidden" name="next" value={here} />
+            <SubmitButton className={kept ? "btn bp" : "btn bs"} disabled={full} pendingLabel="Saving">
+              {ACTIONS.work}
+            </SubmitButton>
+          </form>
         ) : null}
 
         {status === "working" && canStartCheck ? (
@@ -237,7 +209,7 @@ export function DossierActionsBar({
             aria-expanded={open === "aside"}
             onClick={() => toggle("aside")}
           >
-            {ACTIONS.set_aside}
+            {status === "ready" && !kept ? ACTIONS.not_for_me : ACTIONS.set_aside}
           </button>
         ) : null}
 
@@ -251,8 +223,18 @@ export function DossierActionsBar({
         </button>
       </div>
 
+      {status === "working" && canChoose ? <ChooseControl id={id} className="btn bs" /> : null}
       {full && status === "ready" ? <p className="sm">{LIMIT_LINE}</p> : null}
-      {open === "aside" ? <SetAsideForm id={id} onClose={() => setOpen(null)} /> : null}
+      {open === "keep" ? (
+        <ReactionForm id={id} verdict="keep" next={here} onClose={() => setOpen(null)} />
+      ) : null}
+      {open === "aside" ? (
+        status === "ready" && !kept ? (
+          <ReactionForm id={id} verdict="pass" next="/opportunities" onClose={() => setOpen(null)} />
+        ) : (
+          <SetAsideForm id={id} onClose={() => setOpen(null)} />
+        )
+      ) : null}
       {open === "know" ? (
         <KnowForm
           id={id}
@@ -357,7 +339,7 @@ function legacyCopy(text: string): boolean {
 }
 
 /** "Copy message". Says "Copied" for two seconds. */
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label = CONTACT_KIT.copy }: { text: string; label?: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -388,7 +370,7 @@ export function CopyButton({ text }: { text: string }) {
           ? "Copied"
           : state === "failed"
             ? "Select the text to copy it"
-            : CONTACT_KIT.copy}
+            : label}
       </span>
     </button>
   );

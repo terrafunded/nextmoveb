@@ -1,14 +1,19 @@
 # Next Move B
 
-A private research workspace. Every night an engine looks for concrete business
-niches, builds a dossier for each one (who does what, what is known about the
-money, what is still open) and shows it as soon as it is ready.
+A private workspace for one decision: which business to start next. The member
+has 90 days. An engine looks for concrete niches and builds a dossier for each
+one; the member reacts to one at a time, the engine learns what they want from
+their reasons, and the clock moves them from exploring to testing up to three
+finalists to starting one.
 
 ## Stack
 
 - Next.js 16 (App Router), React 19, TypeScript, Tailwind 4. Hosted on Vercel.
 - Postgres on Supabase. Tables are prefixed `nm_` and are read only from the
-  server with the service role (`lib/supabase.ts`). The schema is in `sql/`.
+  server with the service role (`lib/supabase.ts`). The schema is in `sql/`,
+  applied in order.
+- Three scheduled routes (`vercel.json`): the nightly plan, the worker every
+  five minutes, and the daily email at 14:00 UTC.
 - Research runs on the Anthropic API with web search (`lib/engine/`).
 - Sign-in is by user name and password (only a salted hash is stored, with a lockout after wrong tries) or by a personal access link; sessions live in the database (`lib/auth.ts`).
 
@@ -19,7 +24,7 @@ money, what is still open) and shows it as soon as it is ready.
 | `ANTHROPIC_KEY` | yes | Anthropic API key for the research engine |
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | Service role (or secret) key of the Supabase project |
 | `CRON_SECRET` | yes | Random string. Vercel sends it to the cron routes |
-| `RESEND_API_KEY` | no | Turns on email (new opportunity, contact ready, Sunday summary, sign-in links) |
+| `RESEND_API_KEY` | no | Turns on email (the daily email and the Sunday summary) |
 | `EMAIL_FROM` | no | Sender, for example `Next Move B <updates@example.com>` |
 | `SUPABASE_URL` | no | Overrides the project URL set in `lib/config.ts` |
 | `APP_URL` | no | Public address used in links. Defaults to the production domain |

@@ -8,6 +8,7 @@ import {
   addPersonAction,
   newLinkAction,
   removeMemberAction,
+  setMemberEmailAction,
   setMemberEmailsAction,
 } from "./actions";
 import type { LinkState, MemberRow, NoteState } from "./state";
@@ -99,6 +100,54 @@ function EmailSwitch({ member }: { member: MemberRow }) {
   );
 }
 
+/** The address a member gets email at. Someone who signs in with a user name may have none yet. */
+function EmailField({ member }: { member: MemberRow }) {
+  const [state, action, pending] = useActionState(setMemberEmailAction, NO_NOTE);
+  const [editing, setEditing] = useState(false);
+  if (member.email && !editing) {
+    return (
+      <p className="sm flex flex-wrap items-center gap-x-3 gap-y-1 break-all">
+        {member.email}
+        <button
+          type="button"
+          className="border-0 bg-transparent p-0 text-[13px] font-semibold text-brandtx"
+          onClick={() => setEditing(true)}
+        >
+          Change
+        </button>
+        {state.note ? <span role="status">{state.note}</span> : null}
+      </p>
+    );
+  }
+  return (
+    <form action={action} className="mt-1 flex flex-wrap items-center gap-2">
+      <input type="hidden" name="member_id" value={member.id} />
+      <label className="min-w-0 flex-1 basis-[200px]">
+        <span className="sr-only">Email of {member.name || "this person"}</span>
+        <input
+          className="field"
+          style={{ minHeight: 40, fontSize: 14 }}
+          type="email"
+          name="email"
+          autoComplete="off"
+          autoCapitalize="none"
+          placeholder={member.email ? member.email : "No email yet. Add it to send them the emails."}
+          defaultValue={state.error ? (state.value ?? "") : member.email}
+          required
+        />
+      </label>
+      <button type="submit" className="btn bs sm-btn" style={{ minHeight: 40 }} disabled={pending}>
+        {pending ? "Saving" : "Save email"}
+      </button>
+      {state.error ? (
+        <span className="sm" role="alert" style={{ color: "#F26D6D" }}>
+          {state.error}
+        </span>
+      ) : null}
+    </form>
+  );
+}
+
 /** Who can enter, their links, and who gets email. Admins only. */
 export function Access({ members, selfId }: { members: MemberRow[]; selfId: string }) {
   const [linkState, linkAction, linking] = useActionState(newLinkAction, NO_LINK);
@@ -127,7 +176,7 @@ export function Access({ members, selfId }: { members: MemberRow[]; selfId: stri
                   </Pill>
                   {member.id === selfId ? <span className="sm">You</span> : null}
                 </div>
-                <p className="sm break-all">{member.email}</p>
+                <EmailField key={member.email} member={member} />
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <EmailSwitch member={member} />

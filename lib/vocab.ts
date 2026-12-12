@@ -21,7 +21,7 @@ export const APP_NAME = "Next Move B";
 
 export const NAV = {
   opportunities: "Opportunities",
-  working: "Working on",
+  working: "Finalists",
   profile: "My profile",
   engine: "Engine",
 } as const;
@@ -126,8 +126,6 @@ export const SCENARIO_FOOTER = "A scenario is arithmetic with visible inputs. It
 export const SAME_MECHANISM_NOTE =
   "Same mechanism as another one here. Shown anyway: it stands on its own.";
 export const NEW_CATEGORY_PILL = "New category · found by the engine";
-export const NO_QUOTA_NOTE =
-  "An opportunity shows up as soon as its dossier is ready. No quota and no minimum number.";
 
 export const WHO_DOES_WHAT = {
   you_would: "You would",
@@ -276,12 +274,31 @@ export const CONTACT_KIT = {
   what_to_ask: "What to ask",
   message_draft: "Message draft",
   moves_forward: "What moves it forward",
+  intro_ask: "Ask your group for an introduction",
   copy: "Copy message",
   mark_sent: "Mark as sent",
 } as const;
 
+export const JOURNEY = {
+  title: "Your 90 days",
+  not_started: "The clock has not started",
+  start: "Start my 90 days",
+  action_label: "By day 90, taking action means",
+  finalists: "These are my finalists",
+  extend: "Keep looking 10 more days",
+  choose: "This is the one",
+  done: "I am taking action",
+  portrait_title: "What you want",
+  portrait_sub: "Written from what you kept and what you passed on. It changes as you react.",
+  portrait_yes: "This sounds like me",
+  portrait_no: "Not quite",
+  list_title: "Your list",
+  next_up: "Next up",
+} as const;
+
 export const ACTIONS = {
-  work: "Work on this",
+  work: "Make it a finalist",
+  keep: "Keep it",
   open_dossier: "Open the dossier",
   not_for_me: "Not for me",
   start_check: "Start a commercial check",
@@ -297,7 +314,27 @@ export const NOT_FOR_ME_REASONS = [
   "Needs expensive equipment",
   "Too much debt or capital",
   "Too close to what I do now",
+  "Too many small clients",
+  "The math needs too much volume",
   "Doesn't excite me",
+] as const;
+
+/** What pulls the member to an opportunity they keep. One tap each, more than one allowed. */
+export const KEEP_REASONS = [
+  "Runs without me",
+  "A few big clients, not many small ones",
+  "Money comes back every month",
+  "Uses what I already know",
+  "People I know would buy it",
+  "Cheap to test",
+  "I would enjoy the work",
+] as const;
+
+/** Ways the member can say what taking action means by day 90. They can write their own. */
+export const ACTION_EXAMPLES = [
+  "A first client is paying me",
+  "A signed agreement with a partner or a first client",
+  "10 sales conversations done and a price people said yes to",
 ] as const;
 
 /**
@@ -310,6 +347,7 @@ export const REASON_TO_RULE: Record<string, string> = {
   "Needs expensive equipment": "Expensive equipment that produces the revenue",
   "Too much debt or capital": "Heavy debt or a large amount of my own capital",
   "Too close to what I do now": "Work like my current business",
+  "Too many small clients": "Many small clients that each pay little",
 };
 
 /** How many set aside for the same reason before a rule is suggested. */

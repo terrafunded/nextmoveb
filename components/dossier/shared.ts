@@ -5,4 +5,4 @@ export const LINK_BUTTON =
   "inline-flex min-h-[44px] items-center gap-1.5 border-0 bg-transparent p-0 text-[13px] " +
   "font-semibold text-brandtx hover:text-[#7DBBFF] md:min-h-[32px]";
 
-export const LIMIT_LINE = "You already have 5 in work. Set one aside first.";
+export const LIMIT_LINE = "You already have 3 finalists. Set one aside first.";

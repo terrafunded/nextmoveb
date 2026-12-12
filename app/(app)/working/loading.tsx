@@ -4,7 +4,7 @@ export default function Loading() {
   return (
     <div className="page" aria-busy="true">
       <PageHeader
-        title="Working on"
+        title="Finalists"
         sub="Up to 5 at a time. Each one moves by evidence, then by what happens in the market."
       />
       <div className="card h-[132px] animate-pulse" />

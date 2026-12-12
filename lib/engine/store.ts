@@ -3,7 +3,7 @@ import { db, must } from "@/lib/supabase";
 import { LANES, type JobKind, type Lane, type Status } from "@/lib/types";
 
 /**
- * Queries only the engine needs. Column names come from sql/001_nm_schema.sql.
+ * Queries only the engine needs. Column names come from the files in sql/.
  */
 
 /** The "night" a piece of work belongs to: the UTC date, YYYY-MM-DD. */
@@ -86,6 +86,8 @@ export type OpportunityBrief = {
   lane: Lane | null;
   status: Status;
   origin: "engine" | "member";
+  /** True when the member said "Keep it". */
+  kept: boolean;
   set_aside_reason: string | null;
   rejected_reason: string | null;
   created_at: string;
@@ -97,14 +99,16 @@ export async function listOpportunityBriefs(): Promise<OpportunityBrief[]> {
     await db()
       .from("nm_opportunities")
       .select(
-        "id, title, mechanism, industry, status, origin, set_aside_reason, rejected_reason, created_at, lane:lead->>lane",
+        "id, title, mechanism, industry, status, origin, kept_at, set_aside_reason, rejected_reason, created_at, lane:lead->>lane",
       )
       .order("created_at", { ascending: true })
       .limit(1000),
     "list opportunity briefs",
   );
-  return ((rows ?? []) as unknown as (Omit<OpportunityBrief, "lane"> & { lane: unknown })[]).map((row) => ({
+  type Row = Omit<OpportunityBrief, "lane" | "kept"> & { lane: unknown; kept_at: string | null };
+  return ((rows ?? []) as unknown as Row[]).map(({ kept_at, ...row }) => ({
     ...row,
+    kept: Boolean(kept_at),
     lane: (LANES as readonly unknown[]).includes(row.lane) ? (row.lane as Lane) : null,
   }));
 }

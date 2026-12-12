@@ -10,6 +10,7 @@ import {
   NotesPanel,
   QuestionsPanel,
 } from "@/components/dossier/panels";
+import { SaidPanel } from "@/components/journey/said";
 import { LocalTime } from "@/components/local-time";
 import {
   Effort,
@@ -29,12 +30,15 @@ import { Pill } from "@/components/ui";
 import { requireMember } from "@/lib/auth";
 import {
   countOpportunities,
+  getJourney,
   getOpportunity,
   getProfile,
   listNotes,
   listQuestions,
+  listReactions,
   updateOpportunity,
 } from "@/lib/db";
+import { viewJourney } from "@/lib/journey";
 import { NEW_CATEGORY_PILL, STAGE_LABEL } from "@/lib/vocab";
 
 export const metadata = { title: "Dossier" };
@@ -45,12 +49,16 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
   const opportunity = await getOpportunity(id);
   if (!opportunity || opportunity.status === "rejected") notFound();
 
-  const [questions, notes, counts, stored] = await Promise.all([
+  const [questions, notes, counts, stored, reactions, journey] = await Promise.all([
     listQuestions(opportunity.id),
     listNotes(opportunity.id),
     countOpportunities(),
     getProfile(),
+    listReactions({ opportunityId: opportunity.id, limit: 40 }),
+    getJourney(),
   ]);
+  const view = viewJourney(journey);
+  const isTheOne = journey.chosen_id === opportunity.id;
 
   const researching = opportunity.status === "researching";
 
@@ -78,7 +86,7 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
           className="inline-flex min-h-[44px] items-center gap-1.5 text-[13px] font-semibold"
         >
           <ArrowLeft size={16} strokeWidth={1.75} aria-hidden />
-          {backToWorking ? "Back to Working on" : "Back to Opportunities"}
+          {backToWorking ? "Back to Finalists" : "Back to Opportunities"}
         </Link>
       </div>
 
@@ -90,6 +98,13 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
             {opportunity.industry ? <IndustryPill>{opportunity.industry}</IndustryPill> : null}
             <Pill tone="blue">{STAGE_LABEL[opportunity.stage]}</Pill>
             {opportunity.new_mechanism ? <Pill tone="blueLine">{NEW_CATEGORY_PILL}</Pill> : null}
+            {isTheOne ? (
+              <Pill tone="green">The one you picked</Pill>
+            ) : opportunity.status === "working" ? (
+              <Pill tone="green">Finalist</Pill>
+            ) : opportunity.status === "ready" && opportunity.kept_at ? (
+              <Pill tone="blue">On your list</Pill>
+            ) : null}
             {setAside ? <Pill tone="amber">Set aside</Pill> : null}
           </div>
           <h1 className="m-0 text-[24px] leading-[30px] font-bold tracking-[-0.02em] break-words md:text-[30px] md:leading-9">
@@ -109,7 +124,11 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
           ) : null}
         </div>
         {researching ? null : (
-          <DossierActions opportunity={opportunity} workingCount={counts.working} />
+          <DossierActions
+            opportunity={opportunity}
+            workingCount={counts.working}
+            canChoose={view.started && !journey.chosen_id}
+          />
         )}
       </div>
 
@@ -147,6 +166,7 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
                 fit={rulesOf(opportunity)}
                 ladder={dossier.evidence_ladder}
               />
+              <SaidPanel opportunity={opportunity} reactions={reactions} />
               <QuestionsPanel opportunity={opportunity} questions={questions} />
               <ContactPanel opportunity={opportunity} />
               <CheckPanel opportunity={opportunity} />

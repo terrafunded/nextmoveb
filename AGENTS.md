@@ -19,7 +19,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 ## Project rules
 
 - The product spec lives in `docs/BUILD.md`. Interface wording comes from `lib/vocab.ts`; data shapes from `lib/types.ts`.
-- Tables and columns are defined in `sql/001_nm_schema.sql`. Never write a query that names a column that is not in that file. Screens read and write through `lib/db.ts`.
+- Tables and columns are defined in the files in `sql/`, applied in order. Never write a query that names a column that is not in those files. Screens read and write through `lib/db.ts`.
 - All data access is server-side with the service role (`lib/supabase.ts`). Nothing in the browser talks to the database.
 - Every page and every server action starts with `requireMember()` (or `requireAdmin()`).
 - The repo is public: no secrets, no personal names, no real people's data in code, comments or commit messages.

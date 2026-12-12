@@ -6,9 +6,38 @@ The member wants to clear a yearly figure consistently, with a business that
 keeps earning when they step away: no expensive equipment, no heavy debt, few
 employees, remote if possible. The engine looks for concrete niches and builds
 a dossier for each one that says who does what, who pays and why, the path to
-the yearly goal, what the owner's week looks like and what is still open. An
-opportunity appears when its dossier is ready. There are no batches, no quotas
-and no scores.
+the yearly goal, what the owner's week looks like and what is still open.
+There are no batches, no quotas and no scores.
+
+The member's problem is not a lack of ideas. It is deciding. So the product is
+a clock of 90 days that ends with one opportunity picked and a first real step
+taken on it, and everything else serves that.
+
+## The 90 days
+
+| Stage | Days | The member | The engine | To move on |
+|---|---|---|---|---|
+| Explore | 1 to 30 | Reacts to one opportunity at a time: Keep it or Not for me, with reasons | Looks for new niches in three lanes, and keeps a few waiting | Up to 3 finalists confirmed |
+| Test | to day 60 | Talks to an operator and to possible clients of each finalist | Brings no new ideas. Searches the finalists' open questions, prepares contacts | One picked |
+| Start | to day 90 | Takes the first step that costs money or a commitment | Writes the first weeks of the one picked | "I am taking action" |
+
+- The clock lives in `nm_settings` under `journey` (`lib/types.ts`, `JourneySchema`).
+  `lib/journey.ts` turns it into the day, the stage and what is due. The stage
+  moves when the member acts, not when the calendar says so; the calendar only
+  shows whether they are late.
+- The member starts the clock and says, in their words, what "taking action"
+  means on day 90. That sentence is where the plan of the last stage ends.
+- Day 30 is the cut that matters: a feed that never stops is a reason to keep
+  looking. The member can ask for 10 more days, up to day 50. Day 90 does not move.
+- Every reaction is a row in `nm_reactions`: keep, pass, finalist, chosen, note,
+  answer, correction, with the reasons tapped and a line in the member's words.
+- "What you want" (`nm_settings`, `portrait`) is a paragraph the engine writes
+  from the reactions and rewrites as they come. It asks one question at a time.
+  The member says "This sounds like me" or corrects it in a line, and a
+  correction outranks every pattern.
+- Every research session reads the reactions and the stage (`lib/engine/context.ts`).
+- One email a day at most (`lib/email/daily.ts`): a card to react to, the next
+  step on a finalist, or the week's actions on the one picked.
 
 ## Rules of the product
 
@@ -29,9 +58,10 @@ and no scores.
    breaks a deal-breaker and says which; it shows what bends a preference. A
    limit the member has not set is never assumed: the engine asks.
 7. Each round brings leads from three lanes so they contrast: what the member
-   already knows without the heavy operation, new and digital, and backed by an
-   asset. Reactions matter: when the same reason sets aside several
-   opportunities, the platform offers to turn it into a deal-breaker.
+   already knows without the heavy operation, new and digital, and a contrast
+   lane that is unlike anything shown so far, with little capital. Reactions
+   matter: when the same reason sets aside several opportunities, the platform
+   offers to turn it into a deal-breaker.
 8. Every open question has a route: Search the web, Ask the operator, You answer,
    Commercial check. Questions that could rule the opportunity out go first.
    After two nights with nothing new on the web the engine stops searching that
@@ -42,38 +72,51 @@ and no scores.
 11. The commercial check has four separate questions (economics, access,
     execution and getting paid, runs without you), each with its own verdict.
     Then four milestones up to a first payment.
-12. Up to five opportunities in work at a time. What is set aside keeps its
-    reason and can come back.
+12. Up to three finalists at a time. What is set aside keeps its reason and
+    can come back.
+13. The engine paces itself by the member: it stops building dossiers when
+    enough opportunities are waiting for a reaction, and starts again as they
+    react.
+14. The administrator can list kinds of business the engine never brings on its
+    own (`nm_settings`, `never_propose`). The member does not see that list, and
+    a lead they type in themselves is still researched.
 
 ## Where things are
 
 | Path | What |
 |---|---|
-| `lib/types.ts` | Shapes of card, dossier, contact kit, commercial check, profile, rows |
+| `lib/types.ts` | Shapes of card, dossier, contact kit, commercial check, profile, journey, portrait, launch plan, rows |
+| `lib/journey.ts` | The clock: day, stage, what is due. No database, shared by screens, emails and engine |
+| `lib/reacting-order.ts`, `lib/next-step.ts` | Which card comes next, and the one thing to do on a finalist |
 | `lib/vocab.ts` | Exact interface wording |
 | `lib/db.ts` | Reads and writes for the screens and the engine |
 | `lib/auth.ts` | Sign-in (user name and password, access links), sessions, members |
 | `lib/engine/` | Research: Anthropic client, prompts, jobs, planner. `index.ts` is its public surface |
-| `lib/email/` | Resend sender, templates, what gets emailed |
-| `app/(app)/actions.ts` | Everything a member can do to an opportunity |
-| `app/(app)/opportunities` | The list and the dossier |
-| `app/(app)/working` | Working on |
+| `lib/email/` | Resend sender, templates, the daily email, the Sunday summary |
+| `app/(app)/actions.ts` | Everything a member can do to an opportunity, reactions included |
+| `app/(app)/journey-actions.ts` | Starting the clock, moving between stages, the portrait |
+| `app/(app)/opportunities` | The home of the 90 days (clock, next card, list, portrait) and the dossier |
+| `app/(app)/working` | Finalists |
 | `app/(app)/profile` | My profile |
 | `app/(app)/engine` | Engine, a secondary view, plus access management for admins |
-| `app/api/cron/` | `nightly` plans the night, `work` runs one or more jobs from the queue |
+| `app/api/cron/` | `nightly` plans the night, `work` runs one or more jobs from the queue, `daily` sends the daily email |
+| `components/journey/` | The clock bar, the reaction form, the portrait, the lists of the 90 days |
 | `components/` | Shell, shared pills, interactive panels of the dossier |
 
 ## States
 
 - `status`: `researching` (lead, dossier not ready) → `ready` (shown in
-  Opportunities) → `working` → `set_aside`. `rejected` is a lead the engine
-  dropped; it is never shown.
+  Opportunities) → `working` (a finalist) → `set_aside`. `rejected` is a lead
+  the engine dropped; it is never shown.
+- `kept_at`: set when the member says "Keep it". A ready opportunity without
+  it is still waiting for a reaction.
 - `stage`: Lead → Dossier → Commercial check → In the market → Paid.
 
 ## Engine
 
-Jobs wait in `nm_jobs` (`scout`, `dossier`, `question`, `contact_kit`). The work
-route claims one at a time. Each call to the model is recorded in `nm_usage`
+Jobs wait in `nm_jobs` (`scout`, `dossier`, `question`, `contact_kit`,
+`portrait`, `launch_plan`). The last two use no web search and go ahead of the
+queue, because the member is waiting for them. The work route claims one at a time. Each call to the model is recorded in `nm_usage`
 with its tokens, searches and cost, and research stops for the month when the
 cap is reached. Sources shown in a dossier must be addresses that came back from
 the web search in that same session.

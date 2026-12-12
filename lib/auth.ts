@@ -309,6 +309,14 @@ export async function setMemberEmails(memberId: string, receives: boolean): Prom
   );
 }
 
+/** Sets or changes the address a member gets email at. */
+export async function setMemberEmail(memberId: string, email: string): Promise<void> {
+  must(
+    await db().from("nm_members").update({ email: email.trim().toLowerCase() }).eq("id", memberId),
+    "update member email",
+  );
+}
+
 /** Removes a member and, through the foreign keys, their links and sessions. */
 export async function removeMember(memberId: string): Promise<void> {
   must(await db().from("nm_members").delete().eq("id", memberId), "remove member");

@@ -1,17 +1,23 @@
 import "server-only";
 import {
   addEvent,
+  countReactions,
   createOpportunity,
+  getJourney,
   getOpportunity,
+  getPortrait,
   getProfile,
   getQuestion,
   getSettings,
   insertQuestions,
   listQuestions,
+  listReactions,
+  savePortrait,
   updateOpportunity,
   updateQuestion,
   type OpportunityPatch,
 } from "@/lib/db";
+import { viewJourney } from "@/lib/journey";
 import { LANES, type ContactKit, type Job, type Opportunity, type Question } from "@/lib/types";
 import { STOP_RULE_NIGHTS, stopRuleText } from "@/lib/vocab";
 import { runSession, urlsIn } from "./anthropic";
@@ -20,6 +26,8 @@ import {
   contactPrompt,
   dossierPrompt,
   lanePlan,
+  launchPrompt,
+  portraitPrompt,
   questionPrompt,
   refreshPrompt,
   scoutPrompt,
@@ -31,6 +39,8 @@ import {
   ANSWER_TOOL,
   CONTACT_TOOL,
   DOSSIER_TOOL,
+  LAUNCH_TOOL,
+  PORTRAIT_TOOL,
   REFRESH_TOOL,
   SCOUT_TOOL,
   breakReason,
@@ -38,7 +48,9 @@ import {
   parseAnswer,
   parseContact,
   parseDossier,
+  parseLaunchPlan,
   parseLeads,
+  parsePortrait,
   parseRefresh,
 } from "./schemas";
 import {
@@ -502,6 +514,120 @@ async function runContactKit(job: Job, budgetMs: number): Promise<JobResult> {
   return { contact_kit: true, question_id: target.id, cost_usd: session.cost_usd };
 }
 
+// ---------- portrait ----------
+
+/** The engine reads this many reactions for the portrait, newest first. */
+const PORTRAIT_READS = 120;
+
+async function runPortrait(job: Job, budgetMs: number): Promise<JobResult> {
+  const [{ profile }, reactions, current, total, briefs, context] = await Promise.all([
+    getProfile(),
+    listReactions({ limit: PORTRAIT_READS }),
+    getPortrait(),
+    countReactions(),
+    listOpportunityBriefs(),
+    engineContext(),
+  ]);
+  if (reactions.length === 0) return { skipped: "There are no reactions yet." };
+
+  const titles = new Map(briefs.map((o) => [o.id, o.title]));
+  const answered = reactions
+    .filter((r) => r.kind === "answer" && r.question)
+    .map((r) => r.question as string);
+  const asked = [...answered, ...(current.question ? [current.question] : [])];
+
+  const session = await runSession({
+    kind: "portrait",
+    jobId: job.id,
+    night: job.night ?? nightOf(),
+    // The reactions are in the task itself, so the context block would only repeat them.
+    system: systemPrompt(profile, { ...context, learned: "" }),
+    user: portraitPrompt({ reactions, titles, current, asked: [...new Set(asked)] }),
+    tool: PORTRAIT_TOOL,
+    maxSearches: 0,
+    maxTokens: 12000,
+    budgetMs,
+    validate: (output) => {
+      const parsed = parsePortrait(output);
+      const problems: string[] = [];
+      if (!parsed.text) problems.push("text is empty.");
+      if (parsed.signals.length === 0) problems.push("signals needs at least one pattern.");
+      return problems;
+    },
+  });
+
+  const parsed = parsePortrait(session.output);
+  const sameText = parsed.text.trim() === current.text.trim();
+  // A new question replaces the one that is waiting. Without a new one, the one
+  // that is waiting stays until the member answers it. Nothing is asked twice.
+  const fresh =
+    parsed.question && !asked.some((q) => sameTitle(q, parsed.question ?? "")) ? parsed.question : null;
+  const waiting =
+    current.question && !answered.some((q) => sameTitle(q, current.question ?? ""))
+      ? current.question
+      : null;
+  await savePortrait({
+    text: parsed.text,
+    signals: parsed.signals,
+    question: fresh ?? waiting,
+    reactions: total,
+    updated_at: nowIso(),
+    // A "yes" covers the text it was given for. New text needs a new one.
+    approved_at: sameText ? current.approved_at : null,
+  });
+  return { written: true, reactions: total, signals: parsed.signals.length, cost_usd: session.cost_usd };
+}
+
+// ---------- launch plan ----------
+
+async function runLaunchPlan(job: Job, budgetMs: number): Promise<JobResult> {
+  const opportunity = job.opportunity_id ? await getOpportunity(job.opportunity_id) : null;
+  if (!opportunity) return { skipped: "The opportunity no longer exists." };
+  const journey = await getJourney();
+  if (journey.chosen_id !== opportunity.id) {
+    return { skipped: "This is no longer the one the member picked." };
+  }
+  const [{ profile }, questions, knowledge, reactions, context] = await Promise.all([
+    getProfile(),
+    listQuestions(opportunity.id),
+    listKnowledgeNotes(opportunity.id),
+    listReactions({ opportunityId: opportunity.id, limit: 60 }),
+    engineContext(),
+  ]);
+
+  const session = await runSession({
+    kind: "launch_plan",
+    jobId: job.id,
+    night: job.night ?? nightOf(),
+    system: systemPrompt(profile, context),
+    user: launchPrompt({
+      opportunity,
+      questions,
+      knowledge,
+      reactions,
+      journey,
+      view: viewJourney(journey),
+    }),
+    tool: LAUNCH_TOOL,
+    maxSearches: 0,
+    maxTokens: 14000,
+    budgetMs,
+    validate: (output) => {
+      const plan = parseLaunchPlan(output);
+      const problems: string[] = [];
+      if (plan.this_week.length < 3) problems.push("this_week needs three to five actions.");
+      if (plan.weeks.length === 0) problems.push("weeks needs at least one block after the first week.");
+      if (!plan.first_payment) problems.push("first_payment is empty.");
+      if (plan.stop_if.length === 0) problems.push("stop_if needs at least one sign.");
+      return problems;
+    },
+  });
+
+  const plan = { ...parseLaunchPlan(session.output), written_at: nowIso() };
+  await updateOpportunity(opportunity.id, { launch_plan: plan });
+  return { written: true, actions: plan.this_week.length, cost_usd: session.cost_usd };
+}
+
 // ---------- entry ----------
 
 export async function runJob(job: Job, budgetMs: number): Promise<JobResult> {
@@ -516,6 +642,10 @@ export async function runJob(job: Job, budgetMs: number): Promise<JobResult> {
       return runQuestion(job, budgetMs);
     case "contact_kit":
       return runContactKit(job, budgetMs);
+    case "portrait":
+      return runPortrait(job, budgetMs);
+    case "launch_plan":
+      return runLaunchPlan(job, budgetMs);
     default:
       throw new Error(`Unknown kind of job: ${String(job.kind)}`);
   }

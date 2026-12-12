@@ -2,13 +2,16 @@ import "server-only";
 import { listMembers } from "@/lib/auth";
 import { config, emailEnabled } from "@/lib/config";
 import {
+  getJourney,
   getOpportunity,
   getProfile,
   listEvents,
   listOpenQuestions,
   listOpportunities,
+  listReactions,
   monthCostUsd,
 } from "@/lib/db";
+import { JOURNEY_DAYS, dueSentence, viewJourney } from "@/lib/journey";
 import { WORKING_LIMIT, type EventRow, type Opportunity } from "@/lib/types";
 import { MILESTONES } from "@/lib/vocab";
 import { sendEmail } from "./send";
@@ -36,13 +39,13 @@ const MAX_NEEDS = 6;
 
 const EMAIL_KINDS: EventRow["kind"][] = ["opportunity_ready", "contact_ready", "question_moved"];
 
-async function recipients(): Promise<string[]> {
+export async function recipients(): Promise<string[]> {
   const members = await listMembers();
   return members.filter((m) => m.receives_email && m.email.includes("@")).map((m) => m.email);
 }
 
 /** One message per person, so nobody sees the other addresses. Returns how many went out. */
-async function deliver(to: string[], email: RenderedEmail): Promise<number> {
+export async function deliver(to: string[], email: RenderedEmail): Promise<number> {
   const results = await Promise.all(
     to.map((address) =>
       sendEmail({ to: address, subject: email.subject, html: email.html, text: email.text }),
@@ -72,6 +75,9 @@ export async function sendPendingEmails(): Promise<number> {
   if (!emailEnabled()) return 0;
   let claimed: string[] = [];
   try {
+    // Once the clock runs there is one email a day, and it carries this news.
+    if (viewJourney(await getJourney()).started) return 0;
+
     const sinceIso = new Date(Date.now() - PENDING_WINDOW_HOURS * HOUR_MS).toISOString();
     const pending = (await listEvents({ unsentOnly: true, sinceIso, limit: 200 })).filter((e) =>
       EMAIL_KINDS.includes(e.kind),
@@ -171,11 +177,14 @@ export async function sendSundaySummary(): Promise<boolean> {
     if (to.length === 0) return false;
 
     const weekAgo = Date.now() - 7 * DAY_MS;
-    const [events, openQuestions, spent] = await Promise.all([
+    const [events, openQuestions, spent, journey, reactions] = await Promise.all([
       listEvents({ sinceIso: new Date(weekAgo).toISOString(), limit: 500 }),
       listOpenQuestions(),
       monthCostUsd(),
+      getJourney(),
+      listReactions({ limit: 200 }),
     ]);
+    const view = viewJourney(journey);
 
     const ready = all.filter((o) => o.status === "ready");
     const working = all
@@ -243,8 +252,45 @@ export async function sendSundaySummary(): Promise<boolean> {
       });
     }
 
+    // The clock, and a few sentences the member can read to their peer group.
+    const forGroup: string[] = [];
+    let clockLine: string | undefined;
+    if (view.started && view.phase !== "done") {
+      clockLine = [
+        `Day ${view.day} of ${JOURNEY_DAYS}.`,
+        `${view.daysLeft} ${view.daysLeft === 1 ? "day" : "days"} left.`,
+        dueSentence(view),
+      ]
+        .filter(Boolean)
+        .join(" ");
+      forGroup.push(
+        `I am on day ${view.day} of the ${JOURNEY_DAYS} days I gave myself to pick my next business and start on it.`,
+      );
+      const week = reactions.filter((r) => new Date(r.created_at).getTime() >= weekAgo);
+      const keptN = week.filter((r) => r.kind === "keep").length;
+      const passedN = week.filter((r) => r.kind === "pass").length;
+      if (keptN + passedN > 0) {
+        const n = keptN + passedN;
+        forGroup.push(
+          `This week I looked at ${n} ${n === 1 ? "opportunity" : "opportunities"}: I kept ${keptN} and passed on ${passedN}.`,
+        );
+      }
+      const titles = (list: Opportunity[]) =>
+        list.slice(0, 3).map((o) => clip(o.title.replace(/[.\s]+$/, ""), 90)).join("; ");
+      const chosen = journey.chosen_id ? working.find((o) => o.id === journey.chosen_id) : undefined;
+      const keptNow = ready.filter((o) => o.kept_at);
+      if (chosen) forGroup.push(`I picked one: ${titles([chosen])}.`);
+      else if (working.length > 0) {
+        forGroup.push(`My ${working.length === 1 ? "finalist is" : "finalists are"}: ${titles(working)}.`);
+      } else if (keptNow.length > 0) forGroup.push(`On my list so far: ${titles(keptNow)}.`);
+      const ask = (chosen ? [chosen] : working).map((o) => o.contact_kit?.intro_ask ?? "").find(Boolean);
+      if (ask) forGroup.push(`My ask: ${ask}`);
+    }
+
     const email = renderSundaySummary({
       appUrl: config.appUrl,
+      clockLine,
+      forGroup,
       newThisWeek,
       working: working.map((opportunity) => ({ opportunity, where: whereItStands(opportunity) })),
       workingLimit: WORKING_LIMIT,
