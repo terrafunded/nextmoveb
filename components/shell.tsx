@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ClipboardList, Database, Inbox, LogOut, User } from "lucide-react";
+import { Activity, ClipboardList, Database, Inbox, LogOut, User } from "lucide-react";
 import { signOutAction } from "@/app/actions";
 import type { EngineGlance, OpportunityCounts } from "@/lib/db";
 import { JOURNEY_DAYS, PHASE_LABEL, type JourneyView } from "@/lib/journey";
@@ -179,6 +179,16 @@ export function Shell({
           </NavLink>
         </nav>
         <div className="mt-auto flex flex-col gap-3 px-2">
+          {member.role === "admin" ? (
+            <NavLink
+              href="/report"
+              className="nav shell-nav"
+              style={{ fontSize: 13, margin: "0 -8px -8px" }}
+            >
+              <Activity size={16} strokeWidth={1.75} aria-hidden />
+              <span>{NAV.report}</span>
+            </NavLink>
+          ) : null}
           <NavLink href="/engine" className="nav shell-nav" style={{ fontSize: 13, margin: "0 -8px" }}>
             <Database size={16} strokeWidth={1.75} aria-hidden />
             <span>{NAV.engine}</span>

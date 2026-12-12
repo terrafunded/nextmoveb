@@ -15,6 +15,8 @@ export const config = {
   monthlyCapUsd: num(process.env.NM_MONTHLY_CAP_USD, 100),
   cronSecret: process.env.CRON_SECRET ?? "",
   resendKey: process.env.RESEND_API_KEY ?? "",
+  /** The time zone the member's days are counted in, for the Report page. */
+  timezone: process.env.NM_TIMEZONE ?? "America/Los_Angeles",
   /** Makes the photograph of each opportunity. Without it the cards show no picture. */
   openaiKey: process.env.OPENAI_API_KEY ?? "",
   imageModel: process.env.OPENAI_IMAGE_MODEL ?? "gpt-image-2.5-flare",

@@ -572,6 +572,9 @@ export default async function EnginePage() {
           <div className="flex items-center gap-3 pt-2">
             <p className="lbl">For the admin</p>
             <div className="h-px flex-1 bg-line" />
+            <Link href="/report" className="text-[13px] font-semibold">
+              Open the report
+            </Link>
           </div>
 
           <Section

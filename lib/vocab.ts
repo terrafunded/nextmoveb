@@ -24,6 +24,7 @@ export const NAV = {
   working: "Finalists",
   profile: "My profile",
   engine: "Engine",
+  report: "Report",
 } as const;
 
 export const CARD_LABELS = {

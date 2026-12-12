@@ -116,6 +116,7 @@ admin can ask for another picture on the Engine page.
 | `app/(app)/working` | Finalists |
 | `app/(app)/profile` | My profile |
 | `app/(app)/engine` | Engine, a secondary view, plus access management for admins |
+| `app/(app)/report` | Report, for admins only: the days the member came in, what they kept and passed on and why, and what the engine has to go on. No scores |
 | `app/api/cron/` | `nightly` plans the night, `work` runs one or more jobs from the queue, `daily` sends the daily email |
 | `components/journey/` | The clock bar, the reaction form, the portrait, the lists of the 90 days |
 | `components/` | Shell, shared pills, interactive panels of the dossier |

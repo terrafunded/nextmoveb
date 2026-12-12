@@ -28,6 +28,7 @@ finalists to starting one.
 | `EMAIL_FROM` | no | Sender, for example `Next Move B <updates@example.com>` |
 | `OPENAI_API_KEY` | no | Turns on the photograph of each opportunity. Without it the cards show a colored ground |
 | `OPENAI_IMAGE_MODEL` | no | Image model. Defaults to `gpt-image-2.5-flare` |
+| `NM_TIMEZONE` | no | Time zone the member's days are counted in on the Report page. Defaults to `America/Los_Angeles` |
 | `SUPABASE_URL` | no | Overrides the project URL set in `lib/config.ts` |
 | `APP_URL` | no | Public address used in links. Defaults to the production domain |
 | `NM_MONTHLY_CAP_USD` | no | Monthly research budget. Defaults to 100 |

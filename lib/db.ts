@@ -698,6 +698,37 @@ export async function markEventsEmailed(ids: string[]): Promise<void> {
   );
 }
 
+// ---------- visits ----------
+
+export type Visit = { member_id: string; day: string; first_at: string; last_at: string };
+
+/** Notes that a member was here on a day. The first time creates the row, later ones move its end. */
+export async function recordVisit(memberId: string, day: string): Promise<void> {
+  const now = nowIso();
+  const { error } = await db()
+    .from("nm_visits")
+    .insert({ member_id: memberId, day, first_at: now, last_at: now });
+  if (!error) return;
+  if (error.code !== "23505") throw new Error(`record visit: ${error.message}`);
+  must(
+    await db().from("nm_visits").update({ last_at: now }).eq("member_id", memberId).eq("day", day),
+    "record visit",
+  );
+}
+
+/** The latest days anyone came in, newest first. */
+export async function listVisits(limit = 400): Promise<Visit[]> {
+  const rows = must(
+    await db()
+      .from("nm_visits")
+      .select("member_id, day, first_at, last_at")
+      .order("day", { ascending: false })
+      .limit(limit),
+    "list visits",
+  );
+  return (rows ?? []) as Visit[];
+}
+
 // ---------- photographs ----------
 
 /** The bucket of sql/004_covers.sql. Anyone with the address can read a file; only this server writes. */
