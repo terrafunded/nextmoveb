@@ -672,13 +672,17 @@ async function runCover(job: Job, budgetMs: number): Promise<JobResult> {
   let cost = 0;
 
   if (redo || !cover.name || !cover.scene) {
-    const { profile } = await getProfile();
+    const [{ profile }, settings] = await Promise.all([getProfile(), getSettings()]);
     const session = await runSession({
       kind: "cover",
       jobId: job.id,
       night,
       system: systemPrompt(profile),
-      user: coverPrompt({ opportunity, previous: redo ? cover.scene : "" }),
+      user: coverPrompt({
+        opportunity,
+        previous: redo ? cover.scene : "",
+        person: settings.picture_person.trim().slice(0, 160),
+      }),
       tool: COVER_TOOL,
       maxSearches: 0,
       maxTokens: 6000,

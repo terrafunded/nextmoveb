@@ -338,3 +338,17 @@ export async function newCoverAction(_prev: NoteState, formData: FormData): Prom
     return { error: "That could not be started. Try again." };
   }
 }
+
+/** Who stands in a photograph when someone is in it. Used from the next picture on. */
+export async function setPicturePersonAction(_prev: NoteState, formData: FormData): Promise<NoteState> {
+  await requireAdmin();
+  const value = text(formData, "person", 160);
+  try {
+    await setSetting("picture_person", value);
+    revalidatePath("/engine");
+    return { note: value ? "Saved. The next pictures use it." : "Cleared.", value };
+  } catch (error) {
+    logged("save picture person failed", error);
+    return { error: "That could not be saved. Try again.", value };
+  }
+}

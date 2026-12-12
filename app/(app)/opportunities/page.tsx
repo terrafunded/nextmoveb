@@ -2,6 +2,7 @@ import Link from "next/link";
 import { confirmFinalistsAction, extendExploreAction, reopenExploreAction } from "@/app/(app)/journey-actions";
 import { SubmitButton } from "@/components/dossier/controls";
 import { LINK_BUTTON } from "@/components/dossier/shared";
+import { AutoRefresh } from "@/components/journey/auto-refresh";
 import { JourneyBar } from "@/components/journey/bar";
 import { FinalistCard, KeptList, TheOne } from "@/components/journey/lists";
 import { NextAnchor } from "@/components/journey/next-anchor";
@@ -74,6 +75,8 @@ export default async function OpportunitiesPage({
 
   const writingPortrait = jobs.some((job) => job.kind === "portrait");
   const writingPlan = jobs.some((job) => job.kind === "launch_plan");
+  // A photograph on its way shows up on its own, while the page is open.
+  const makingPictures = jobs.some((job) => job.kind === "cover");
 
   const exploring = view.phase === "not_started" || view.phase === "explore";
   const testing = view.phase === "test";
@@ -99,6 +102,7 @@ export default async function OpportunitiesPage({
 
   return (
     <div className="page">
+      <AutoRefresh active={makingPictures} everyMs={12000} times={40} />
       <JourneyBar view={view} journey={journey} goal={goalSet ? goal : null} enough={enough}>
         {view.phase === "not_started" && profileSaved ? <StartPanel action={journey.action} /> : null}
         {view.phase === "explore" ? (

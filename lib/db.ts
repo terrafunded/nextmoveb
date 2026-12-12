@@ -740,6 +740,8 @@ export type Settings = {
   dismissed_suggestions: string[];
   /** Kinds of business the engine never brings on its own. Only an admin changes it. */
   never_propose: string[];
+  /** Who stands in a photograph when someone is in it, in a few words. Only an admin changes it. */
+  picture_person: string;
 };
 
 // ---------- the 90 days ----------
@@ -800,6 +802,7 @@ export const DEFAULT_SETTINGS: Settings = {
   questions_per_night: 6,
   dismissed_suggestions: [],
   never_propose: [],
+  picture_person: "",
 };
 
 export async function getSettings(): Promise<Settings> {

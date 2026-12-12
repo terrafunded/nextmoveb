@@ -9,6 +9,7 @@ import {
   makeMissingCoversAction,
   newCoverAction,
   previewDailyEmailAction,
+  setPicturePersonAction,
   removeOutOfScopeAction,
 } from "./actions";
 import type { NoteState } from "./state";
@@ -248,8 +249,54 @@ function MissingButton() {
   );
 }
 
+function SavePerson() {
+  const { pending } = useFormStatus();
+  return (
+    <button type="submit" className="btn bs" disabled={pending}>
+      {pending ? "Saving" : "Save"}
+    </button>
+  );
+}
+
+/** Who is in the pictures, so the member can see themselves in them. */
+function PicturePerson({ person }: { person: string }) {
+  const [state, action] = useActionState(setPicturePersonAction, { value: person } as NoteState);
+  return (
+    <form action={action} className="flex flex-col gap-2">
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[14px] leading-5 font-semibold">The person in the pictures</span>
+        <span className="sm">
+          A few words, so the member can see themselves in them. They are always shown from behind or
+          at a distance. For example: a man in his fifties with short gray hair.
+        </span>
+        <span className="flex flex-wrap gap-2">
+          <input
+            className="field"
+            style={{ flex: "1 1 280px" }}
+            name="person"
+            maxLength={160}
+            autoComplete="off"
+            defaultValue={state.value ?? person}
+            placeholder="Left empty, it is just a person"
+          />
+          <SavePerson />
+        </span>
+      </label>
+      <Feedback state={state} />
+    </form>
+  );
+}
+
 /** The photograph of each opportunity on screen, with a way to ask for another. */
-export function Pictures({ rows, connected }: { rows: PictureRow[]; connected: boolean }) {
+export function Pictures({
+  rows,
+  connected,
+  person,
+}: {
+  rows: PictureRow[];
+  connected: boolean;
+  person: string;
+}) {
   const [state, action] = useActionState(makeMissingCoversAction, INITIAL);
   const missing = rows.filter((row) => !row.image && !row.making).length;
   return (
@@ -276,6 +323,9 @@ export function Pictures({ rows, connected }: { rows: PictureRow[]; connected: b
       ) : (
         <Feedback state={state} />
       )}
+      <div className="border-t border-line pt-4">
+        <PicturePerson person={person} />
+      </div>
     </div>
   );
 }

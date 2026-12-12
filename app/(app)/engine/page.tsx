@@ -601,6 +601,7 @@ export default async function EnginePage() {
           >
             <Pictures
               connected={imagesEnabled()}
+              person={settings.picture_person}
               rows={shown.map((o) => ({
                   id: o.id,
                   name: nameOf(o),

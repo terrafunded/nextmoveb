@@ -6,7 +6,6 @@ import type { Verdict } from "@/components/journey/reaction-form";
 import { firstSentence, hasOwnName, nameOf } from "@/lib/cover";
 import type { Opportunity } from "@/lib/types";
 import {
-  ACTIONS,
   CANT_SAY_YET,
   CARD_TITLES,
   CHECK_FIRST,
@@ -333,13 +332,6 @@ export function OpportunityCard({
             ) : null}
           </Note>
         </div>
-
-        <p className="m-0 border-t border-line px-5 py-4 text-[14px] leading-5 @3xl:px-9">
-          <Link href={href} className="font-semibold">
-            {ACTIONS.open_dossier}
-          </Link>
-          <span className="text-tx3"> for the sources, the open questions and the contact that is prepared.</span>
-        </p>
       </details>
 
       <CardFooter id={o.id} note={CHECK_FIRST[card.uncertain.check_first]} initial={say} />

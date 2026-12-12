@@ -679,7 +679,12 @@ When you are done, call submit_portrait.`;
  * The face of an opportunity: a short name, and the one photograph the member
  * sees before reading anything. `previous` is the scene of the picture being replaced.
  */
-export function coverPrompt(input: { opportunity: Opportunity; previous: string }): string {
+export function coverPrompt(input: {
+  opportunity: Opportunity;
+  previous: string;
+  /** Who the person in the frame is, when the workspace says so. */
+  person: string;
+}): string {
   const { opportunity } = input;
   const work = opportunity.dossier.work;
   return `# Task: name this opportunity and describe one photograph of it
@@ -698,7 +703,11 @@ The name:
 The scene:
 - One real moment, in 50 to 80 words: the place, what is in the frame, the time of day and the light.
 - Set it in the member's part of the country when the place matters, with its real landscape and weather.
-- At most one person, seen from behind, from the side or at a distance. Never a face looking at the camera.
+- At most one person, seen from behind, from the side or at a distance. Never a face looking at the camera.${
+    input.person
+      ? ` When someone is in the frame it is the owner: ${input.person.replace(/[.\s]+$/, "")}. Say so in the scene, in those words.`
+      : ""
+  }
 - Nothing with words on it that would have to be readable: no signs, logos, brand names, licence plates, or screens and papers shown close enough to read.
 - Not an office from a picture library: no handshakes, no people pointing at charts, no posed smiles.
 - Nothing the member rules out in their profile, unless the business is about it.
