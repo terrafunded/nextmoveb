@@ -4,6 +4,7 @@ import { SubmitButton } from "@/components/dossier/controls";
 import { LINK_BUTTON } from "@/components/dossier/shared";
 import { JourneyBar } from "@/components/journey/bar";
 import { FinalistCard, KeptList, TheOne } from "@/components/journey/lists";
+import { NextAnchor } from "@/components/journey/next-anchor";
 import { PortraitBlock } from "@/components/journey/portrait";
 import type { Verdict } from "@/components/journey/reaction-form";
 import { StartPanel } from "@/components/journey/start";
@@ -149,23 +150,23 @@ export default async function OpportunitiesPage({
       ) : null}
 
       {testing ? (
-        <section className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 className="h3">
-              Your finalists{" "}
-              <span className="num font-medium text-tx2">
-                · {finalists.length} of {WORKING_LIMIT}
-              </span>
-            </h2>
-            <p className="sm">One thing a day on each. Talk to an operator before you pick.</p>
-          </div>
-          {finalists.length === 0 ? (
-            <Empty title="No finalists left">
-              Make one of the opportunities on your list a finalist, or go back to exploring.
-            </Empty>
-          ) : (
-            <div className="grid items-start gap-4 xl:grid-cols-2">
-              {finalists.map((o) => (
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+          <section className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h2 className="h3">
+                Your finalists{" "}
+                <span className="num font-medium text-tx2">
+                  · {finalists.length} of {WORKING_LIMIT}
+                </span>
+              </h2>
+              <p className="sm">One thing a day on each.</p>
+            </div>
+            {finalists.length === 0 ? (
+              <Empty title="No finalists left">
+                Make one of the opportunities on your list a finalist, or go back to exploring.
+              </Empty>
+            ) : (
+              finalists.map((o) => (
                 <FinalistCard
                   key={o.id}
                   opportunity={o}
@@ -173,10 +174,11 @@ export default async function OpportunitiesPage({
                   reactions={reactions}
                   canChoose
                 />
-              ))}
-            </div>
-          )}
-        </section>
+              ))
+            )}
+          </section>
+          <PortraitBlock portrait={portrait} total={totalReactions} writing={writingPortrait} />
+        </div>
       ) : null}
 
       {exploring ? (
@@ -189,6 +191,7 @@ export default async function OpportunitiesPage({
           </Empty>
         ) : cards.length > 0 ? (
           <section className="flex flex-col gap-3">
+            {showAll ? null : <NextAnchor id={cards[0].opportunity.id} />}
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <h2 className="h3">
                 {showAll ? "Waiting for you" : JOURNEY.next_up}{" "}
@@ -249,23 +252,25 @@ export default async function OpportunitiesPage({
         )
       ) : null}
 
-      {exploring || testing ? (
+      {exploring ? (
         <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <KeptList
             kept={kept}
-            finalists={testing ? [] : finalists}
+            finalists={finalists}
             reactions={reactions}
-            sub={
-              testing
-                ? "Kept, but not finalists."
-                : `What you kept. Up to ${WORKING_LIMIT} become finalists.`
-            }
+            sub={`What you kept. Up to ${WORKING_LIMIT} become finalists.`}
           />
           <PortraitBlock portrait={portrait} total={totalReactions} writing={writingPortrait} />
         </div>
-      ) : (
+      ) : null}
+
+      {testing && kept.length > 0 ? (
+        <KeptList kept={kept} finalists={[]} reactions={reactions} sub="Kept, but not finalists." />
+      ) : null}
+
+      {picked ? (
         <PortraitBlock portrait={portrait} total={totalReactions} writing={writingPortrait} />
-      )}
+      ) : null}
 
       {testing && waiting.length > 0 ? (
         <p className="sm">

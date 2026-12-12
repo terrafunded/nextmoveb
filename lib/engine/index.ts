@@ -234,10 +234,11 @@ export async function startResearch(
 }
 
 /**
- * Called after the member reacts. Writes the portrait again when enough is new:
- * right away for an answer or a correction, otherwise every second reaction.
+ * Called after the member reacts. Queues the portrait when enough is new: right
+ * away for an answer or a correction, otherwise every second reaction. Answers
+ * whether it queued one, so the caller can start the worker. It does not start it.
  */
-export async function reactionsChanged(urgent = false): Promise<void> {
+export async function reactionsChanged(urgent = false): Promise<boolean> {
   try {
     const [settings, stored, total, portrait, spent] = await Promise.all([
       getSettings(),
@@ -246,13 +247,14 @@ export async function reactionsChanged(urgent = false): Promise<void> {
       getPortrait(),
       monthCostUsd(),
     ]);
-    if (settings.engine_paused || !stored.completed_at || !config.anthropicKey) return;
-    if (spent >= config.monthlyCapUsd) return;
+    if (settings.engine_paused || !stored.completed_at || !config.anthropicKey) return false;
+    if (spent >= config.monthlyCapUsd) return false;
     const fresh = total - portrait.reactions;
     const due = urgent ? fresh >= 1 : total >= PORTRAIT_FROM && (fresh >= 2 || !portrait.text);
-    if (due && (await enqueuePortrait())) await kickWorker();
+    return due ? await enqueuePortrait() : false;
   } catch (error) {
     console.error("engine: reactions hook failed", error instanceof Error ? error.message : error);
+    return false;
   }
 }
 

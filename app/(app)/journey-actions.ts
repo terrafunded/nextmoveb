@@ -148,7 +148,7 @@ export async function chooseAction(formData: FormData): Promise<void> {
     await requestContactKit(opportunity.id);
     await kickWorker();
   }
-  after(() => reactionsChanged());
+  if (await reactionsChanged()) after(() => kickWorker());
   refresh();
   redirect("/opportunities");
 }
@@ -210,7 +210,7 @@ export async function correctPortraitAction(formData: FormData): Promise<void> {
     member_id: member.id,
   });
   await savePortrait({ ...portrait, approved_at: null });
-  after(() => reactionsChanged(true));
+  if (await reactionsChanged(true)) after(() => kickWorker());
   refresh();
 }
 
@@ -230,6 +230,6 @@ export async function answerPortraitAction(formData: FormData): Promise<void> {
   });
   // Answered: it is not shown again while the portrait is being written.
   await savePortrait({ ...portrait, question: null });
-  after(() => reactionsChanged(true));
+  if (await reactionsChanged(true)) after(() => kickWorker());
   refresh();
 }

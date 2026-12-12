@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { reactAction } from "@/app/(app)/actions";
 import { SubmitButton, afterAction } from "@/components/dossier/form-bits";
 import { KEEP_REASONS, NOT_FOR_ME_REASONS } from "@/lib/vocab";
@@ -54,8 +54,15 @@ export function ReactionForm({
     );
   const ready = verdict === "keep" || picked.length > 0 || line.trim().length > 0;
 
+  // The reasons open under the buttons, which are often at the foot of the screen.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    form.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, []);
+
   return (
     <form
+      ref={form}
       action={send}
       className="flex w-full flex-col gap-3 rounded-xl border border-line2 bg-s2 p-4 text-left"
     >

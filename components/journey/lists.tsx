@@ -393,8 +393,10 @@ export function TheOne({
         </div>
       </div>
 
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4 @3xl:px-8">
-        <NoteControl id={o.id} />
+      <footer className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line px-5 py-4 @3xl:px-8">
+        <div className="min-w-0 flex-1 basis-[340px]">
+          <NoteControl id={o.id} />
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <Link href={`/opportunities/${o.id}`} className="btn bs">
             {ACTIONS.open_dossier}

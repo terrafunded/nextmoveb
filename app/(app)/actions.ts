@@ -65,9 +65,13 @@ function reasonsOf(formData: FormData): string[] {
   return reasons;
 }
 
-/** The portrait is written again when enough reactions are new. Never holds the response. */
-function learnFromIt(urgent = false): void {
-  after(() => reactionsChanged(urgent));
+/**
+ * The portrait is written again when enough reactions are new. The job is queued
+ * before the page renders, so the page can say it is being written; starting the
+ * worker waits until the response is out.
+ */
+async function learnFromIt(urgent = false): Promise<void> {
+  if (await reactionsChanged(urgent)) after(() => kickWorker());
 }
 
 /**
@@ -106,7 +110,7 @@ export async function reactAction(formData: FormData): Promise<void> {
     day: await today(),
     member_id: member.id,
   });
-  learnFromIt();
+  await learnFromIt();
   done(formData);
 }
 
@@ -132,7 +136,7 @@ export async function workOnAction(formData: FormData): Promise<void> {
       day: await today(),
       member_id: member.id,
     });
-    learnFromIt();
+    await learnFromIt();
     if (!opportunity.contact_kit) {
       await requestContactKit(opportunity.id);
       await kickWorker();
@@ -162,7 +166,7 @@ export async function setAsideAction(formData: FormData): Promise<void> {
     day: await today(),
     member_id: member.id,
   });
-  learnFromIt();
+  await learnFromIt();
   done(formData);
 }
 
@@ -192,7 +196,7 @@ export async function noteOnAction(formData: FormData): Promise<void> {
     day: await today(),
     member_id: member.id,
   });
-  learnFromIt();
+  await learnFromIt();
   done(formData);
 }
 

@@ -364,13 +364,13 @@ export async function clearAllReactions(): Promise<void> {
       .in("status", ["working", "set_aside"]),
     "reset opportunities",
   );
+  // Everything is new again for whoever reacts next.
   must(
     await db()
       .from("nm_opportunities")
-      .update({ kept_at: null, launch_plan: null, updated_at: nowIso() })
-      .eq("status", "ready")
-      .not("kept_at", "is", null),
-    "reset kept opportunities",
+      .update({ kept_at: null, launch_plan: null, seen_at: null, updated_at: nowIso() })
+      .eq("status", "ready"),
+    "reset ready opportunities",
   );
 }
 
