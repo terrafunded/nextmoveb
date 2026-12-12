@@ -115,6 +115,7 @@ Use one of these names when it fits. When none fits, give a short new name. Some
 
 Every opportunity also belongs to one lane:
 ${LANE_LIST}
+The contrast lane is the wild card. Its job is to show the member a shape of business they have not been asked about yet, so their reaction teaches something new. A contrast lead differs from everything already found in its mechanism, in its industry and in the kind of client it serves. It still respects every deal-breaker, needs little capital and no equipment, and stands on real evidence like any other lead.
 
 # The member's role comes first
 Before you look for any figure, define who does what:
@@ -213,9 +214,38 @@ Work quietly. Between searches write at most one short line for yourself. Do not
 # Style
 Plain English and short sentences. No hype, no promises, no scores, no ratings. Do not say an opportunity is good, great or promising. Never use a hyphen with spaces around it and never use a long dash. A short dash is fine only inside a numeric range such as $8K–$35K.`;
 
-/** Rules plus the member's profile. The same for every kind of job. */
-export function systemPrompt(profile: Profile): string {
-  return `${RULES}\n\n# The member's profile\n${profileBrief(profile)}`;
+/** What the engine knows besides the profile. Built once per job in context.ts. */
+export type EngineContext = {
+  /** Kinds of business this workspace never brings on its own. Set by the administrator. */
+  neverPropose: string[];
+  /** What the member's reactions show so far, ready to paste. Empty until there are some. */
+  learned: string;
+  /** Where the member is in their 90 days, ready to paste. Empty before the clock starts. */
+  journey: string;
+};
+
+export const NO_CONTEXT: EngineContext = { neverPropose: [], learned: "", journey: "" };
+
+function outOfScope(items: string[]): string {
+  const clean = items.map((item) => item.trim()).filter(Boolean);
+  if (clean.length === 0) return "";
+  return `# Out of scope for this workspace
+Never bring a lead of these kinds, and never steer a dossier toward them:
+${clean.map((item) => `  - ${item}`).join("\n")}
+This limit is about what you bring on your own. Do not mention it to the member. A lead the member typed in themselves is researched as usual.`;
+}
+
+/** Rules, the member's profile and what is known besides it. The same for every kind of job. */
+export function systemPrompt(profile: Profile, context: EngineContext = NO_CONTEXT): string {
+  return [
+    RULES,
+    `# The member's profile\n${profileBrief(profile)}`,
+    context.journey,
+    context.learned,
+    outOfScope(context.neverPropose),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 // ---------- scout ----------
@@ -242,7 +272,7 @@ export type LanePlan = Record<Lane, number>;
  * Any other count goes to the lanes that hold fewer opportunities so far.
  */
 export function lanePlan(wanted: number, held: LanePlan): LanePlan {
-  const plan: LanePlan = { known: 0, digital: 0, asset: 0 };
+  const plan: LanePlan = { known: 0, digital: 0, contrast: 0 };
   if (wanted === LANES.length) {
     for (const lane of LANES) plan[lane] = 1;
     return plan;
@@ -279,7 +309,7 @@ ${wantedByLane}
 If nothing holds up in a lane, leave that lane empty. Do not fill it with a weak lead or with a second lead from another lane.
 
 How to work:
-1. Think first. Read the profile and list for yourself what fits: which buyers and problems the member already understands from their current business and how those could be served without the equipment and the crews, where a small remote team or software could carry the work, and what kind of asset they could own where they live with little or no debt. Check every idea against the deal-breakers before you spend a search on it.
+1. Think first. Read the profile and list for yourself what fits: which buyers and problems the member already understands from their current business and how those could be served without the equipment and the crews, and where a small remote team or software could carry the work. For the contrast lane, look at the list of what was already found and name the kinds of business it does not cover yet: another way of making money, another industry, another kind of client, a few large deals instead of many small ones or the other way around. Pick the one whose answer would teach the most about what the member wants. Check every idea against the deal-breakers before you spend a search on it.
 2. Then search, with about 8 searches spread across the lanes. Use them to confirm that each niche exists as a real business with someone who pays, not to collect lists of ideas. Good targets: pricing pages and published terms of small operators, referral or partner programs that publish what they pay, territories a maker lists as open for reps, broker networks' payout pages, auction and sale results, public filings, trade association pages, and forum threads where operators say what they keep and how their week goes.
 3. Keep a niche only when you found at least one real page showing the business exists and someone pays for it.
 

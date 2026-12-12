@@ -15,6 +15,7 @@ import {
 import { LANES, type ContactKit, type Job, type Opportunity, type Question } from "@/lib/types";
 import { STOP_RULE_NIGHTS, stopRuleText } from "@/lib/vocab";
 import { runSession, urlsIn } from "./anthropic";
+import { engineContext } from "./context";
 import {
   contactPrompt,
   dossierPrompt,
@@ -100,7 +101,7 @@ async function runScout(job: Job, budgetMs: number): Promise<JobResult> {
 
   // Each round brings leads that contrast: one per lane when it asks for three,
   // otherwise more from the lanes that hold fewer so far.
-  const held: LanePlan = { known: 0, digital: 0, asset: 0 };
+  const held: LanePlan = { known: 0, digital: 0, contrast: 0 };
   for (const o of existing) {
     if (o.lane && o.status !== "rejected") held[o.lane] += 1;
   }
@@ -110,7 +111,7 @@ async function runScout(job: Job, budgetMs: number): Promise<JobResult> {
     kind: "scout",
     jobId: job.id,
     night,
-    system: systemPrompt(profile),
+    system: systemPrompt(profile, await engineContext()),
     user: scoutPrompt({ count: wanted, existing, held, plan }),
     tool: SCOUT_TOOL,
     maxSearches: SEARCHES.scout,
@@ -175,7 +176,7 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     kind: "dossier",
     jobId: job.id,
     night: job.night ?? nightOf(),
-    system: systemPrompt(profile),
+    system: systemPrompt(profile, await engineContext()),
     user: dossierPrompt({ opportunity, own }),
     tool: DOSSIER_TOOL,
     maxSearches: SEARCHES.dossier,
@@ -291,7 +292,7 @@ async function runDossierRefresh(job: Job, budgetMs: number): Promise<JobResult>
     kind: "dossier_refresh",
     jobId: job.id,
     night: job.night ?? nightOf(),
-    system: systemPrompt(profile),
+    system: systemPrompt(profile, await engineContext()),
     user: refreshPrompt({ opportunity, questions, knowledge }),
     tool: REFRESH_TOOL,
     maxSearches: 0,
@@ -386,7 +387,7 @@ async function runQuestion(job: Job, budgetMs: number): Promise<JobResult> {
     kind: "question",
     jobId: job.id,
     night: job.night ?? nightOf(),
-    system: systemPrompt(profile),
+    system: systemPrompt(profile, await engineContext()),
     user: questionPrompt({ opportunity, question }),
     tool: ANSWER_TOOL,
     maxSearches: SEARCHES.question,
@@ -468,7 +469,7 @@ async function runContactKit(job: Job, budgetMs: number): Promise<JobResult> {
     kind: "contact_kit",
     jobId: job.id,
     night: job.night ?? nightOf(),
-    system: systemPrompt(profile),
+    system: systemPrompt(profile, await engineContext()),
     user: contactPrompt({
       opportunity,
       question: target,

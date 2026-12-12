@@ -359,6 +359,33 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
         continue;
       }
 
+      // The model called a tool that does not exist here, for example the submit
+      // tool under a slightly different name. Every call needs an answer in the
+      // very next message, or the API refuses the whole conversation.
+      const strayCalls = message.content.filter(
+        (block): block is Anthropic.ToolUseBlock => block.type === "tool_use",
+      );
+      if (strayCalls.length > 0) {
+        if (asked) {
+          throw new SessionError(
+            `The model called ${strayCalls[0].name} instead of ${input.tool.name}.`,
+            "not_ready",
+          );
+        }
+        messages.push({ role: "assistant", content: assistantContent });
+        messages.push({
+          role: "user",
+          content: strayCalls.map((block) => ({
+            type: "tool_result" as const,
+            tool_use_id: block.id,
+            is_error: true,
+            content: `There is no tool called ${block.name} here. Call ${input.tool.name} now with your complete result. Do not search again.`,
+          })),
+        });
+        asked = true;
+        continue;
+      }
+
       if (message.stop_reason === "refusal") {
         throw new SessionError("The model declined this request.");
       }

@@ -587,6 +587,8 @@ export type Settings = {
   questions_per_night: number;
   /** Suggested rules the member answered "Not now" to. */
   dismissed_suggestions: string[];
+  /** Kinds of business the engine never brings on its own. Only an admin changes it. */
+  never_propose: string[];
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -595,6 +597,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dossiers_per_night: 3,
   questions_per_night: 6,
   dismissed_suggestions: [],
+  never_propose: [],
 };
 
 export async function getSettings(): Promise<Settings> {

@@ -76,13 +76,13 @@ export const AWAY_LABEL: Record<AwayVerdict, string> = {
 export const LANE_LABEL: Record<Lane, string> = {
   known: "From what you know",
   digital: "New and digital",
-  asset: "Backed by an asset",
+  contrast: "Something different",
 };
 
 export const LANE_LINE: Record<Lane, string> = {
   known: "Problems and buyers you already understand, without the trucks or the crews.",
   digital: "New to you, remote, and run by a small team or by software.",
-  asset: "Backed by something you own, in your state, with little or no debt.",
+  contrast: "Unlike anything shown so far. Little capital, no equipment, nothing to do with your industry.",
 };
 
 export const RULES = {

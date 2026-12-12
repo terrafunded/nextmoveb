@@ -1,10 +1,10 @@
-import { Briefcase, Landmark, Laptop } from "lucide-react";
+import { Briefcase, Laptop, Shuffle } from "lucide-react";
 import type { AwayVerdict, Lane, UncertainState } from "@/lib/types";
 import { AWAY_LABEL, LANE_LABEL, UNCERTAIN_LABEL } from "@/lib/vocab";
 
 /** Small marks for the card of the Opportunities page: lane, two weeks away, evidence. */
 
-const LANE_ICON = { known: Briefcase, digital: Laptop, asset: Landmark } as const;
+const LANE_ICON = { known: Briefcase, digital: Laptop, contrast: Shuffle } as const;
 
 /** Where the lead comes from: a small tile with the lane's sign, and its name. */
 export function LaneMark({ lane }: { lane: Lane | null }) {

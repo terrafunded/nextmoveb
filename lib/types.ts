@@ -53,8 +53,11 @@ export type IncomeKind = (typeof INCOME_KINDS)[number];
 export const CHECK_KEYS = ["economics", "access", "execution", "autonomy"] as const;
 export type CheckKey = (typeof CHECK_KEYS)[number];
 
-/** Where a lead comes from, so each round brings options that contrast. */
-export const LANES = ["known", "digital", "asset"] as const;
+/**
+ * Where a lead comes from, so each round brings options that contrast.
+ * "contrast" is the wild card: unlike anything shown so far, with little capital.
+ */
+export const LANES = ["known", "digital", "contrast"] as const;
 export type Lane = (typeof LANES)[number];
 
 /** What happens to the business when the owner steps away for two weeks. */
