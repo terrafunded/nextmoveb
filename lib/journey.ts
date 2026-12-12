@@ -12,6 +12,13 @@ export const EXPLORE_DAYS = 30;
 export const TEST_ENDS_DAY = 60;
 /** "Keep looking": how many days each press adds, and the last day it can reach. */
 export const EXTEND_BY_DAYS = 10;
+/**
+ * The engine stops bringing new opportunities when this many are waiting for
+ * the member's reaction, so nothing piles up. The pile is larger before the
+ * clock starts, so the first session has enough to react to.
+ */
+export const WAITING_PILE = 5;
+export const WAITING_PILE_BEFORE_START = 8;
 export const MAX_EXPLORE_DAYS = 50;
 
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -174,3 +174,141 @@ export function buildReport(input: {
     trend,
   };
 }
+
+// ---------- activity log ----------
+
+export type LogKind =
+  | "visit"
+  | "keep"
+  | "pass"
+  | "finalist"
+  | "chosen"
+  | "note"
+  | "answer"
+  | "correction"
+  | "clock"
+  | "opened"
+  | "engine";
+
+export type LogEntry = {
+  key: string;
+  at: string;
+  /** The calendar day in the workspace's time zone. */
+  day: string;
+  kind: LogKind;
+  /** First name of who did it. Null when it is not recorded, or it was the engine. */
+  who: string | null;
+  /** True for what an admin did, so the page can show the member alone. */
+  admin: boolean;
+  /** What happened, written to follow the name: "kept", "came in". */
+  did: string;
+  card: { id: string; name: string } | null;
+  reasons: string[];
+  quote: string;
+  /** A second line: the question that was answered, or when they were last seen. */
+  note: string;
+  /** For a visit: the last moment they were seen that day. */
+  until: string | null;
+};
+
+const DID: Record<string, string> = {
+  keep: "kept",
+  pass: "passed on",
+  finalist: "made a finalist of",
+  chosen: "picked",
+  note: "wrote about",
+  answer: "answered a question",
+  correction: "corrected “What you want”",
+};
+
+/**
+ * Everything that happened, newest first: who came in, what they kept and
+ * passed on and why, what they wrote, the steps of the clock, and what the
+ * engine brought.
+ */
+export function buildLog(input: {
+  reactions: Reaction[];
+  opportunities: Opportunity[];
+  visits: Visit[];
+  members: Member[];
+  journey: { started_at: string | null; finalists_at: string | null; chosen_at: string | null; done_at: string | null; chosen_id: string | null };
+  portrait: { approved_at: string | null };
+  timeZone: string;
+  limit?: number;
+}): LogEntry[] {
+  const { timeZone } = input;
+  const byId = new Map(input.opportunities.map((o) => [o.id, o]));
+  const memberOf = new Map(input.members.map((m) => [m.id, m]));
+  const cardOf = (id: string | null) => {
+    const o = id ? byId.get(id) : undefined;
+    return o ? { id: o.id, name: nameOf(o) } : null;
+  };
+  const entries: LogEntry[] = [];
+  const add = (entry: Omit<LogEntry, "day" | "reasons" | "quote" | "note" | "until" | "card" | "admin"> & Partial<LogEntry>) =>
+    entries.push({
+      reasons: [],
+      quote: "",
+      note: "",
+      until: null,
+      card: null,
+      admin: false,
+      ...entry,
+      day: dayIn(entry.at, timeZone),
+    });
+
+  for (const visit of input.visits) {
+    const member = memberOf.get(visit.member_id);
+    const long = new Date(visit.last_at).getTime() - new Date(visit.first_at).getTime() > 5 * 60 * 1000;
+    add({
+      key: `v-${visit.member_id}-${visit.day}`,
+      at: visit.first_at,
+      kind: "visit",
+      who: firstName(member),
+      admin: member?.role === "admin",
+      did: "came in",
+      until: long ? visit.last_at : null,
+    });
+  }
+
+  for (const reaction of input.reactions) {
+    const member = reaction.member_id ? memberOf.get(reaction.member_id) : undefined;
+    const card = cardOf(reaction.opportunity_id);
+    // A reaction to an opportunity that no longer exists says nothing useful.
+    if (reaction.opportunity_id && !card) continue;
+    add({
+      key: `r-${reaction.id}`,
+      at: reaction.created_at,
+      kind: reaction.kind as LogKind,
+      who: member ? firstName(member) : null,
+      admin: member?.role === "admin",
+      did: DID[reaction.kind] ?? reaction.kind,
+      card,
+      reasons: reaction.reasons,
+      quote: reaction.line,
+      note: reaction.kind === "answer" && reaction.question ? reaction.question : "",
+    });
+  }
+
+  const { journey } = input;
+  const steps: [string | null, string, string | null][] = [
+    [journey.started_at, "The 90 days started", null],
+    [journey.finalists_at, "The finalists were confirmed. No new ideas from here", null],
+    [journey.chosen_at, "One was picked", journey.chosen_id],
+    [journey.done_at, "Taking action. The clock stopped", null],
+    [input.portrait.approved_at, "“What you want” was confirmed: it sounds like them", null],
+  ];
+  steps.forEach(([at, did, id], i) => {
+    if (at) add({ key: `c-${i}`, at, kind: "clock", who: null, did, card: cardOf(id) });
+  });
+
+  for (const o of input.opportunities) {
+    if (o.ready_at && o.origin === "engine") {
+      add({ key: `e-${o.id}`, at: o.ready_at, kind: "engine", who: null, did: "The engine brought", card: cardOf(o.id) });
+    }
+    if (o.seen_at) {
+      add({ key: `o-${o.id}`, at: o.seen_at, kind: "opened", who: null, did: "The dossier was opened for the first time:", card: cardOf(o.id) });
+    }
+  }
+
+  return entries.sort((a, b) => b.at.localeCompare(a.at)).slice(0, input.limit ?? 250);
+}

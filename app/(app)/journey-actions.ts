@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireMember } from "@/lib/auth";
@@ -232,4 +233,19 @@ export async function answerPortraitAction(formData: FormData): Promise<void> {
   await savePortrait({ ...portrait, question: null });
   if (await reactionsChanged(true)) after(() => kickWorker());
   refresh();
+}
+
+// ---------- the explanation on the home page ----------
+
+/** "Got it": folds the explanation away on this device. A link on the page opens it again. */
+export async function dismissHowAction(): Promise<void> {
+  await requireMember();
+  (await cookies()).set("nm_how", "seen", {
+    maxAge: 60 * 60 * 24 * 365,
+    path: "/",
+    sameSite: "lax",
+    httpOnly: true,
+    secure: true,
+  });
+  redirect("/opportunities");
 }

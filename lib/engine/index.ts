@@ -13,7 +13,7 @@ import {
   monthCostUsd,
   updateOpportunity,
 } from "@/lib/db";
-import { viewJourney } from "@/lib/journey";
+import { WAITING_PILE, WAITING_PILE_BEFORE_START, viewJourney } from "@/lib/journey";
 import {
   enqueueContactKit,
   enqueueCover,
@@ -58,8 +58,8 @@ const MIN_BACKLOG = 2;
  * is research nobody has asked for yet. Before the clock starts the pile is
  * larger, so the first session has enough to react to.
  */
-const WAITING_BUFFER = 5;
-const WAITING_BUFFER_BEFORE_START = 8;
+const WAITING_BUFFER = WAITING_PILE;
+const WAITING_BUFFER_BEFORE_START = WAITING_PILE_BEFORE_START;
 /** The portrait is first written from this many reactions. */
 const PORTRAIT_FROM = 2;
 /** A lead whose dossier failed this many separate times is dropped instead of tried forever. */

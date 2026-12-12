@@ -15,7 +15,7 @@ import {
 import { JOURNEY_DAYS, PHASE_LABEL, viewJourney } from "@/lib/journey";
 import { WORKING_LIMIT } from "@/lib/types";
 import { NAV } from "@/lib/vocab";
-import { TREND_FROM, buildReport, type ReportCard } from "./data";
+import { TREND_FROM, buildLog, buildReport, type LogEntry, type LogKind, type ReportCard } from "./data";
 
 export const metadata = { title: "Report" };
 
@@ -32,6 +32,107 @@ function Section({ title, sub, children }: { title: string; sub?: string; childr
 }
 
 const count = (n: number) => (n === 0 ? <span className="text-tx3">0</span> : n);
+
+/** The color of the mark in front of each line of the log. */
+const LOG_TONE: Record<LogKind, string> = {
+  visit: "var(--color-tx3)",
+  keep: "var(--color-ok)",
+  finalist: "var(--color-ok)",
+  chosen: "var(--color-ok)",
+  pass: "var(--color-warn)",
+  note: "var(--color-brand)",
+  answer: "var(--color-brand)",
+  correction: "var(--color-brand)",
+  clock: "var(--color-tx)",
+  opened: "var(--color-tx3)",
+  engine: "var(--color-line3)",
+};
+
+function LogLine({ entry }: { entry: LogEntry }) {
+  const quiet = entry.kind === "engine" || entry.kind === "opened";
+  return (
+    <li className="grid grid-cols-[64px_14px_minmax(0,1fr)] items-start gap-x-3 py-2">
+      <span className="num pt-px text-right text-[13px] leading-[21px] text-tx3">
+        <LocalTime iso={entry.at} mode="time" />
+      </span>
+      <i
+        aria-hidden
+        className="mt-[6px] h-[10px] w-[10px] rounded-full"
+        style={
+          entry.kind === "visit" || quiet
+            ? { boxShadow: `inset 0 0 0 2px ${LOG_TONE[entry.kind]}` }
+            : { background: LOG_TONE[entry.kind] }
+        }
+      />
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className={`m-0 text-[14.5px] leading-[21px] break-words ${quiet ? "text-tx2" : ""}`}>
+          {entry.who ? <b className="font-semibold">{entry.who} </b> : null}
+          {entry.did}
+          {entry.card ? (
+            <>
+              {" "}
+              <Link href={`/opportunities/${entry.card.id}`} className="font-semibold">
+                {entry.card.name}
+              </Link>
+            </>
+          ) : null}
+          {entry.until ? (
+            <span className="text-tx3">
+              {" "}
+              · last seen <LocalTime iso={entry.until} mode="time" />
+            </span>
+          ) : null}
+        </p>
+        {entry.note ? <p className="sm break-words">{entry.note}</p> : null}
+        {entry.reasons.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {entry.reasons.map((reason) => (
+              <span
+                key={reason}
+                className="ev"
+                style={
+                  entry.kind === "pass"
+                    ? { background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", color: "var(--color-warn)" }
+                    : { background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }
+                }
+              >
+                {reason}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {entry.quote ? (
+          <p className="m-0 text-[14px] leading-[21px] break-words text-tx2">“{entry.quote}”</p>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+/** The log, one block per day, newest first. */
+function Log({ entries }: { entries: LogEntry[] }) {
+  if (entries.length === 0) return <p className="sm">Nothing has happened yet.</p>;
+  const days: { day: string; rows: LogEntry[] }[] = [];
+  for (const entry of entries) {
+    const last = days[days.length - 1];
+    if (last && last.day === entry.day) last.rows.push(entry);
+    else days.push({ day: entry.day, rows: [entry] });
+  }
+  return (
+    <div className="flex flex-col gap-5">
+      {days.map((group) => (
+        <div key={group.day} className="flex flex-col gap-1">
+          <h3 className="m-0 border-b border-line pb-2 text-[14px] leading-5 font-semibold">{dayLabel(group.day)}</h3>
+          <ul className="m-0 flex list-none flex-col p-0">
+            {group.rows.map((entry) => (
+              <LogLine key={entry.key} entry={entry} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function Cards({ cards, empty }: { cards: ReportCard[]; empty: string }) {
   if (cards.length === 0) return <p className="sm">{empty}</p>;
@@ -94,8 +195,13 @@ function Reasons({ title, rows }: { title: string; rows: { reason: string; count
   );
 }
 
-export default async function ReportPage() {
+export default async function ReportPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ log?: string }>;
+}) {
   await requireAdmin();
+  const { log: logFilter } = await searchParams;
   const [reactions, opportunities, visits, members, portrait, journey] = await Promise.all([
     listReactions({ limit: 2000 }),
     listOpportunities(["ready", "working", "set_aside"]),
@@ -106,6 +212,10 @@ export default async function ReportPage() {
   ]);
   const view = viewJourney(journey);
   const report = buildReport({ reactions, opportunities, visits, members, timeZone: config.timezone });
+  const everything = buildLog({ reactions, opportunities, visits, members, journey, portrait, timeZone: config.timezone });
+  // "Only the member" leaves out the engine and what an admin did.
+  const memberOnly = logFilter === "member";
+  const log = memberOnly ? everything.filter((e) => e.kind !== "engine" && !e.admin) : everything;
   const zone = config.timezone.split("/").pop()?.replace(/_/g, " ") ?? config.timezone;
   const stage =
     view.phase === "explore" || view.phase === "test" || view.phase === "commit"
@@ -157,6 +267,31 @@ export default async function ReportPage() {
           sub={stage || undefined}
         />
       </div>
+
+      <Section
+        title="Activity log"
+        sub="Everything that happened, newest first: who came in, what they kept or passed on and why, and what the engine brought."
+      >
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/report"
+            className="chip"
+            style={memberOnly ? undefined : { background: "var(--color-brandsoft)", borderColor: "var(--color-brand)", color: "var(--color-tx)" }}
+            aria-current={memberOnly ? undefined : "true"}
+          >
+            Everything
+          </Link>
+          <Link
+            href="/report?log=member"
+            className="chip"
+            style={memberOnly ? { background: "var(--color-brandsoft)", borderColor: "var(--color-brand)", color: "var(--color-tx)" } : undefined}
+            aria-current={memberOnly ? "true" : undefined}
+          >
+            Only the member
+          </Link>
+        </div>
+        <Log entries={log} />
+      </Section>
 
       <Section title="Day by day" sub="The days someone came in or said something, newest first.">
         {report.days.length === 0 ? (

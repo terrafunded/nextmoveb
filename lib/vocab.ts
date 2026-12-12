@@ -86,6 +86,40 @@ export const LANE_LINE: Record<Lane, string> = {
   contrast: "Unlike anything shown so far. Little capital, no equipment, nothing to do with your industry.",
 };
 
+export const HOW_REOPEN = "How this works";
+
+/** How the 90 days work, in four short points. The numbers come from the engine's own settings. */
+export function howItWorks(input: { perNight: number; pile: number; finalists: number; exploreDays: number }) {
+  return {
+    title: "How this works",
+    dismiss: "Got it",
+    reopen: "How this works",
+    email: "One email a day, with the one thing to look at.",
+    points: [
+      {
+        key: "one",
+        title: "One at a time",
+        text: "You see one opportunity. Keep it or pass on it, and say why in one tap.",
+      },
+      {
+        key: "night",
+        title: `Up to ${input.perNight} new ones a night`,
+        text: `The engine researches while you sleep. It stops when ${input.pile} are waiting for you, so nothing piles up.`,
+      },
+      {
+        key: "learn",
+        title: "It learns from you",
+        text: "Your reasons decide what it looks for next. “What you want” shows what it has understood so far.",
+      },
+      {
+        key: "clock",
+        title: "90 days, three stages",
+        text: `New ideas until day ${input.exploreDays}. Then you test up to ${input.finalists} finalists, and you start one.`,
+      },
+    ],
+  } as const;
+}
+
 /** The lines of a card that show before anything is opened. */
 export const GLANCE = {
   paid: "How you get paid",

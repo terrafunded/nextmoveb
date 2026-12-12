@@ -1,9 +1,11 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { confirmFinalistsAction, extendExploreAction, reopenExploreAction } from "@/app/(app)/journey-actions";
 import { SubmitButton } from "@/components/dossier/controls";
 import { LINK_BUTTON } from "@/components/dossier/shared";
 import { AutoRefresh } from "@/components/journey/auto-refresh";
 import { JourneyBar } from "@/components/journey/bar";
+import { HowItWorks } from "@/components/journey/how";
 import { FinalistCard, KeptList, TheOne } from "@/components/journey/lists";
 import { NextAnchor } from "@/components/journey/next-anchor";
 import { PortraitBlock } from "@/components/journey/portrait";
@@ -12,21 +14,23 @@ import { StartPanel } from "@/components/journey/start";
 import { OpportunityCard } from "@/components/opportunity/opportunity-card";
 import { Empty, Pill } from "@/components/ui";
 import { requireMember } from "@/lib/auth";
+import { emailEnabled } from "@/lib/config";
 import {
   countReactions,
   getEngineGlance,
   getJourney,
   getPortrait,
   getProfile,
+  getSettings,
   listJobs,
   listOpenQuestions,
   listOpportunities,
   listReactions,
 } from "@/lib/db";
-import { EXTEND_BY_DAYS, viewJourney } from "@/lib/journey";
+import { EXTEND_BY_DAYS, WAITING_PILE, viewJourney } from "@/lib/journey";
 import { orderForReacting } from "@/lib/reacting-order";
 import { WORKING_LIMIT } from "@/lib/types";
-import { JOURNEY, LANE_LABEL, NAV } from "@/lib/vocab";
+import { HOW_REOPEN, JOURNEY, LANE_LABEL, NAV } from "@/lib/vocab";
 
 export const metadata = { title: "Opportunities" };
 
@@ -35,11 +39,23 @@ const time = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
 export default async function OpportunitiesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ card?: string; say?: string; all?: string }>;
+  searchParams: Promise<{ card?: string; say?: string; all?: string; how?: string }>;
 }) {
   await requireMember();
-  const [params, all, stored, glance, journey, portrait, reactions, totalReactions, questions, jobs] =
-    await Promise.all([
+  const [
+    params,
+    all,
+    stored,
+    glance,
+    journey,
+    portrait,
+    reactions,
+    totalReactions,
+    questions,
+    jobs,
+    settings,
+    jar,
+  ] = await Promise.all([
       searchParams,
       listOpportunities(["ready", "researching", "working", "set_aside"]),
       getProfile(),
@@ -50,6 +66,8 @@ export default async function OpportunitiesPage({
       countReactions(),
       listOpenQuestions(),
       listJobs({ statuses: ["queued", "running"], limit: 50 }),
+      getSettings(),
+      cookies(),
     ]);
 
   const view = viewJourney(journey);
@@ -98,6 +116,9 @@ export default async function OpportunitiesPage({
     return { opportunity, sameMechanism };
   });
 
+  // The explanation shows until the member says "Got it", and again when they ask for it.
+  const showHow = exploring && profileSaved && (params.how === "1" || !jar.get("nm_how"));
+
   const showExtend = view.phase === "explore" && view.canExtend && (view.late || (view.gate?.inDays ?? 99) <= 3);
 
   return (
@@ -142,6 +163,10 @@ export default async function OpportunitiesPage({
           </>
         ) : null}
       </JourneyBar>
+
+      {showHow ? (
+        <HowItWorks perNight={settings.dossiers_per_night} pile={WAITING_PILE} emailOn={emailEnabled()} />
+      ) : null}
 
       {picked ? (
         <TheOne
@@ -203,16 +228,21 @@ export default async function OpportunitiesPage({
                   · {showAll ? queue.length : `1 of ${queue.length} waiting`}
                 </span>
               </h2>
-              {queue.length > 1 ? (
-                <Link
-                  href={showAll ? "/opportunities" : "/opportunities?all=1"}
-                  className="text-[13px] font-semibold"
-                >
-                  {showAll ? "One at a time" : `See all ${queue.length}`}
-                </Link>
-              ) : (
-                <p className="sm">Keep it or pass on it, and say why in one tap.</p>
-              )}
+              <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                {showHow ? null : (
+                  <Link href="/opportunities?how=1" className="text-[13px] font-semibold">
+                    {HOW_REOPEN}
+                  </Link>
+                )}
+                {queue.length > 1 ? (
+                  <Link
+                    href={showAll ? "/opportunities" : "/opportunities?all=1"}
+                    className="text-[13px] font-semibold"
+                  >
+                    {showAll ? "One at a time" : `See all ${queue.length}`}
+                  </Link>
+                ) : null}
+              </div>
             </div>
             <div className="flex flex-col gap-6">
               {cards.map(({ opportunity, sameMechanism }, i) => (

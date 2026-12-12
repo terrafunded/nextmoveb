@@ -116,7 +116,8 @@ admin can ask for another picture on the Engine page.
 | `app/(app)/working` | Finalists |
 | `app/(app)/profile` | My profile |
 | `app/(app)/engine` | Engine, a secondary view, plus access management for admins |
-| `app/(app)/report` | Report, for admins only: the days the member came in, what they kept and passed on and why, and what the engine has to go on. No scores |
+| `app/(app)/report` | Report, for admins only: the activity log (who came in, what they kept or passed on and why, what the engine brought), the day by day table, and what the engine has to go on. No scores |
+| `components/journey/how.tsx` | "How this works" on the home page: one at a time, how many arrive a night, that nothing piles up. Its numbers come from the engine's own settings |
 | `app/api/cron/` | `nightly` plans the night, `work` runs one or more jobs from the queue, `daily` sends the daily email |
 | `components/journey/` | The clock bar, the reaction form, the portrait, the lists of the 90 days |
 | `components/` | Shell, shared pills, interactive panels of the dossier |
