@@ -9,7 +9,8 @@ const TURN: (Lane | null)[] = ["contrast", "digital", "known", null];
 const time = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
 
 /**
- * The order the member reacts in: the oldest first inside each lane, and the
+ * The order the member reacts in: the newest first inside each lane, because
+ * the engine found it knowing more about what the member wants, and the
  * lanes take turns, so two in a row are not the same kind of thing when it can
  * be avoided. The first card is from the lane least like their own trade, and
  * after that the turn starts away from the lane they reacted to last.
@@ -26,7 +27,7 @@ export function orderForReacting(
       lane,
       waiting
         .filter((o) => o.lead.lane === lane)
-        .sort((a, b) => time(a.ready_at ?? a.created_at) - time(b.ready_at ?? b.created_at)),
+        .sort((a, b) => time(b.ready_at ?? b.created_at) - time(a.ready_at ?? a.created_at)),
     ]),
   );
   const last = reactions.find((r) => (r.kind === "keep" || r.kind === "pass") && r.opportunity_id);
