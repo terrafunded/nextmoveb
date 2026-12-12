@@ -22,6 +22,7 @@ import {
   ROUTE_LABEL,
   SIX_QUESTIONS,
   STARTING_MECHANISMS,
+  REASON_SHORT,
 } from "@/lib/vocab";
 import type { OpportunityBrief } from "./store";
 
@@ -650,15 +651,20 @@ export function portraitPrompt(input: {
     : "None yet.";
   return `# Task: write what the member wants, from their reactions
 
-No searching. The member could not say what they want in their next business when asked directly. What they can do is react to a concrete opportunity. Below is everything they have said so far: what they kept, what they passed on, the reasons they tapped and the lines they wrote. Each opportunity is named by its title.
+No searching. The member could not say what they want in their next business when asked directly. What they can do is react to a concrete opportunity. Below is everything they have said so far: what they kept, what they passed on, the reasons they tapped and the lines they wrote. Each opportunity is named by a reference (I1, I2 and so on) and its title.
 
 ${reactionLines(input.reactions, input.titles)}
+
+The reasons they can tap, exactly as the buttons word them:
+${Object.keys(REASON_SHORT)
+  .map((r) => `- ${r}`)
+  .join("\n")}
 
 ${current}
 
 Write the portrait again from all of it:
 - text: one short paragraph, at most 90 words, addressed to the member as "you". Say what they seem to want and what they do not want, in terms of the shape of a business: how the money comes in, who the clients are and how many, how much it needs the owner, what the owner does in a normal week, what it costs to try. Do not describe industries and do not list the opportunities. Only what the reactions show: no guesses about their character and no advice. When two reactions pull against each other, say so in plain words instead of smoothing it over.
-- signals: three to six patterns, strongest first, each with the reactions it comes from. Name an opportunity by a short label of two to four words, not its full title.
+- signals: three to six patterns, strongest first, each with the reactions it comes from. Name an opportunity by a short label of two to four words, not its full title. Each signal also says what it is tied to, because the member sees a map that draws a thread from each opportunity to the reasons they tapped on it, and from those reasons to the pattern: "short" is the pattern in four to seven words, "reasons" are the tapped reasons it rests on, copied exactly from the list above and only if the member really tapped them, and "ideas" are the references of the opportunities it comes from. A thread that is not backed by a reaction above must not be there.
 - question: one question whose answer would settle the biggest thing the reactions leave unclear. Make it concrete and answerable in one line. The best questions put two things they reacted to side by side ("You kept X and passed on Y, and both need a small team. What made X different?"). Do not repeat or rephrase a question from the list below. Null when nothing important is unclear.
 
 Rules:

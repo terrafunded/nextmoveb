@@ -16,6 +16,7 @@ import { NextAnchor } from "@/components/journey/next-anchor";
 import { PortraitBlock } from "@/components/journey/portrait";
 import type { Verdict } from "@/components/journey/reaction-form";
 import { StartPanel } from "@/components/journey/start";
+import { ThreadsMap } from "@/components/journey/threads";
 import { OpportunityCard } from "@/components/opportunity/opportunity-card";
 import { Empty, Pill } from "@/components/ui";
 import { requireMember } from "@/lib/auth";
@@ -34,6 +35,7 @@ import {
 } from "@/lib/db";
 import { EXTEND_BY_DAYS, WAITING_PILE, viewJourney } from "@/lib/journey";
 import { orderForReacting } from "@/lib/reacting-order";
+import { buildThreads } from "@/lib/threads";
 import { WORKING_LIMIT } from "@/lib/types";
 import { HOW_REOPEN, JOURNEY, LANE_LABEL, NAV } from "@/lib/vocab";
 
@@ -129,10 +131,23 @@ export default async function OpportunitiesPage({
 
   const showExtend = view.phase === "explore" && view.canExtend && (view.late || (view.gate?.inDays ?? 99) <= 3);
 
+  // Every thread comes from a stored reaction, so the map moves only when the member does.
+  const threads = buildThreads({ opportunities: all, reactions, portrait, chosenId: journey.chosen_id });
+
   return (
     <div className="page">
       <AutoRefresh active={makingPictures} everyMs={12000} times={40} />
-      <JourneyBar view={view} journey={journey} goal={goalSet ? goal : null} enough={enough}>
+      <JourneyBar
+        view={view}
+        journey={journey}
+        goal={goalSet ? goal : null}
+        enough={enough}
+        map={
+          profileSaved && threads.ideas.length > 0 ? (
+            <ThreadsMap data={threads} searching={searching && view.scouting} writing={writingPortrait} />
+          ) : null
+        }
+      >
         {view.phase === "not_started" && profileSaved ? <StartPanel action={journey.action} /> : null}
         {view.phase === "explore" ? (
           <>

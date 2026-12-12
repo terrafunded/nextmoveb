@@ -109,7 +109,7 @@ export function howItWorks(input: { perNight: number; pile: number; finalists: n
       {
         key: "learn",
         title: "It learns from you",
-        text: "Your reasons decide what it looks for next. “What you want” shows what it has understood so far.",
+        text: "Your reasons decide what it looks for next. The map draws a thread from each idea to the reasons you tapped, and on to what they add up to.",
       },
       {
         key: "clock",
@@ -371,6 +371,25 @@ export const KEEP_REASONS = [
   "Cheap to test",
   "I would enjoy the work",
 ] as const;
+
+/** The reasons as they are written on the map of threads, where a label has little room. */
+export const REASON_SHORT: Record<string, string> = {
+  "Runs without me": "Runs without me",
+  "A few big clients, not many small ones": "A few big clients",
+  "Money comes back every month": "Money every month",
+  "Uses what I already know": "What I already know",
+  "People I know would buy it": "People I know would buy",
+  "Cheap to test": "Cheap to test",
+  "I would enjoy the work": "I would enjoy it",
+  "Needs me there to run": "Needs me there",
+  "Too many people to manage": "Too many people",
+  "Needs expensive equipment": "Expensive equipment",
+  "Too much debt or capital": "Too much capital",
+  "Too close to what I do now": "Too close to what I do",
+  "Too many small clients": "Too many small clients",
+  "The math needs too much volume": "Needs too much volume",
+  "Doesn't excite me": "Doesn't excite me",
+};
 
 /** Ways the member can say what taking action means by day 90. They can write their own. */
 export const ACTION_EXAMPLES = [

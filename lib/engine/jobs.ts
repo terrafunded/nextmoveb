@@ -552,7 +552,17 @@ async function runPortrait(job: Job, budgetMs: number): Promise<JobResult> {
   ]);
   if (reactions.length === 0) return { skipped: "There are no reactions yet." };
 
-  const titles = new Map(briefs.map((o) => [o.id, o.title]));
+  // Each opportunity the member reacted to gets a short reference, so a pattern
+  // can say which ones it comes from and the map can draw that thread.
+  const refs = new Map<string, string>();
+  for (const reaction of [...reactions].reverse()) {
+    const id = reaction.opportunity_id;
+    if (id && !refs.has(id)) refs.set(id, `I${refs.size + 1}`);
+  }
+  const idOf = new Map([...refs.entries()].map(([id, ref]) => [ref, id]));
+  const titles = new Map(
+    briefs.map((o) => [o.id, refs.has(o.id) ? `${refs.get(o.id)}: ${o.title}` : o.title]),
+  );
   const answered = reactions
     .filter((r) => r.kind === "answer" && r.question)
     .map((r) => r.question as string);
@@ -590,7 +600,10 @@ async function runPortrait(job: Job, budgetMs: number): Promise<JobResult> {
       : null;
   await savePortrait({
     text: parsed.text,
-    signals: parsed.signals,
+    signals: parsed.signals.map((signal) => ({
+      ...signal,
+      ideas: signal.ideas.map((ref) => idOf.get(ref)).filter((id): id is string => Boolean(id)),
+    })),
     question: fresh ?? waiting,
     reactions: total,
     updated_at: nowIso(),

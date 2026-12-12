@@ -291,3 +291,96 @@
     }
   }
 }
+
+/* ---------- the map of threads on the home page ---------- */
+
+@keyframes thDraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes thPulse {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes thFade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes thPop {
+  from {
+    transform: scale(0.2);
+  }
+}
+@keyframes thPing {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(4);
+    opacity: 0;
+  }
+}
+
+/* Each animation only sets where a mark starts from. Where it ends is the mark's
+   own style, so pointing at something can still dim the rest afterwards. */
+.threads .th-draw {
+  stroke-dasharray: 1 1;
+  animation: thDraw 0.9s ease-out backwards;
+}
+.threads .th-fade {
+  animation: thFade 0.7s ease-out backwards;
+}
+.threads .th-pulse {
+  stroke-dasharray: 0.035 0.965;
+  animation: thPulse 3.2s linear infinite;
+  pointer-events: none;
+}
+.threads .th-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: thPop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
+}
+.threads .th-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: thPing 2.4s ease-out infinite;
+  pointer-events: none;
+}
+.threads .th-dot {
+  transition:
+    r 0.8s ease,
+    fill 0.8s ease,
+    stroke 0.8s ease;
+}
+.threads path,
+.threads g,
+.threads button {
+  transition: opacity 0.25s ease;
+}
+.threads .th-link {
+  outline: none;
+  cursor: pointer;
+}
+.threads .th-link:focus-visible text,
+.threads button.th-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .threads * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .threads .th-pulse,
+  .threads .th-ping {
+    display: none;
+  }
+}

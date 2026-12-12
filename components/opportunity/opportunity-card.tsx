@@ -149,62 +149,65 @@ export function OpportunityCard({
 
   return (
     <article className="@container overflow-hidden rounded-[20px] border border-line bg-s1 shadow-[0_28px_60px_-36px_rgba(14,28,48,.5)]">
-      <CoverHero
-        opportunity={o}
-        eager={eager}
-        className="aspect-[5/4] @md:aspect-[16/10] @2xl:aspect-[2/1] @3xl:aspect-[12/5] @5xl:aspect-[13/5]"
-        top={
-          <>
-            <LaneChip lane={o.lead.lane} />
-            {o.seen_at ? null : (
-              <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] leading-5 font-semibold text-night">
-                <i className="h-[7px] w-[7px] rounded-full bg-brand" aria-hidden />
-                New
-              </span>
-            )}
-          </>
-        }
-      >
-        <h2 className="display max-w-[16em] text-[34px] leading-[1.02] @2xl:text-[46px] @4xl:text-[60px]">
-          <Link href={href} className="text-white hover:text-white">
-            {nameOf(o)}
-          </Link>
-        </h2>
-      </CoverHero>
+      {/* On a wide page the photograph stands beside the facts, so the whole card fits in view. */}
+      <div className="@4xl:grid @4xl:grid-cols-[minmax(0,44fr)_minmax(0,56fr)]">
+        <CoverHero
+          opportunity={o}
+          eager={eager}
+          className="aspect-[5/4] @md:aspect-[16/10] @2xl:aspect-[2/1] @3xl:aspect-[12/5] @4xl:aspect-auto @4xl:min-h-[330px]"
+          top={
+            <>
+              <LaneChip lane={o.lead.lane} />
+              {o.seen_at ? null : (
+                <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] leading-5 font-semibold text-night">
+                  <i className="h-[7px] w-[7px] rounded-full bg-brand" aria-hidden />
+                  New
+                </span>
+              )}
+            </>
+          }
+        >
+          <h2 className="display max-w-[16em] text-[34px] leading-[1.02] @2xl:text-[46px] @4xl:text-[40px]">
+            <Link href={href} className="text-white hover:text-white">
+              {nameOf(o)}
+            </Link>
+          </h2>
+        </CoverHero>
 
-      <div className="flex flex-col gap-6 px-5 py-6 @3xl:px-9 @3xl:py-7">
-        {hasOwnName(o) ? (
-          <p className="m-0 max-w-[40em] text-[18px] leading-[27px] text-pretty break-words @3xl:text-[20px] @3xl:leading-[30px]">
-            {o.title}
-          </p>
-        ) : null}
-        {sameMechanism ? <p className="sm">{SAME_MECHANISM_NOTE}</p> : null}
+        <div className="flex flex-col gap-6 px-5 py-6 @3xl:px-9 @3xl:py-7 @4xl:justify-center @4xl:px-8">
+          {hasOwnName(o) ? (
+            <p className="m-0 max-w-[40em] text-[18px] leading-[27px] text-pretty break-words @3xl:text-[20px] @3xl:leading-[30px] @4xl:text-[18px] @4xl:leading-[27px]">
+              {o.title}
+            </p>
+          ) : null}
+          {sameMechanism ? <p className="sm">{SAME_MECHANISM_NOTE}</p> : null}
 
-        <dl className="m-0 grid gap-x-10 gap-y-5 @2xl:grid-cols-3">
-          <Fact title={GLANCE.paid}>
-            {paid || NOT_KNOWN}
-            {fit.assessed ? (
-              <span className="text-[13px] leading-[18px] text-tx3">{INCOME_KIND_LABEL[card.income_kind]}</span>
-            ) : null}
-          </Fact>
-          <Fact title={CARD_TITLES.away}>
-            {awayUnknown(away) ? <span className="text-tx3">Not known yet</span> : <AwayMeter verdict={away.verdict} />}
-          </Fact>
-          {fit.assessed ? (
-            <Fact title={RULES.title}>
-              <span className="font-semibold" style={{ color: fitTone }}>
-                {fit.breaks.length > 0
-                  ? "Breaks a deal-breaker"
-                  : fit.bends.length > 0
-                    ? RULES.bends(fit.bends.length)
-                    : RULES.fits}
-              </span>
-              {touched.length > 0 ? (
-                <span className="line-clamp-2 text-[13px] leading-[18px] text-tx3">{touched.join(", ")}</span>
+          <dl className="m-0 grid gap-x-8 gap-y-5 @2xl:grid-cols-3 @4xl:grid-cols-1 @4xl:gap-y-4 @6xl:grid-cols-3">
+            <Fact title={GLANCE.paid}>
+              {paid || NOT_KNOWN}
+              {fit.assessed ? (
+                <span className="text-[13px] leading-[18px] text-tx3">{INCOME_KIND_LABEL[card.income_kind]}</span>
               ) : null}
             </Fact>
-          ) : null}
-        </dl>
+            <Fact title={CARD_TITLES.away}>
+              {awayUnknown(away) ? <span className="text-tx3">Not known yet</span> : <AwayMeter verdict={away.verdict} />}
+            </Fact>
+            {fit.assessed ? (
+              <Fact title={RULES.title}>
+                <span className="font-semibold" style={{ color: fitTone }}>
+                  {fit.breaks.length > 0
+                    ? "Breaks a deal-breaker"
+                    : fit.bends.length > 0
+                      ? RULES.bends(fit.bends.length)
+                      : RULES.fits}
+                </span>
+                {touched.length > 0 ? (
+                  <span className="line-clamp-2 text-[13px] leading-[18px] text-tx3">{touched.join(", ")}</span>
+                ) : null}
+              </Fact>
+            ) : null}
+          </dl>
+        </div>
       </div>
 
       <details className="group/more border-t border-line">

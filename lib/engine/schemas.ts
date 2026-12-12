@@ -28,7 +28,7 @@ import {
   type Route,
   type Source,
 } from "@/lib/types";
-import { LADDER_RUNGS, LANE_LINE, SIX_QUESTIONS, STARTING_MECHANISMS } from "@/lib/vocab";
+import { LADDER_RUNGS, LANE_LINE, REASON_SHORT, SIX_QUESTIONS, STARTING_MECHANISMS } from "@/lib/vocab";
 import type { SubmitTool } from "./anthropic";
 
 /**
@@ -480,6 +480,17 @@ export const PORTRAIT_TOOL: SubmitTool = {
           evidence: str(
             "The reactions it comes from, in a few words, naming each opportunity by a short label, for example '2 passes: the payroll service and the inspection packages.'",
           ),
+          short: str(
+            "The same pattern in four to seven words, as a plain statement of what they want, for example 'It runs without you there every day' or 'A few big clients, not many small ones'. No full stop.",
+          ),
+          reasons: arr(
+            "The reasons the member tapped that this pattern rests on, copied exactly from the list of reasons in the task. Empty when it rests only on lines they wrote.",
+            str("One reason, exactly as written in the list."),
+          ),
+          ideas: arr(
+            "The references of the opportunities whose reactions this pattern comes from, such as 'I3'. At least one.",
+            str("One reference."),
+          ),
         }),
       ),
       question: nullableStr(
@@ -499,7 +510,14 @@ export function parsePortrait(output: unknown): PortraitSubmission {
     signals: parsed.signals
       .filter((s) => s.pattern)
       .slice(0, 6)
-      .map((s) => ({ pattern: s.pattern.slice(0, 240), evidence: s.evidence.slice(0, 240) })),
+      .map((s) => ({
+        pattern: s.pattern.slice(0, 240),
+        evidence: s.evidence.slice(0, 240),
+        short: s.short.replace(/[.\s]+$/, "").slice(0, 64),
+        // Only the reasons that exist as buttons. Anything else was made up.
+        reasons: [...new Set(s.reasons.map((r) => r.trim()).filter((r) => r in REASON_SHORT))],
+        ideas: [...new Set(s.ideas.map((r) => r.trim().toUpperCase()).filter(Boolean))].slice(0, 30),
+      })),
     question: parsed.question ? parsed.question.slice(0, 300) : null,
   };
 }

@@ -90,6 +90,7 @@ export function JourneyBar({
   journey,
   goal,
   enough,
+  map,
   children,
 }: {
   view: JourneyView;
@@ -97,6 +98,8 @@ export function JourneyBar({
   /** The yearly goal, when the profile has one. */
   goal: number | null;
   enough: number | null;
+  /** The map of threads, when there is something to draw. */
+  map?: ReactNode;
   children?: ReactNode;
 }) {
   const ends = dateOfDay(journey, JOURNEY_DAYS)?.toISOString() ?? null;
@@ -168,6 +171,8 @@ export function JourneyBar({
           ) : null}
         </div>
       </div>
+
+      {map ? <div className="border-t border-line px-5 pt-5 pb-4 @3xl:px-9">{map}</div> : null}
 
       {view.gate || children ? (
         <div className="flex flex-col gap-3 border-t border-line bg-s2 px-5 py-3.5 @2xl:flex-row @2xl:items-center @2xl:justify-between @3xl:px-9">

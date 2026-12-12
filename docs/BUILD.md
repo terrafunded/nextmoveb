@@ -50,6 +50,15 @@ admin can ask for another picture on the Engine page.
   from the reactions and rewrites as they come. It asks one question at a time.
   The member says "This sounds like me" or corrects it in a line, and a
   correction outranks every pattern.
+- The map of threads at the top of the home page (`lib/threads.ts`,
+  `components/journey/threads.tsx`) draws only what is stored. An opportunity is
+  tied to a reason when the member's latest keep or pass on it carries that
+  reason. A reason is tied to a line of "What you want" when the engine named
+  it for that pattern and the member tapped it on one of the opportunities the
+  pattern comes from (`signals[].reasons` and `signals[].ideas`). A link the
+  engine names without a reaction behind it is not drawn. A dotted thread from
+  an opportunity straight to a pattern means the pattern comes from a line the
+  member wrote there, not from a tapped reason.
 - Every research session reads the reactions and the stage (`lib/engine/context.ts`).
 - One email a day at most (`lib/email/daily.ts`): a card to react to, the next
   step on a finalist, or the week's actions on the one picked.
@@ -103,6 +112,7 @@ admin can ask for another picture on the Engine page.
 | `lib/types.ts` | Shapes of card, dossier, contact kit, commercial check, profile, journey, portrait, launch plan, rows |
 | `lib/journey.ts` | The clock: day, stage, what is due. No database, shared by screens, emails and engine |
 | `lib/reacting-order.ts`, `lib/next-step.ts` | Which card comes next, and the one thing to do on a finalist |
+| `lib/threads.ts`, `components/journey/threads.tsx` | The map of threads: ideas, the reasons tapped on each, and what they add up to. Built from reactions and the portrait, no table of its own |
 | `lib/cover.ts`, `components/opportunity/cover.tsx` | The short name of an opportunity, and its photograph on a card, a page or a row |
 | `lib/engine/images.ts` | The request to the image model |
 | `lib/vocab.ts` | Exact interface wording |

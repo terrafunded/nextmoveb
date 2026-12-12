@@ -311,7 +311,18 @@ export const PortraitSchema = lenient({
   /** A short paragraph addressed to the member. Empty until there are enough reactions. */
   text: str,
   /** Each pattern with the reactions it comes from. */
-  signals: list(lenient({ pattern: str, evidence: str })),
+  signals: list(
+    lenient({
+      pattern: str,
+      evidence: str,
+      /** The pattern in four to seven words, for the map of threads on the home page. */
+      short: str,
+      /** The reasons the member tapped that it rests on, exactly as the buttons word them. */
+      reasons: list(str),
+      /** The ids of the opportunities whose reactions it comes from. */
+      ideas: list(str),
+    }),
+  ),
   /** One question whose answer would sharpen the picture. Null when there is none. */
   question: nstr,
   /** How many reactions it was written from. */
