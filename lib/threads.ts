@@ -127,7 +127,7 @@ export function buildThreads(input: {
       name: nameOf(o),
       state,
       fresh: state === "wait" && now - time(o.ready_at) < DAY_MS,
-      href: state === "wait" ? `/opportunities?card=${o.id}` : `/opportunities/${o.id}`,
+      href: state === "wait" ? `/opportunities?card=${o.id}#next` : `/opportunities/${o.id}`,
     };
   });
   const stateOf = new Map(ideas.map((idea) => [idea.id, idea.state]));

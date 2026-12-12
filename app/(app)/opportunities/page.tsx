@@ -133,18 +133,32 @@ export default async function OpportunitiesPage({
 
   // Every thread comes from a stored reaction, so the map moves only when the member does.
   const threads = buildThreads({ opportunities: all, reactions, portrait, chosenId: journey.chosen_id });
+  const showMap = profileSaved && threads.ideas.length > 0;
+  // Changes whenever the member keeps, passes or drops one, which is when the page returns to the map.
+  const reactedMark = `${threads.reacted}:${threads.links.length}:${kept.length}`;
 
   return (
     <div className="page">
       <AutoRefresh active={makingPictures} everyMs={12000} times={40} />
+      {showHow ? (
+        <HowItWorks
+          perNight={settings.dossiers_per_night}
+          pile={WAITING_PILE}
+          exploreDays={view.exploreDays}
+          emailOn={emailEnabled()}
+        />
+      ) : null}
       <JourneyBar
         view={view}
         journey={journey}
         goal={goalSet ? goal : null}
         enough={enough}
         map={
-          profileSaved && threads.ideas.length > 0 ? (
-            <ThreadsMap data={threads} searching={searching && view.scouting} writing={writingPortrait} />
+          showMap ? (
+            <>
+              <NextAnchor id={reactedMark} className="-mt-5" />
+              <ThreadsMap data={threads} searching={searching && view.scouting} writing={writingPortrait} />
+            </>
           ) : null
         }
       >
@@ -186,15 +200,6 @@ export default async function OpportunitiesPage({
           </>
         ) : null}
       </JourneyBar>
-
-      {showHow ? (
-        <HowItWorks
-          perNight={settings.dossiers_per_night}
-          pile={WAITING_PILE}
-          exploreDays={view.exploreDays}
-          emailOn={emailEnabled()}
-        />
-      ) : null}
 
       {picked ? (
         <TheOne
@@ -247,8 +252,8 @@ export default async function OpportunitiesPage({
             </Link>
           </Empty>
         ) : cards.length > 0 ? (
-          <section className="flex flex-col gap-3">
-            {showAll ? null : <NextAnchor id={cards[0].opportunity.id} />}
+          <section id="next" className="flex scroll-mt-[76px] flex-col gap-3 md:scroll-mt-5">
+            {showAll || showMap ? null : <NextAnchor id={cards[0].opportunity.id} />}
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <h2 className="h3">
                 {showAll ? "Waiting for you" : JOURNEY.next_up}{" "}

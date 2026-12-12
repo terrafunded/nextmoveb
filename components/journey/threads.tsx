@@ -173,7 +173,12 @@ export function ThreadsMap({
   const narrow = width > 0 && width < 700;
   const n = data.ideas.length;
   const W = width;
-  const base = narrow ? 236 : Math.max(440, 64 + (n - 1) * 14);
+  const radius = (count: number) => (count > 0 ? 3.5 + Math.min(count, 6) * 0.85 : 2.5);
+  // A reason that was tapped needs room for its dot and its label. One that was not is a faint line.
+  const rows = data.reasons.map((reason) => (reason.count > 0 ? 21 + 2 * radius(reason.count) : 19));
+  const SPLIT = 14;
+  const reasonsNeed = 30 + rows.reduce((sum, row) => sum + row, 0) + SPLIT + 10;
+  const base = narrow ? 236 : Math.max(380, 64 + (n - 1) * 14, reasonsNeed);
   const H = Math.max(base, narrow ? 0 : placed.need);
   const xi = Math.min(250, Math.round(W * 0.26));
   const xr = Math.round(W * 0.52);
@@ -190,7 +195,7 @@ export function ThreadsMap({
         at[node.dataset.pattern as string] = Math.round(node.offsetTop + node.offsetHeight / 2);
       });
       const inner = element.firstElementChild as HTMLElement | null;
-      const need = inner ? inner.offsetHeight + 56 : 0;
+      const need = inner ? inner.offsetHeight + 40 : 0;
       setPlaced((now) =>
         now.need === need && JSON.stringify(now.at) === JSON.stringify(at) ? now : { at, need },
       );
@@ -223,17 +228,20 @@ export function ThreadsMap({
   });
   const keepCount = data.reasons.filter((r) => r.tone === "keep").length;
   const last = Math.max(data.reasons.length - 1, 1);
-  const step = (H - 52 - 18 - 18) / last;
+  const spare = Math.max(0, H - reasonsNeed) / Math.max(data.reasons.length, 1);
   const reasonAt = new Map<string, Point>();
+  let cursor = 30;
   data.reasons.forEach((reason, i) => {
+    if (i === keepCount) cursor += SPLIT;
+    const r = radius(reason.count);
     reasonAt.set(
       reason.key,
       narrow
         ? { x: 12 + ((W - 24) * i) / last + (i >= keepCount ? 4 : -4), y: 192 }
-        : { x: xr, y: 52 + i * step + (i >= keepCount ? 18 : 0) },
+        : { x: xr, y: cursor + spare / 2 + rows[i] - r - 4 },
     );
+    cursor += rows[i] + spare;
   });
-  const radius = (count: number) => (count > 0 ? 3.5 + Math.min(count, 6) * 0.85 : 2.5);
 
   const curve = (a: Point, b: Point) =>
     narrow
@@ -334,7 +342,7 @@ export function ThreadsMap({
 
   return (
     <div className="threads flex flex-col gap-3">
-      <div ref={box} className="relative w-full" style={{ height: width ? H : 440 }}>
+      <div ref={box} className="relative w-full" style={{ height: width ? H : 380 }}>
         {width > 0 ? (
           <>
             <svg
@@ -516,7 +524,7 @@ export function ThreadsMap({
 
             {narrow ? null : (
               <div ref={column} className="absolute top-0 flex flex-col justify-center" style={{ left: xp, width: wp, height: H }}>
-                <div className="flex flex-col gap-4 pt-5">
+                <div className="flex flex-col gap-3.5 pt-5">
                   {data.patterns.map((pattern, i) => (
                     <button
                       key={pattern.text}

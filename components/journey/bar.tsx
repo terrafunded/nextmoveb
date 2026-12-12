@@ -172,8 +172,6 @@ export function JourneyBar({
         </div>
       </div>
 
-      {map ? <div className="border-t border-line px-5 pt-5 pb-4 @3xl:px-9">{map}</div> : null}
-
       {view.gate || children ? (
         <div className="flex flex-col gap-3 border-t border-line bg-s2 px-5 py-3.5 @2xl:flex-row @2xl:items-center @2xl:justify-between @3xl:px-9">
           {view.gate ? (
@@ -204,6 +202,8 @@ export function JourneyBar({
           {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
         </div>
       ) : null}
+
+      {map ? <div className="border-t border-line px-5 pt-5 pb-4 @3xl:px-9">{map}</div> : null}
     </section>
   );
 }
