@@ -117,7 +117,7 @@ admin can ask for another picture on the Engine page.
 | `lib/engine/images.ts` | The request to the image model |
 | `lib/vocab.ts` | Exact interface wording |
 | `lib/db.ts` | Reads and writes for the screens and the engine |
-| `lib/auth.ts` | Sign-in (user name and password, access links), sessions, members |
+| `lib/auth.ts` | Shared PIN and personal access links, sessions, members |
 | `lib/engine/` | Research: Anthropic client, prompts, jobs, planner. `index.ts` is its public surface |
 | `lib/email/` | Resend sender, templates, the daily email, the Sunday summary |
 | `app/(app)/actions.ts` | Everything a member can do to an opportunity, reactions included |

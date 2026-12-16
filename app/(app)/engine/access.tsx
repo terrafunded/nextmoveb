@@ -99,7 +99,7 @@ function EmailSwitch({ member }: { member: MemberRow }) {
   );
 }
 
-/** The address a member gets email at. Someone who signs in with a user name may have none yet. */
+/** The address a member gets email at. The address is optional. */
 function EmailField({ member }: { member: MemberRow }) {
   const [state, action, pending] = useActionState(setMemberEmailAction, NO_NOTE);
   const [editing, setEditing] = useState(false);

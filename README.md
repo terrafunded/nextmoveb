@@ -15,7 +15,7 @@ finalists to starting one.
 - Three scheduled routes (`vercel.json`): the nightly plan, the worker every
   five minutes, and the daily email at 14:00 UTC.
 - Research runs on the Anthropic API with web search (`lib/engine/`).
-- Sign-in is by user name and password (only a salted hash is stored, with a lockout after wrong tries) or by a personal access link; sessions live in the database (`lib/auth.ts`).
+- Visitors enter a four-digit PIN on the server. Each device gets a 12-hour session as a shared non-admin member. Personal links and existing sessions are separate. To provision access, set the member username to `shared_access` with role `member`, no email, notifications off and a salted scrypt hash from `hashPassword` in `lib/auth.ts`. Never commit the PIN or its hash. Apply SQL 007 before deploying.
 
 ## Environment variables
 

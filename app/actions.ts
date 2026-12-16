@@ -1,21 +1,20 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { signInWithLink, signInWithPassword, signOut } from "@/lib/auth";
+import { signInWithLink, signInWithPin, signOut } from "@/lib/auth";
 
 export async function signOutAction(): Promise<void> {
   await signOut();
   redirect("/login");
 }
 
-/** Sign in with a user name and a password. */
-export async function signInAction(formData: FormData): Promise<void> {
-  const username = String(formData.get("username") ?? "");
-  const password = String(formData.get("password") ?? "");
-  const result = await signInWithPassword(username, password);
-  if (result.ok) redirect("/opportunities");
-  if (result.reason === "locked") redirect(`/login?error=locked&minutes=${result.minutes}`);
-  redirect("/login?error=invalid");
+/** The PIN travels only in the form body. Never put it in a redirect or log. */
+export async function pinAction(formData: FormData): Promise<void> {
+  const value = formData.get("pin");
+  const result = await signInWithPin(typeof value === "string" ? value : "")
+    .catch(() => "unavailable" as const);
+  if (result === "ok") redirect("/opportunities");
+  redirect(`/login?error=${result}`);
 }
 
 /** Sign in from the page an access link opens. */

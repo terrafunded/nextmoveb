@@ -213,7 +213,7 @@ export function Shell({
               }}
             >
               <LogOut size={16} strokeWidth={1.75} aria-hidden />
-              Sign out
+              Exit
             </button>
           </form>
         </div>
@@ -229,6 +229,11 @@ export function Shell({
             Day {clock.day} of {JOURNEY_DAYS}
           </Link>
         ) : null}
+        <form action={signOutAction} className="ml-auto">
+          <button className="inline-flex size-10 items-center justify-center text-tx2" aria-label="Exit" type="submit">
+            <LogOut {...ICON} />
+          </button>
+        </form>
         <NavLink
           href="/engine"
           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-tx2"

@@ -1,7 +1,7 @@
 import "server-only";
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cache } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db, must } from "./supabase";
 import { config } from "./config";
@@ -14,7 +14,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const MEMBER_COLUMNS = "id, email, name, role, receives_email, created_at";
 
-/** A member may have no email yet (they sign in with a user name). */
+/** A member may have no email yet. */
 function toMember(row: unknown): Member {
   const member = row as Omit<Member, "email"> & { email: string | null };
   return { ...member, email: member.email ?? "" };
@@ -128,9 +128,9 @@ export async function signInWithLink(token: string): Promise<Member | null> {
 }
 
 /** Creates the session and sets its cookie. Call from a server action or a route handler. */
-async function startSession(memberId: string): Promise<void> {
+async function startSession(memberId: string, lifetimeMs = SESSION_DAYS * DAY_MS): Promise<void> {
   const sessionToken = newToken();
-  const expires = new Date(Date.now() + SESSION_DAYS * DAY_MS);
+  const expires = new Date(Date.now() + lifetimeMs);
   must(
     await db().from("nm_sessions").insert({
       member_id: memberId,
@@ -150,15 +150,10 @@ async function startSession(memberId: string): Promise<void> {
   });
 }
 
-// ---------- user name and password ----------
+// ---------- shared workspace access ----------
 
 const SCRYPT = { N: 16384, r: 8, p: 1 } as const;
 const KEY_BYTES = 64;
-/** Wrong tries allowed before the user name is locked for a while. */
-const FREE_TRIES = 5;
-const FIRST_LOCK_MINUTES = 15;
-const MAX_LOCK_MINUTES = 24 * 60;
-
 /** A salted scrypt hash, written as scrypt$N$r$p$salt$key. Only this is stored. */
 export function hashPassword(password: string): string {
   const salt = randomBytes(16);
@@ -178,76 +173,29 @@ function passwordMatches(password: string, stored: string): boolean {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-/** Used when the user name does not exist, so the answer takes the same time either way. */
-const DECOY_HASH = hashPassword(randomBytes(12).toString("hex"));
-
-export type PasswordSignIn =
-  | { ok: true; member: Member }
-  | { ok: false; reason: "invalid" }
-  | { ok: false; reason: "locked"; minutes: number };
-
-/**
- * Signs in with a user name and a password. After a few wrong tries the user
- * name is locked, for longer each time, so the password cannot be guessed by
- * trying a list. Call from a server action (it sets a cookie).
- */
-export async function signInWithPassword(username: string, password: string): Promise<PasswordSignIn> {
-  const name = username.trim().toLowerCase();
-  const row =
-    name.length > 0 && name.length <= 64
-      ? must(
-          await db()
-            .from("nm_members")
-            .select(`${MEMBER_COLUMNS}, password_hash, failed_logins, locked_until`)
-            .eq("username", name)
-            .maybeSingle(),
-          "read member",
-        )
-      : null;
-  const account = row as
-    | (Record<string, unknown> & {
-        id: string;
-        password_hash: string | null;
-        failed_logins: number;
-        locked_until: string | null;
-      })
-    | null;
-
-  if (account?.locked_until && new Date(account.locked_until).getTime() > Date.now()) {
-    const minutes = Math.ceil((new Date(account.locked_until).getTime() - Date.now()) / 60_000);
-    return { ok: false, reason: "locked", minutes };
-  }
-
-  const matches = passwordMatches(password.slice(0, 200), account?.password_hash ?? DECOY_HASH);
-  if (!account || !account.password_hash || !matches) {
-    if (account) {
-      const failed = account.failed_logins + 1;
-      const lockMinutes =
-        failed >= FREE_TRIES
-          ? Math.min(FIRST_LOCK_MINUTES * 2 ** (failed - FREE_TRIES), MAX_LOCK_MINUTES)
-          : 0;
-      await db()
-        .from("nm_members")
-        .update({
-          failed_logins: failed,
-          locked_until: lockMinutes ? new Date(Date.now() + lockMinutes * 60_000).toISOString() : null,
-        })
-        .eq("id", account.id);
-      if (lockMinutes) return { ok: false, reason: "locked", minutes: lockMinutes };
-    }
-    return { ok: false, reason: "invalid" };
-  }
-
-  if (account.failed_logins > 0 || account.locked_until) {
-    await db().from("nm_members").update({ failed_logins: 0, locked_until: null }).eq("id", account.id);
-  }
-  await startSession(account.id);
-  // The hash and the counters stay here: only the member's own fields go out.
-  const { password_hash, failed_logins, locked_until, ...member } = account;
-  void password_hash;
-  void failed_logins;
-  void locked_until;
-  return { ok: true, member: toMember(member) };
+/** No identity is supplied by the visitor. Each device gets its own session. */
+export async function signInWithPin(pin: string): Promise<"ok" | "invalid" | "locked" | "unavailable"> {
+  if (!/^[0-9]{4}$/.test(pin)) return "invalid";
+  const request = await headers();
+  const address = request.get("x-vercel-forwarded-for") ?? request.get("x-real-ip") ?? "local";
+  const bucket = createHmac("sha256", config.supabaseServiceKey)
+    .update("nm:pin:" + address.split(",")[0].trim())
+    .digest("hex");
+  const allowed = must(
+    await db().rpc("nm_allow_pin_attempt", { p_bucket: bucket }),
+    "check entry window",
+  );
+  if (!allowed) return "locked";
+  const guest = must(
+    await db().from("nm_members").select("id, password_hash")
+      .eq("username", "shared_access").eq("role", "member").maybeSingle(),
+    "read shared member",
+  );
+  if (!guest?.password_hash) return "unavailable";
+  if (!passwordMatches(pin, guest.password_hash)) return "invalid";
+  await startSession(guest.id, 12 * 60 * 60 * 1000);
+  await db().from("nm_pin_windows").delete().eq("bucket", bucket);
+  return "ok";
 }
 
 export async function signOut(): Promise<void> {
