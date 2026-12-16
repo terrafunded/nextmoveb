@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef, useState, useTransition } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Pill } from "@/components/ui";
 import { Switch } from "../profile/switch";
@@ -74,28 +74,27 @@ function FreshLink({ state }: { state: LinkState }) {
 }
 
 function EmailSwitch({ member }: { member: MemberRow }) {
-  const [on, setOn] = useState(member.receives_email);
-  const [pending, startTransition] = useTransition();
+  const [state, action, pending] = useActionState(setMemberEmailsAction, NO_NOTE);
+  const hasAddress = member.email.includes("@");
   const labelId = `gets-email-${member.id}`;
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex flex-wrap items-center gap-2">
       <span id={labelId} className="sm">
-        Gets email
+        {pending ? "Saving" : hasAddress ? "Gets email" : "Email address needed"}
       </span>
       <Switch
         labelledBy={labelId}
-        checked={on}
-        disabled={pending}
+        checked={hasAddress && member.receives_email}
+        disabled={pending || !hasAddress}
         onChange={(next) => {
-          setOn(next);
-          startTransition(async () => {
-            const formData = new FormData();
-            formData.set("member_id", member.id);
-            formData.set("receives", String(next));
-            await setMemberEmailsAction(formData);
-          });
+          const formData = new FormData();
+          formData.set("member_id", member.id);
+          formData.set("email", member.email);
+          formData.set("receives", String(next));
+          startTransition(() => action(formData));
         }}
       />
+      {state.error ? <span className="sm text-bad" role="alert">{state.error}</span> : null}
     </span>
   );
 }
@@ -104,7 +103,8 @@ function EmailSwitch({ member }: { member: MemberRow }) {
 function EmailField({ member }: { member: MemberRow }) {
   const [state, action, pending] = useActionState(setMemberEmailAction, NO_NOTE);
   const [editing, setEditing] = useState(false);
-  if (member.email && !editing) {
+  const adding = !member.email.includes("@");
+  if (!adding && !editing) {
     return (
       <p className="sm flex flex-wrap items-center gap-x-3 gap-y-1 break-all">
         {member.email}
@@ -122,6 +122,7 @@ function EmailField({ member }: { member: MemberRow }) {
   return (
     <form action={action} className="mt-1 flex flex-wrap items-center gap-2">
       <input type="hidden" name="member_id" value={member.id} />
+      {adding ? <input type="hidden" name="enable" value="true" /> : null}
       <label className="min-w-0 flex-1 basis-[200px]">
         <span className="sr-only">Email of {member.name || "this person"}</span>
         <input
@@ -131,13 +132,14 @@ function EmailField({ member }: { member: MemberRow }) {
           name="email"
           autoComplete="off"
           autoCapitalize="none"
-          placeholder={member.email ? member.email : "No email yet. Add it to send them the emails."}
+          maxLength={200}
+          placeholder="Email address"
           defaultValue={state.error ? (state.value ?? "") : member.email}
           required
         />
       </label>
       <button type="submit" className="btn bs sm-btn" style={{ minHeight: 40 }} disabled={pending}>
-        {pending ? "Saving" : "Save email"}
+        {pending ? "Saving" : adding ? "Save and enable email" : "Save email"}
       </button>
       {state.error ? (
         <span className="sm" role="alert" style={{ color: "var(--color-bad)" }}>
@@ -179,7 +181,7 @@ export function Access({ members, selfId }: { members: MemberRow[]; selfId: stri
                 <EmailField key={member.email} member={member} />
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <EmailSwitch member={member} />
+                <EmailSwitch key={member.email} member={member} />
                 <form action={linkAction}>
                   <input type="hidden" name="member_id" value={member.id} />
                   <button

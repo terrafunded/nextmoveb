@@ -1,7 +1,7 @@
 import "server-only";
 import { config } from "@/lib/config";
 import { recordUsage } from "@/lib/db";
-import { SessionError } from "./anthropic";
+import { requireOpenJourney, SessionError } from "./anthropic";
 
 /**
  * Makes the photograph of an opportunity with the image API. One request, one
@@ -43,6 +43,7 @@ async function ask(
   prompt: string,
   signal: AbortSignal,
 ): Promise<{ status: number; body: ApiBody }> {
+  await requireOpenJourney();
   const response = await fetch(ENDPOINT, {
     method: "POST",
     headers: { Authorization: `Bearer ${config.openaiKey}`, "Content-Type": "application/json" },

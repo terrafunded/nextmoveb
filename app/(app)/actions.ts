@@ -8,7 +8,7 @@ import {
   addNote,
   addReaction,
   answerQuestionAsMember,
-  countOpportunities,
+  changeFinalists,
   deleteNote,
   getJourney,
   getOpportunity,
@@ -18,7 +18,7 @@ import {
 } from "@/lib/db";
 import { kickWorker, reactionsChanged, requestContactKit, requestDossier } from "@/lib/engine";
 import { viewJourney } from "@/lib/journey";
-import { CHECK_KEYS, VERDICTS, WORKING_LIMIT, type CheckKey, type Verdict } from "@/lib/types";
+import { CHECK_KEYS, VERDICTS, type CheckKey, type Verdict } from "@/lib/types";
 
 /**
  * Everything a member can do to an opportunity. Each action takes a FormData
@@ -86,30 +86,14 @@ export async function reactAction(formData: FormData): Promise<void> {
   const reasons = reasonsOf(formData);
   const line = text(formData, "line").slice(0, 400);
 
-  if (keep) {
-    await updateOpportunity(opportunity.id, {
-      status: opportunity.status === "set_aside" ? "ready" : opportunity.status,
-      kept_at: opportunity.kept_at ?? now(),
-      seen_at: opportunity.seen_at ?? now(),
-      new_evidence_note: null,
-    });
-  } else {
-    await updateOpportunity(opportunity.id, {
-      status: "set_aside",
-      set_aside_reason: ([...reasons, line].filter(Boolean).join(". ") || "Not my thing").slice(0, 300),
-      set_aside_at: now(),
-      kept_at: null,
-      seen_at: opportunity.seen_at ?? now(),
-    });
-  }
-  await addReaction({
-    kind: keep ? "keep" : "pass",
-    opportunity_id: opportunity.id,
+  const result = await changeFinalists(keep ? "keep" : "pass", opportunity.id, {
     reasons,
     line,
+    reason: ([...reasons, line].filter(Boolean).join(". ") || "Not my thing").slice(0, 300),
     day: await today(),
     member_id: member.id,
   });
+  if (result !== "ok") return done(formData);
   await learnFromIt();
   done(formData);
 }
@@ -118,29 +102,17 @@ export async function reactAction(formData: FormData): Promise<void> {
 export async function workOnAction(formData: FormData): Promise<void> {
   const member = await requireMember();
   const opportunity = await load(formData);
-  if (opportunity.status !== "working") {
-    const counts = await countOpportunities();
-    if (counts.working >= WORKING_LIMIT) redirect("/working?limit=1");
-    await updateOpportunity(opportunity.id, {
-      status: "working",
-      stage: opportunity.stage === "lead" ? "dossier" : opportunity.stage,
-      working_since: now(),
-      seen_at: opportunity.seen_at ?? now(),
-      kept_at: opportunity.kept_at ?? now(),
-      new_evidence_note: null,
-    });
-    await addReaction({
-      kind: "finalist",
-      opportunity_id: opportunity.id,
-      line: text(formData, "line").slice(0, 400),
-      day: await today(),
-      member_id: member.id,
-    });
-    await learnFromIt();
-    if (!opportunity.contact_kit) {
-      await requestContactKit(opportunity.id);
-      await kickWorker();
-    }
+  const result = await changeFinalists("finalist", opportunity.id, {
+    line: text(formData, "line").slice(0, 400),
+    day: await today(),
+    member_id: member.id,
+  });
+  if (result === "full") redirect("/working?limit=1");
+  if (result !== "ok") return done(formData, "/opportunities");
+  await learnFromIt();
+  if (!opportunity.contact_kit) {
+    await requestContactKit(opportunity.id);
+    await kickWorker();
   }
   done(formData, "/working");
 }
@@ -152,20 +124,14 @@ export async function setAsideAction(formData: FormData): Promise<void> {
   const tapped = reasonsOf(formData);
   const other = text(formData, "other").slice(0, 300);
   const reason = other || tapped.join(". ") || "Not my thing";
-  await updateOpportunity(opportunity.id, {
-    status: "set_aside",
-    set_aside_reason: reason.slice(0, 300),
-    set_aside_at: now(),
-    kept_at: null,
-  });
-  await addReaction({
-    kind: "pass",
-    opportunity_id: opportunity.id,
+  const result = await changeFinalists("aside", opportunity.id, {
+    reason: reason.slice(0, 300),
     reasons: other ? [] : tapped,
     line: other,
     day: await today(),
     member_id: member.id,
   });
+  if (result !== "ok") return done(formData);
   await learnFromIt();
   done(formData);
 }
@@ -173,13 +139,7 @@ export async function setAsideAction(formData: FormData): Promise<void> {
 /** "Bring back" and "Review again". It returns to Opportunities, to be reacted to again. */
 export async function bringBackAction(formData: FormData): Promise<void> {
   const opportunity = await load(formData);
-  if (opportunity.status === "set_aside") {
-    await updateOpportunity(opportunity.id, {
-      status: "ready",
-      kept_at: null,
-      new_evidence_note: null,
-    });
-  }
+  await changeFinalists("bring_back", opportunity.id);
   done(formData);
 }
 
@@ -203,23 +163,9 @@ export async function noteOnAction(formData: FormData): Promise<void> {
 /** "Start a commercial check". Starts working on it first when needed. */
 export async function startCheckAction(formData: FormData): Promise<void> {
   const opportunity = await load(formData);
-  if (opportunity.status !== "working") {
-    const counts = await countOpportunities();
-    if (counts.working >= WORKING_LIMIT) redirect("/working?limit=1");
-  }
-  await updateOpportunity(opportunity.id, {
-    status: "working",
-    stage: "commercial_check",
-    working_since: opportunity.working_since ?? now(),
-    seen_at: opportunity.seen_at ?? now(),
-    kept_at: opportunity.kept_at ?? now(),
-    commercial_check: {
-      ...opportunity.commercial_check,
-      started_at: now(),
-      finished_at: null,
-      result: { tag: null, line: "" },
-    },
-  });
+  const result = await changeFinalists("check", opportunity.id);
+  if (result === "full") redirect("/working?limit=1");
+  if (result !== "ok") return done(formData, "/opportunities");
   if (!opportunity.contact_kit) {
     await requestContactKit(opportunity.id);
     await kickWorker();
@@ -265,11 +211,9 @@ export async function finishCheckAction(formData: FormData): Promise<void> {
   const line = text(formData, "line").slice(0, 400);
   const check = { ...opportunity.commercial_check, finished_at: now(), result: { tag, line } };
   if (tag === "dropped") {
-    await updateOpportunity(opportunity.id, {
-      commercial_check: check,
-      status: "set_aside",
-      set_aside_reason: line ? `Dropped: ${line}` : "Dropped after a commercial check",
-      set_aside_at: now(),
+    await changeFinalists("drop", opportunity.id, {
+      reason: line ? `Dropped: ${line}` : "Dropped after a commercial check",
+      line,
     });
   } else {
     await updateOpportunity(opportunity.id, { commercial_check: check, stage: "dossier" });

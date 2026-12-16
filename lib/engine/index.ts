@@ -80,6 +80,10 @@ function plural(n: number, one: string, many: string): string {
 export async function startResearch(
   reason: "profile_saved" | "manual" | "nightly",
 ): Promise<StartResult> {
+  const journeyData = await getJourney();
+  if (journeyData.done_at) {
+    return { queued: 0, note: "The 90 days are closed. Research has stopped." };
+  }
   const [settings, stored, spent] = await Promise.all([getSettings(), getProfile(), monthCostUsd()]);
 
   if (settings.engine_paused) {
@@ -100,7 +104,6 @@ export async function startResearch(
   }
 
   const night = nightOf();
-  const journeyData = await getJourney();
   const journey = viewJourney(journeyData);
   let dossiers = 0;
   let questions = 0;
@@ -247,14 +250,15 @@ export async function startResearch(
  */
 export async function reactionsChanged(urgent = false): Promise<boolean> {
   try {
-    const [settings, stored, total, portrait, spent] = await Promise.all([
+    const [settings, stored, total, portrait, spent, journey] = await Promise.all([
       getSettings(),
       getProfile(),
       countReactions(),
       getPortrait(),
       monthCostUsd(),
+      getJourney(),
     ]);
-    if (settings.engine_paused || !stored.completed_at || !config.anthropicKey) return false;
+    if (journey.done_at || settings.engine_paused || !stored.completed_at || !config.anthropicKey) return false;
     if (spent >= config.monthlyCapUsd) return false;
     const fresh = total - portrait.reactions;
     const due = fresh >= 1 && (urgent || total >= PORTRAIT_FROM);
@@ -272,6 +276,7 @@ function needsCover(opportunity: { cover: { name: string; image: string | null }
 
 /** Queues what is missing for every opportunity on screen, and starts the worker. Answers how many. */
 export async function requestMissingCovers(): Promise<number> {
+  if ((await getJourney()).done_at) return 0;
   const shown = await listOpportunities(["ready", "working"]);
   let queued = 0;
   for (const opportunity of shown) {
@@ -283,6 +288,7 @@ export async function requestMissingCovers(): Promise<number> {
 
 /** Another photograph for one opportunity. The name stays. */
 export async function requestNewCover(opportunityId: string): Promise<boolean> {
+  if ((await getJourney()).done_at) return false;
   const queued = await enqueueCover(opportunityId, { redo: true });
   if (queued) await kickWorker();
   return queued;
@@ -312,6 +318,7 @@ export async function requestContactKit(opportunityId: string): Promise<void> {
 
 /** A lead the member typed in. Creates the opportunity in research and returns its id. */
 export async function researchOwnLead(text: string): Promise<string> {
+  if ((await getJourney()).done_at) throw new Error("The 90 days are closed.");
   const pitch = text.trim().slice(0, 4000);
   if (!pitch) throw new Error("Write the lead first.");
   const opportunity = await createOpportunity({

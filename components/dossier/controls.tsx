@@ -137,6 +137,7 @@ export function DossierActionsBar({
   stage,
   kept,
   full,
+  chosenId,
   canChoose,
   reviewAgain,
 }: {
@@ -147,6 +148,7 @@ export function DossierActionsBar({
   kept: boolean;
   /** True when three are already finalists and this one is not among them. */
   full: boolean;
+  chosenId: string | null;
   /** True when the clock runs, this is a finalist and nothing is picked yet. */
   canChoose: boolean;
   reviewAgain: boolean;
@@ -154,7 +156,9 @@ export function DossierActionsBar({
   const [open, setOpen] = useState<"keep" | "aside" | "know" | null>(null);
   const [sent, setSent] = useState(false);
   const here = `/opportunities/${id}`;
-  const canStartCheck = stage === "lead" || stage === "dossier";
+  const canStartCheck = (!chosenId || chosenId === id) && (stage === "lead" || stage === "dossier");
+  const canKeep = !chosenId && status === "ready" && !kept;
+  const canSetAside = !chosenId && (status === "ready" || status === "working");
   const toggle = (panel: "keep" | "aside" | "know") => {
     setSent(false);
     setOpen((current) => (current === panel ? null : panel));
@@ -163,7 +167,7 @@ export function DossierActionsBar({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {status === "ready" && !kept ? (
+        {canKeep ? (
           <button
             type="button"
             className="btn bp"
@@ -174,7 +178,7 @@ export function DossierActionsBar({
           </button>
         ) : null}
 
-        {status === "ready" ? (
+        {!chosenId && status === "ready" ? (
           <form action={workOnAction}>
             <input type="hidden" name="id" value={id} />
             <input type="hidden" name="next" value={here} />
@@ -193,7 +197,7 @@ export function DossierActionsBar({
           </form>
         ) : null}
 
-        {status === "set_aside" ? (
+        {!chosenId && status === "set_aside" ? (
           <form action={bringBackAction}>
             <input type="hidden" name="id" value={id} />
             <SubmitButton className="btn bp" pendingLabel="Bringing it back">
@@ -202,7 +206,7 @@ export function DossierActionsBar({
           </form>
         ) : null}
 
-        {status === "ready" || status === "working" ? (
+        {canSetAside ? (
           <button
             type="button"
             className="btn bg"
@@ -224,11 +228,11 @@ export function DossierActionsBar({
       </div>
 
       {status === "working" && canChoose ? <ChooseControl id={id} className="btn bs" /> : null}
-      {full && status === "ready" ? <p className="sm">{LIMIT_LINE}</p> : null}
-      {open === "keep" ? (
+      {!chosenId && full && status === "ready" ? <p className="sm">{LIMIT_LINE}</p> : null}
+      {canKeep && open === "keep" ? (
         <ReactionForm id={id} verdict="keep" next={here} onClose={() => setOpen(null)} />
       ) : null}
-      {open === "aside" ? (
+      {canSetAside && open === "aside" ? (
         status === "ready" && !kept ? (
           <ReactionForm id={id} verdict="pass" next="/opportunities" onClose={() => setOpen(null)} />
         ) : (

@@ -180,13 +180,24 @@ export async function addPersonAction(_prev: LinkState, formData: FormData): Pro
   }
 }
 
-/** The "gets email" switch. Fields: member_id, receives ("true" | "false"). */
-export async function setMemberEmailsAction(formData: FormData): Promise<void> {
+/** Only enable delivery for the address shown when the admin used the switch. */
+export async function setMemberEmailsAction(_prev: NoteState, formData: FormData): Promise<NoteState> {
   await requireAdmin();
   const memberId = text(formData, "member_id");
-  if (!memberId) return;
-  await setMemberEmails(memberId, text(formData, "receives") === "true");
-  revalidatePath("/engine");
+  const email = text(formData, "email");
+  const receives = text(formData, "receives");
+  if (!memberId || (receives !== "true" && receives !== "false")) return { error: "Check this member." };
+  if (receives === "true" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { error: "Save a valid email address first." };
+  }
+  try {
+    await setMemberEmails(memberId, receives === "true", email);
+    revalidatePath("/engine");
+    return {};
+  } catch (error) {
+    logged("change email preference failed", error);
+    return { error: "Could not save. Refresh and try again." };
+  }
 }
 
 /** "Remove". Field: member_id. The signed-in admin cannot remove themselves. */
@@ -205,22 +216,21 @@ export async function removeMemberAction(_prev: NoteState, formData: FormData): 
   }
 }
 
-/** Sets the address a member gets email at. Fields: member_id, email. */
+/** First address and opt-in are saved together. Editing preserves the current preference. */
 export async function setMemberEmailAction(_prev: NoteState, formData: FormData): Promise<NoteState> {
   await requireAdmin();
   const memberId = text(formData, "member_id");
-  const email = text(formData, "email", 200).toLowerCase();
-  if (!memberId) return {};
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  const email = text(formData, "email", 201).toLowerCase();
+  if (!memberId) return { error: "Check this member." };
+  if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { error: "That email does not look right.", value: email };
   }
   try {
     const other = await findMemberByEmail(email);
     if (other && other.id !== memberId) return { error: "Someone else already uses that email.", value: email };
-    await setMemberEmail(memberId, email);
-    await setMemberEmails(memberId, true);
+    await setMemberEmail(memberId, email, text(formData, "enable") === "true");
     revalidatePath("/engine");
-    return { note: "Saved. They get the emails from now on." };
+    return { note: "Email saved." };
   } catch (error) {
     logged("set member email failed", error);
     return { error: "It could not be saved. Try again in a moment.", value: email };

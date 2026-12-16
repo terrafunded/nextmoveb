@@ -1,6 +1,6 @@
 import "server-only";
 import { config } from "@/lib/config";
-import { claimNextJob, failJob, finishJob, getSettings, monthCostUsd, releaseStuckJobs } from "@/lib/db";
+import { claimNextJob, failJob, finishJob, getJourney, getSettings, monthCostUsd, releaseStuckJobs } from "@/lib/db";
 import { sendPendingEmails } from "@/lib/email/notify";
 import { SessionError } from "./anthropic";
 import { runJob } from "./jobs";
@@ -33,7 +33,8 @@ export type WorkerSummary = {
 };
 
 async function stopReason(): Promise<string | null> {
-  const settings = await getSettings();
+  const [settings, journey] = await Promise.all([getSettings(), getJourney()]);
+  if (journey.done_at) return "The 90 days are closed.";
   if (settings.engine_paused) return "Research is paused.";
   const spent = await monthCostUsd();
   if (spent >= config.monthlyCapUsd) return "The monthly budget is used up.";
@@ -51,15 +52,18 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
     return summary;
   }
 
+  let blocked = false;
   for (;;) {
     const remaining = limit - Date.now();
     if (remaining < MIN_START_MS) {
       summary.stopped = "Out of time for another job in this run.";
       break;
     }
-    const blocked = await stopReason();
-    if (blocked) {
-      summary.stopped = blocked;
+    const reason = await stopReason();
+    if (reason) {
+      // Leave queued jobs intact for Undo. Never chain while blocked.
+      blocked = true;
+      summary.stopped = reason;
       break;
     }
     const next = await peekNextJob();
@@ -82,7 +86,10 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
     }
 
     try {
-      const result = await runJob(job, Math.min(MAX_SESSION_MS, remaining - 10_000));
+      const result = await runJob(job, Math.min(MAX_SESSION_MS, remaining - 10_000)).catch((error) => {
+        if (error instanceof SessionError && error.failure === "closed") return { skipped: error.message };
+        throw error;
+      });
       await finishJob(job.id, result);
       summary.ran.push({ id: job.id, kind: job.kind, ok: true });
     } catch (error) {
@@ -115,8 +122,7 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
   // this run got something done, so a failing job cannot chain forever.
   try {
     summary.due_left = await countDueJobs();
-    const paused = summary.stopped === "Research is paused." || summary.stopped === "The monthly budget is used up.";
-    if (summary.due_left > 0 && !paused && summary.ran.some((job) => job.ok)) {
+    if (summary.due_left > 0 && !blocked && summary.ran.some((job) => job.ok)) {
       await kickWorker();
       summary.kicked = true;
     }

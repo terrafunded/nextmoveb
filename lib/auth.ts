@@ -302,17 +302,21 @@ export async function addMember(input: {
   return toMember(row);
 }
 
-export async function setMemberEmails(memberId: string, receives: boolean): Promise<void> {
-  must(
-    await db().from("nm_members").update({ receives_email: receives }).eq("id", memberId),
-    "update member",
-  );
+export async function setMemberEmails(memberId: string, receives: boolean, email: string): Promise<void> {
+  let update = db().from("nm_members").update({ receives_email: receives }).eq("id", memberId);
+  if (receives) update = update.eq("email", email);
+  must(await update.select("id").single(), "update member");
 }
 
 /** Sets or changes the address a member gets email at. */
-export async function setMemberEmail(memberId: string, email: string): Promise<void> {
+export async function setMemberEmail(memberId: string, email: string, enable: boolean): Promise<void> {
   must(
-    await db().from("nm_members").update({ email: email.trim().toLowerCase() }).eq("id", memberId),
+    await db()
+      .from("nm_members")
+      .update({ email: email.trim().toLowerCase(), ...(enable ? { receives_email: true } : {}) })
+      .eq("id", memberId)
+      .select("id")
+      .single(),
     "update member email",
   );
 }

@@ -168,7 +168,7 @@ export default async function WorkingPage({
         sub="Up to 3. Each one is tested with real conversations before you pick one."
       />
 
-      {limit === "1" ? (
+      {limit === "1" && !journey.chosen_id && working.length >= WORKING_LIMIT ? (
         <p
           role="status"
           className="m-0 rounded-lg px-4 py-3 text-[14px] leading-5"
@@ -481,16 +481,18 @@ export default async function WorkingPage({
                         <LocalTime iso={o.set_aside_at} mode="date" />
                       </span>
                     ) : null}
-                    <form action={bringBackAction}>
-                      <input type="hidden" name="id" value={o.id} />
-                      <SubmitButton
-                        className={fresh ? "btn bs" : "btn bg"}
-                        style={{ fontSize: 13 }}
-                        pendingLabel="Bringing it back"
-                      >
-                        {fresh ? ACTIONS.review_again : ACTIONS.bring_back}
-                      </SubmitButton>
-                    </form>
+                    {!journey.chosen_id ? (
+                      <form action={bringBackAction}>
+                        <input type="hidden" name="id" value={o.id} />
+                        <SubmitButton
+                          className={fresh ? "btn bs" : "btn bg"}
+                          style={{ fontSize: 13 }}
+                          pendingLabel="Bringing it back"
+                        >
+                          {fresh ? ACTIONS.review_again : ACTIONS.bring_back}
+                        </SubmitButton>
+                      </form>
+                    ) : null}
                   </div>
                   {fresh ? (
                     <div

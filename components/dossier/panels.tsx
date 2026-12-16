@@ -64,16 +64,20 @@ function hostOf(url: string): string {
 export function DossierActions({
   opportunity,
   workingCount,
+  chosenId,
   canChoose,
 }: {
   opportunity: Opportunity;
   workingCount: number;
+  chosenId: string | null;
   /** True when the clock runs and nothing is picked yet. */
   canChoose: boolean;
 }) {
   return (
     <DossierActionsBar
+      key={`${opportunity.id}:${opportunity.status}:${chosenId}`}
       id={opportunity.id}
+      chosenId={chosenId}
       status={opportunity.status}
       stage={opportunity.stage}
       kept={Boolean(opportunity.kept_at)}
@@ -315,9 +319,15 @@ export function ContactPanel({ opportunity }: { opportunity: Opportunity }) {
 
 // ---------- commercial check ----------
 
-export function CheckPanel({ opportunity }: { opportunity: Opportunity }) {
+export function CheckPanel({
+  opportunity,
+  chosenId,
+}: {
+  opportunity: Opportunity;
+  chosenId: string | null;
+}) {
   const check = opportunity.commercial_check;
-  const working = opportunity.status === "working";
+  const working = opportunity.status === "working" && (!chosenId || chosenId === opportunity.id);
   const closed = Boolean(check.result.tag);
   const allYes = CHECK_KEYS.every((key) => check[key].verdict === "yes");
   const started = Boolean(check.started_at);
@@ -403,9 +413,11 @@ export function CheckPanel({ opportunity }: { opportunity: Opportunity }) {
         </p>
       ) : null}
 
-      {editable && started && !allYes ? <CloseCheck id={opportunity.id} /> : null}
+      {editable && started && !allYes ? (
+        <CloseCheck key={chosenId ?? "open"} id={opportunity.id} canDrop={!chosenId} />
+      ) : null}
 
-      {!working ? (
+      {!working && !chosenId ? (
         <p className="sm">
           {opportunity.status === "set_aside"
             ? "Bring it back to run the check."

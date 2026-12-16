@@ -338,7 +338,13 @@ export default async function OpportunitiesPage({
       ) : null}
 
       {testing && kept.length > 0 ? (
-        <KeptList kept={kept} finalists={[]} reactions={reactions} sub="Kept, but not finalists." />
+        <KeptList
+          kept={kept}
+          finalists={finalists}
+          showFinalists={false}
+          reactions={reactions}
+          sub="Kept, but not finalists."
+        />
       ) : null}
 
       {picked ? (

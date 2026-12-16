@@ -81,18 +81,21 @@ function Named({ o, pill }: { o: Opportunity; pill?: ReactNode }) {
 export function KeptList({
   kept,
   finalists,
+  showFinalists = true,
   reactions,
   sub,
 }: {
   /** Kept and not a finalist. */
   kept: Opportunity[];
   finalists: Opportunity[];
+  showFinalists?: boolean;
   /** Newest first. */
   reactions: Reaction[];
   sub: string;
 }) {
   const full = finalists.length >= WORKING_LIMIT;
-  const total = kept.length + finalists.length;
+  const visibleFinalists = showFinalists ? finalists : [];
+  const total = kept.length + visibleFinalists.length;
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -110,7 +113,7 @@ export function KeptList({
         </div>
       ) : (
         <ul className="card m-0 flex list-none flex-col p-0">
-          {finalists.map((o) => (
+          {visibleFinalists.map((o) => (
             <li
               key={o.id}
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-line px-5 py-4 last:border-b-0"
@@ -379,7 +382,7 @@ export function TheOne({
             )}
             <div className="mt-1.5 flex flex-wrap items-center gap-3">
               {done ? (
-                <form action={actionNotDoneAction}>
+                <form id="choice" className="scroll-mt-24" action={actionNotDoneAction}>
                   <SubmitButton className={LINK_BUTTON}>Undo</SubmitButton>
                 </form>
               ) : (
@@ -452,7 +455,7 @@ export function TheOne({
             {ACTIONS.open_dossier}
           </Link>
           {done ? null : (
-            <form action={reopenChoiceAction}>
+            <form id="choice" className="scroll-mt-24" action={reopenChoiceAction}>
               <SubmitButton className={LINK_BUTTON}>Change my mind</SubmitButton>
             </form>
           )}

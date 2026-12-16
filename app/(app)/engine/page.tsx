@@ -281,7 +281,10 @@ export default async function EnginePage() {
   const capReached = budget.cap > 0 && budget.spent >= budget.cap;
   const nearCap = budget.cap > 0 && budget.spent / budget.cap > 0.8;
 
-  const line: ReactNode = !profileSaved ? (
+  const closed = view.phase === "done";
+  const line: ReactNode = closed ? (
+    <>Research has stopped. To resume, select Undo in <Link href="/opportunities">Opportunities</Link>.</>
+  ) : !profileSaved ? (
     <>
       Research starts when the profile is saved. <Link href="/profile">Open My profile</Link>
     </>
@@ -293,7 +296,7 @@ export default async function EnginePage() {
     "A round is running now."
   ) : view.phase === "test" ? (
     "No new ideas now. Each night it searches the open questions of your finalists and prepares your contacts."
-  ) : view.phase === "commit" || view.phase === "done" ? (
+  ) : view.phase === "commit" ? (
     "It works only on the one you picked."
   ) : view.phase === "explore" && !view.scouting ? (
     `The search for new ideas ended on day ${view.exploreDays}. It starts again only if you keep looking.`
@@ -331,9 +334,11 @@ export default async function EnginePage() {
             </span>
           }
           sub={
-            capReached
-              ? "The cap is reached. Research starts again next month."
-              : "The research stops if the cap is reached."
+            closed
+              ? "The 90 days are closed."
+              : capReached
+                ? "The cap is reached. Research starts again next month."
+                : "The research stops if the cap is reached."
           }
         />
         <Stat
@@ -341,7 +346,7 @@ export default async function EnginePage() {
           value={
             glance.last_run_at ? <LocalTime iso={glance.last_run_at} mode="relative" /> : "Not yet"
           }
-          sub="It runs every night. An opportunity shows up when its dossier is ready."
+          sub={closed ? "Research has stopped." : "It runs every night. An opportunity shows up when its dossier is ready."}
         />
       </div>
 
@@ -362,7 +367,11 @@ export default async function EnginePage() {
         ) : null}
       </Section>
 
-      <Controls paused={paused} canRun={profileSaved && !paused && !capReached} line={line} />
+      {closed ? (
+        <p className="sm">{line}</p>
+      ) : (
+        <Controls paused={paused} canRun={profileSaved && !paused && !capReached} line={line} />
+      )}
 
       <Section
         title="From story to evidence"
@@ -500,12 +509,14 @@ export default async function EnginePage() {
 
           <div>
             <h2 className="h3">Your own leads</h2>
-            <p className="sm mt-0.5">
-              Heard about a business? Paste a link or describe it. It gets the same six questions as
-              everything else.
-            </p>
+            {!closed && (
+              <p className="sm mt-0.5">
+                Heard about a business? Paste a link or describe it. It gets the same six questions as
+                everything else.
+              </p>
+            )}
           </div>
-          <OwnLeadForm />
+          {!closed && <OwnLeadForm />}
           {ownLeads.length > 0 ? (
             <ul className="m-0 flex list-none flex-col gap-2 p-0">
               {ownLeads.map((lead) => {
@@ -598,14 +609,15 @@ export default async function EnginePage() {
             />
           </Section>
 
-          <Section
-            title="Pictures"
-            sub="The photograph on each opportunity. Ask for another when one does not show the business well."
-          >
-            <Pictures
-              connected={imagesEnabled()}
-              person={settings.picture_person}
-              rows={shown.map((o) => ({
+          {!closed && (
+            <Section
+              title="Pictures"
+              sub="The photograph on each opportunity. Ask for another when one does not show the business well."
+            >
+              <Pictures
+                connected={imagesEnabled()}
+                person={settings.picture_person}
+                rows={shown.map((o) => ({
                   id: o.id,
                   name: nameOf(o),
                   image: o.cover?.image ?? null,
@@ -614,10 +626,11 @@ export default async function EnginePage() {
                       job.kind === "cover" &&
                       job.opportunity_id === o.id &&
                       (job.status === "queued" || job.status === "running"),
-                ),
-              }))}
-            />
-          </Section>
+                  ),
+                }))}
+              />
+            </Section>
+          )}
 
           <Section
             title="Out of scope"

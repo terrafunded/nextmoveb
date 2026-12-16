@@ -267,8 +267,24 @@ export type QuestionPatch = Partial<
   >
 >;
 
-export async function updateQuestion(id: string, patch: QuestionPatch): Promise<void> {
-  must(await db().from("nm_questions").update(patch).eq("id", id), "update question");
+/** The web search may finish after a member answered or another search won.
+ * Match the original state in the write itself, before emitting any events. */
+export async function applyWebResult(
+  question: Pick<Question, "id" | "web_attempts">,
+  patch: QuestionPatch,
+): Promise<boolean> {
+  const rows = must(
+    await db()
+      .from("nm_questions")
+      .update(patch)
+      .eq("id", question.id)
+      .eq("status", "open")
+      .eq("route", "web")
+      .eq("web_attempts", question.web_attempts)
+      .select("id"),
+    "apply web result",
+  );
+  return rows?.length === 1;
 }
 
 /** A member answers a question in their own words. */
@@ -277,13 +293,23 @@ export async function answerQuestionAsMember(
   answer: string,
   backing: Backing = "to_confirm",
 ): Promise<void> {
-  await updateQuestion(id, {
-    status: "answered",
-    answer,
-    answer_backing: backing,
-    answered_by: "member",
-    answered_at: nowIso(),
-  });
+  // If a web result arrived while the member was typing, its sources are
+  // not evidence for the member's answer.
+  must(
+    await db()
+      .from("nm_questions")
+      .update({
+        status: "answered",
+        answer,
+        answer_backing: backing,
+        answer_sources: [],
+        answered_by: "member",
+        answered_at: nowIso(),
+        moved_note: null,
+      })
+      .eq("id", id),
+    "save member answer",
+  );
 }
 
 // ---------- reactions ----------
@@ -849,5 +875,18 @@ export async function setSetting<K extends keyof Settings>(key: K, value: Settin
   must(
     await db().from("nm_settings").upsert({ key, value, updated_at: nowIso() }),
     "save setting",
+  );
+}
+
+/** Locks the shared journey while applying the change, including any reaction. */
+export async function changeFinalists(
+  action: "keep" | "pass" | "aside" | "drop" | "bring_back" | "finalist" | "check" |
+    "choose" | "reopen" | "done" | "undo_done",
+  id: string,
+  details: { member_id?: string; day?: number | null; line?: string; reasons?: string[]; reason?: string } = {},
+): Promise<"ok" | "stale" | "full" | "chosen" | "closed"> {
+  return must(
+    await db().rpc("nm_change_finalists", { p_action: action, p_id: id, p_details: details }),
+    "change finalists",
   );
 }

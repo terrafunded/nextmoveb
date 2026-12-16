@@ -13,7 +13,7 @@ import {
   listOpportunities,
   saveJourney,
   savePortrait,
-  updateOpportunity,
+  changeFinalists,
 } from "@/lib/db";
 import { kickWorker, reactionsChanged, requestContactKit, requestLaunchPlan } from "@/lib/engine";
 import { EXTEND_BY_DAYS, MAX_EXPLORE_DAYS, viewJourney } from "@/lib/journey";
@@ -22,9 +22,6 @@ import { EXTEND_BY_DAYS, MAX_EXPLORE_DAYS, viewJourney } from "@/lib/journey";
  * The 90 days: starting the clock, moving from one stage to the next, and what
  * the member says about the portrait of what they want.
  */
-
-/** The reason stored with the finalists that were not picked. They come back if the choice is undone. */
-const PICKED_ANOTHER = "Picked another one";
 
 const now = () => new Date().toISOString();
 
@@ -108,41 +105,15 @@ export async function chooseAction(formData: FormData): Promise<void> {
   const member = await requireMember();
   const opportunity = await getOpportunity(text(formData, "id", 60));
   const journey = await getJourney();
-  if (!opportunity || !journey.started_at) redirect("/opportunities");
-  if (opportunity.status === "researching" || opportunity.status === "rejected") {
+  if (!opportunity || !journey.started_at || journey.chosen_id || opportunity.status !== "working") {
     redirect("/opportunities");
   }
-  const view = viewJourney(journey);
-
-  const others = (await listOpportunities(["working"])).filter((o) => o.id !== opportunity.id);
-  for (const other of others) {
-    await updateOpportunity(other.id, {
-      status: "set_aside",
-      set_aside_reason: PICKED_ANOTHER,
-      set_aside_at: now(),
-    });
-  }
-  await updateOpportunity(opportunity.id, {
-    status: "working",
-    stage: opportunity.stage === "lead" ? "dossier" : opportunity.stage,
-    working_since: opportunity.working_since ?? now(),
-    kept_at: opportunity.kept_at ?? now(),
-    seen_at: opportunity.seen_at ?? now(),
-    launch_plan: null,
-  });
-  await saveJourney({
-    ...journey,
-    finalists_at: journey.finalists_at ?? now(),
-    chosen_id: opportunity.id,
-    chosen_at: now(),
-  });
-  await addReaction({
-    kind: "chosen",
-    opportunity_id: opportunity.id,
+  const result = await changeFinalists("choose", opportunity.id, {
     line: text(formData, "line"),
-    day: view.day,
+    day: viewJourney(journey).day,
     member_id: member.id,
   });
+  if (result !== "ok") redirect("/opportunities");
 
   await requestLaunchPlan(opportunity.id);
   if (!opportunity.contact_kit) {
@@ -159,13 +130,7 @@ export async function reopenChoiceAction(): Promise<void> {
   await requireMember();
   const journey = await getJourney();
   if (journey.chosen_id && !journey.done_at) {
-    const setAside = await listOpportunities(["set_aside"]);
-    for (const o of setAside) {
-      if (o.set_aside_reason === PICKED_ANOTHER) {
-        await updateOpportunity(o.id, { status: "working", set_aside_reason: null, set_aside_at: null });
-      }
-    }
-    await saveJourney({ ...journey, chosen_id: null, chosen_at: null });
+    await changeFinalists("reopen", journey.chosen_id);
   }
   refresh();
   redirect("/working");
@@ -175,7 +140,7 @@ export async function reopenChoiceAction(): Promise<void> {
 export async function actionDoneAction(): Promise<void> {
   await requireMember();
   const journey = await getJourney();
-  if (journey.chosen_id && !journey.done_at) await saveJourney({ ...journey, done_at: now() });
+  if (journey.chosen_id && !journey.done_at) await changeFinalists("done", journey.chosen_id);
   refresh();
 }
 
@@ -183,7 +148,7 @@ export async function actionDoneAction(): Promise<void> {
 export async function actionNotDoneAction(): Promise<void> {
   await requireMember();
   const journey = await getJourney();
-  if (journey.done_at) await saveJourney({ ...journey, done_at: null });
+  if (journey.chosen_id && journey.done_at) await changeFinalists("undo_done", journey.chosen_id);
   refresh();
 }
 

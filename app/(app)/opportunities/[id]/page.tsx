@@ -150,10 +150,21 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
           <DossierActions
             opportunity={opportunity}
             workingCount={counts.working}
+            chosenId={journey.chosen_id}
             canChoose={view.started && !journey.chosen_id}
           />
         )}
       </div>
+
+      {journey.chosen_id ? (
+        <p className="sm">
+          To change your finalists, go to{" "}
+          <Link href="/opportunities#choice" className="font-semibold">
+            {view.phase === "done" ? "Undo" : "Change my mind"}
+          </Link>{" "}
+          on Opportunities.
+        </p>
+      ) : null}
 
       {opportunity.new_evidence_note ? (
         <p
@@ -192,7 +203,7 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
               <SaidPanel opportunity={opportunity} reactions={reactions} />
               <QuestionsPanel opportunity={opportunity} questions={questions} />
               <ContactPanel opportunity={opportunity} />
-              <CheckPanel opportunity={opportunity} />
+              <CheckPanel opportunity={opportunity} chosenId={journey.chosen_id} />
               <MilestonesPanel opportunity={opportunity} />
               <NotesPanel opportunity={opportunity} notes={notes} />
             </div>

@@ -96,7 +96,7 @@ export function VerdictEditor({
 }
 
 /** Closes a check where not every answer is "Yes": worth another one, or dropped. */
-export function CloseCheck({ id }: { id: string }) {
+export function CloseCheck({ id, canDrop }: { id: string; canDrop: boolean }) {
   const [open, setOpen] = useState(false);
   const [tag, setTag] = useState<"worth_another_check" | "dropped">("worth_another_check");
   const send = afterAction(finishCheckAction, () => setOpen(false));
@@ -120,20 +120,24 @@ export function CloseCheck({ id }: { id: string }) {
     <form action={send} className="flex flex-col gap-3 rounded-lg border border-line2 bg-s2 p-3">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="tag" value={tag} />
-      <p className="m-0 text-[14px] leading-5 font-semibold">How did this check end?</p>
-      <div role="group" aria-label="Result of the check" className="flex flex-wrap gap-2">
-        {(["worth_another_check", "dropped"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            aria-pressed={tag === t}
-            className={tag === t ? CHOICE_ON : CHOICE_OFF}
-            onClick={() => setTag(t)}
-          >
-            {CHECK_RESULT_TAG[t]}
-          </button>
-        ))}
-      </div>
+      <p className="m-0 text-[14px] leading-5 font-semibold">
+        {canDrop ? "How did this check end?" : CHECK_RESULT_TAG.worth_another_check}
+      </p>
+      {canDrop ? (
+        <div role="group" aria-label="Result of the check" className="flex flex-wrap gap-2">
+          {(["worth_another_check", "dropped"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={tag === t}
+              className={tag === t ? CHOICE_ON : CHOICE_OFF}
+              onClick={() => setTag(t)}
+            >
+              {CHECK_RESULT_TAG[t]}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <label className="flex flex-col gap-1.5">
         <span className="lbl">The reason, in one sentence</span>
         <input

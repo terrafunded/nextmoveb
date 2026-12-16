@@ -1,6 +1,7 @@
 import "server-only";
 import {
   addEvent,
+  applyWebResult,
   countReactions,
   createOpportunity,
   getJourney,
@@ -17,7 +18,6 @@ import {
   saveCoverImage,
   savePortrait,
   updateOpportunity,
-  updateQuestion,
   type OpportunityPatch,
 } from "@/lib/db";
 import { viewJourney } from "@/lib/journey";
@@ -436,9 +436,10 @@ async function runQuestion(job: Job, budgetMs: number): Promise<JobResult> {
   const found = parsed.found && parsed.answer.length > 0 && pages.length > 0;
   const searched = { last_searched_at: nowIso(), web_attempts: question.web_attempts + 1 };
   const usage = { searches: session.searches, cost_usd: session.cost_usd };
+  const stale = { skipped: "The question changed during the search.", ...usage };
 
   if (found) {
-    await updateQuestion(question.id, {
+    const applied = await applyWebResult(question, {
       ...searched,
       status: "answered",
       answer: parsed.answer,
@@ -447,6 +448,7 @@ async function runQuestion(job: Job, budgetMs: number): Promise<JobResult> {
       answered_by: "engine",
       answered_at: nowIso(),
     });
+    if (!applied) return stale;
     await addEvent({
       kind: "question_answered",
       title: question.text,
@@ -460,18 +462,20 @@ async function runQuestion(job: Job, budgetMs: number): Promise<JobResult> {
 
   const nights = question.nights_without_news + 1;
   if (nights < STOP_RULE_NIGHTS) {
-    await updateQuestion(question.id, { ...searched, nights_without_news: nights });
+    const applied = await applyWebResult(question, { ...searched, nights_without_news: nights });
+    if (!applied) return stale;
     return { found: false, nights_without_news: nights, ...usage };
   }
 
   // Two nights with nothing new: stop searching and move it to who can answer.
   const moved = stopRuleText(parsed.next_route);
-  await updateQuestion(question.id, {
+  const applied = await applyWebResult(question, {
     ...searched,
     nights_without_news: nights,
     route: parsed.next_route,
     moved_note: moved,
   });
+  if (!applied) return stale;
   await addEvent({
     kind: "question_moved",
     title: question.text,
@@ -755,6 +759,8 @@ async function runCover(job: Job, budgetMs: number): Promise<JobResult> {
 }
 
 export async function runJob(job: Job, budgetMs: number): Promise<JobResult> {
+  // The member may have closed the journey while the worker claimed this job.
+  if ((await getJourney()).done_at) return { skipped: "The 90 days are closed." };
   switch (job.kind) {
     case "scout":
       return runScout(job, budgetMs);

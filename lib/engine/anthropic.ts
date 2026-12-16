@@ -1,7 +1,7 @@
 import "server-only";
 import Anthropic, { APIError } from "@anthropic-ai/sdk";
 import { config } from "@/lib/config";
-import { recordUsage } from "@/lib/db";
+import { getJourney, recordUsage } from "@/lib/db";
 import { nightOf } from "./store";
 
 /**
@@ -10,12 +10,13 @@ import { nightOf } from "./store";
  * its tokens, searches and cost, whether it worked or not.
  */
 
-export type SessionFailure = "transient" | "timeout" | "not_ready" | "fatal";
+export type SessionFailure = "transient" | "timeout" | "not_ready" | "fatal" | "closed";
 
 export class SessionError extends Error {
   /**
    * transient: the API was busy, try again later. timeout: the session did not fit
    * in its time. not_ready: the answer was incomplete. fatal: do not retry.
+   * closed: the member finished while a job was running.
    */
   readonly failure: SessionFailure;
   constructor(message: string, failure: SessionFailure = "fatal") {
@@ -23,6 +24,11 @@ export class SessionError extends Error {
     this.name = "SessionError";
     this.failure = failure;
   }
+}
+
+/** A job can span several paid requests. Stop before starting another one. */
+export async function requireOpenJourney(): Promise<void> {
+  if ((await getJourney()).done_at) throw new SessionError("The 90 days are closed.", "closed");
 }
 
 export type SubmitTool = {
@@ -273,6 +279,7 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
   try {
     const api = anthropic();
     for (;;) {
+      await requireOpenJourney();
       if (controller.signal.aborted) throw new Error("aborted");
       const stream = api.messages.stream(
         {
