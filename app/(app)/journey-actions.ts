@@ -155,10 +155,12 @@ export async function actionNotDoneAction(): Promise<void> {
 // ---------- what you want ----------
 
 /** "This sounds like me". */
-export async function approvePortraitAction(): Promise<void> {
+export async function approvePortraitAction(formData: FormData): Promise<void> {
   await requireMember();
   const portrait = await getPortrait();
-  if (portrait.text) await savePortrait({ ...portrait, approved_at: now() });
+  if (portrait.text && formData.get("updated_at") === (portrait.updated_at ?? "")) {
+    await savePortrait({ ...portrait, approved_at: now() });
+  }
   refresh();
 }
 
@@ -185,7 +187,7 @@ export async function answerPortraitAction(formData: FormData): Promise<void> {
   const member = await requireMember();
   const line = text(formData, "line");
   const [portrait, journey] = await Promise.all([getPortrait(), getJourney()]);
-  if (!line || !portrait.question) return refresh();
+  if (!line || !portrait.question || formData.get("question") !== portrait.question) return refresh();
   const view = viewJourney(journey);
   await addReaction({
     kind: "answer",

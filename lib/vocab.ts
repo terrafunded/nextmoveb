@@ -6,6 +6,7 @@ import type {
   GoalBasis,
   IncomeKind,
   InputOrigin,
+  Interest,
   LadderState,
   Lane,
   RoleTag,
@@ -99,7 +100,7 @@ export function howItWorks(input: { perNight: number; pile: number; finalists: n
       {
         key: "one",
         title: "One at a time",
-        text: "You see one opportunity. Keep it or pass on it, and say why in one tap.",
+        text: "Tell us how you feel about each idea. You can like one part and still have doubts about the rest.",
       },
       {
         key: "night",
@@ -109,7 +110,7 @@ export function howItWorks(input: { perNight: number; pile: number; finalists: n
       {
         key: "learn",
         title: "It learns from you",
-        text: "Your reasons decide what it looks for next. The map draws a thread from each idea to the reasons you tapped, and on to what they add up to.",
+        text: "Your choices shape future searches. The map connects each idea to the parts you liked and the concerns you raised.",
       },
       {
         key: "clock",
@@ -330,10 +331,10 @@ export const JOURNEY = {
   extend: "Keep looking 10 more days",
   choose: "This is the one",
   done: "I am taking action",
-  portrait_title: "What you want",
-  portrait_sub: "Based on your profile and the reasons behind your choices. It changes as you react.",
+  portrait_title: "What we've learned about you",
+  portrait_sub: "Based on your profile and your reactions. You can correct it anytime.",
   portrait_yes: "This sounds like me",
-  portrait_no: "Not quite",
+  portrait_no: "Correct this",
   list_title: "Your list",
   next_up: "Next up",
 } as const;
@@ -350,7 +351,26 @@ export const ACTIONS = {
   review_again: "Review again",
 } as const;
 
+export const INTEREST_LABEL: Record<Interest, string> = {
+  love: "I love this",
+  interesting: "Interesting",
+  partial: "I like part of it",
+  pass: "Not for me",
+};
+
+export const PART_REASONS = [
+  "Solving complex problems",
+  "Coordinating suppliers",
+  "Building systems",
+  "Teaching people",
+  "Handling high-value projects",
+  "Automating repetitive work",
+] as const;
+
 export const NOT_FOR_ME_REASONS = [
+  "Too much cold outreach",
+  "Hard to stand out",
+  "Too easy to replace with AI",
   "Needs me there to run",
   "Too many people to manage",
   "Needs expensive equipment",
@@ -374,6 +394,15 @@ export const KEEP_REASONS = [
 
 /** The reasons as they are written on the map of threads, where a label has little room. */
 export const REASON_SHORT: Record<string, string> = {
+  "Solving complex problems": "Solving problems",
+  "Coordinating suppliers": "Coordinating suppliers",
+  "Building systems": "Building systems",
+  "Teaching people": "Teaching people",
+  "Handling high-value projects": "High-value projects",
+  "Automating repetitive work": "Automating work",
+  "Too much cold outreach": "Cold outreach",
+  "Hard to stand out": "Hard to stand out",
+  "Too easy to replace with AI": "AI could replace it",
   "Runs without me": "Runs without me",
   "A few big clients, not many small ones": "A few big clients",
   "Money comes back every month": "Money every month",

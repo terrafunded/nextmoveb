@@ -14,7 +14,8 @@ import { HowItWorks } from "@/components/journey/how";
 import { FinalistCard, KeptList, TheOne } from "@/components/journey/lists";
 import { NextAnchor } from "@/components/journey/next-anchor";
 import { PortraitBlock } from "@/components/journey/portrait";
-import type { Verdict } from "@/components/journey/reaction-form";
+import { Experiments } from "@/components/journey/experiments";
+import { reactionChoice } from "@/lib/feedback";
 import { StartPanel } from "@/components/journey/start";
 import { ThreadsMap } from "@/components/journey/threads";
 import { OpportunityCard } from "@/components/opportunity/opportunity-card";
@@ -24,6 +25,7 @@ import { emailEnabled } from "@/lib/config";
 import {
   countReactions,
   getEngineGlance,
+  getExperiment,
   getJourney,
   getPortrait,
   getProfile,
@@ -56,6 +58,7 @@ export default async function OpportunitiesPage({
     glance,
     journey,
     portrait,
+    experiment,
     reactions,
     totalReactions,
     questions,
@@ -69,6 +72,7 @@ export default async function OpportunitiesPage({
       getEngineGlance(),
       getJourney(),
       getPortrait(),
+      getExperiment(),
       listReactions({ limit: 200 }),
       countReactions(),
       listOpenQuestions(),
@@ -110,9 +114,9 @@ export default async function OpportunitiesPage({
   const testing = view.phase === "test";
   const picked = (view.phase === "commit" || view.phase === "done") && chosen;
 
-  // A link from an email names the card and may already say keep or pass.
+  // An email opens the matching form. The member still has to submit it.
   const asked = params.card ? waiting.find((o) => o.id === params.card) : undefined;
-  const say: Verdict | null = params.say === "keep" || params.say === "pass" ? params.say : null;
+  const say = reactionChoice(params.say);
   const queue = asked ? [asked, ...waiting.filter((o) => o.id !== asked.id)] : waiting;
   const showAll = params.all === "1";
   const shown = showAll ? queue : queue.slice(0, 1);
@@ -140,6 +144,27 @@ export default async function OpportunitiesPage({
   return (
     <div className="page">
       <AutoRefresh active={makingPictures} everyMs={12000} times={40} />
+      {exploring && profileSaved ? (
+        <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-semibold" aria-label="On this page">
+          {cards.length > 0 ? (
+            <a className="btn bp sm-btn" href="#next">
+              Review {queue.length} {queue.length === 1 ? "idea" : "ideas"}
+            </a>
+          ) : null}
+          {experiment ? <a href="#experiments">Experiments</a> : null}
+          <a href="#plan">Your 90 days</a>
+        </nav>
+      ) : null}
+      {(exploring && profileSaved) || experiment ? (
+        <div className={exploring && profileSaved && experiment
+          ? "grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
+          : "flex min-w-0 flex-col gap-5"}>
+          {exploring && profileSaved ? (
+            <PortraitBlock portrait={portrait} total={totalReactions} writing={writingPortrait} />
+          ) : null}
+          {experiment ? <Experiments experiment={experiment} /> : null}
+        </div>
+      ) : null}
       {showHow ? (
         <HowItWorks
           perNight={settings.dossiers_per_night}
@@ -326,15 +351,12 @@ export default async function OpportunitiesPage({
       ) : null}
 
       {exploring ? (
-        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-          <KeptList
-            kept={kept}
-            finalists={finalists}
-            reactions={reactions}
-            sub={`What you kept. Up to ${WORKING_LIMIT} become finalists.`}
-          />
-          <PortraitBlock portrait={portrait} total={totalReactions} writing={writingPortrait} />
-        </div>
+        <KeptList
+          kept={kept}
+          finalists={finalists}
+          reactions={reactions}
+          sub={`Ideas worth revisiting, even if you only liked one part. Choose up to ${WORKING_LIMIT} finalists.`}
+        />
       ) : null}
 
       {testing && kept.length > 0 ? (

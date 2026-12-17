@@ -88,6 +88,10 @@ export const REACTION_KINDS = [
 ] as const;
 export type ReactionKind = (typeof REACTION_KINDS)[number];
 
+/** The member's explicit level of interest. A legacy keep has none. */
+export const INTERESTS = ["love", "interesting", "partial", "pass"] as const;
+export type Interest = (typeof INTERESTS)[number];
+
 // ---------- helpers ----------
 
 const str = z.string().trim().catch("");
@@ -486,7 +490,7 @@ export type Opportunity = {
   ready_at: string | null;
   working_since: string | null;
   seen_at: string | null;
-  /** When the member said "Keep it". Null while they have not reacted. */
+  /** When the member saved an idea, including partial interest. Null while waiting. */
   kept_at: string | null;
   launch_plan: LaunchPlan | null;
   /** The short name and the photograph. Null until the engine makes them. */
@@ -499,7 +503,9 @@ export type Reaction = {
   id: string;
   opportunity_id: string | null;
   kind: ReactionKind;
+  interest: Interest | null;
   reasons: string[];
+  concerns: string[];
   line: string;
   question: string | null;
   day: number | null;

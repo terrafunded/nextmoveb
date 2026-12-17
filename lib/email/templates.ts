@@ -1,10 +1,11 @@
-import type { Backing, Opportunity, RoleTag } from "@/lib/types";
+import { INTERESTS, type Backing, type Interest, type Opportunity, type RoleTag } from "@/lib/types";
 import {
   APP_NAME,
   AWAY_LABEL,
   BACKING_LABEL,
   CANT_SAY_YET,
   CARD_LABELS,
+  INTEREST_LABEL,
   NAV,
   NEW_CATEGORY_PILL,
   ROLE_TAG_LABEL,
@@ -707,20 +708,16 @@ function clockBar(day: number, totalDays: number, late: boolean): string {
 }
 
 function twoButtons(left: { text: string; url: string }, right: { text: string; url: string }): string {
-  const cell = (b: { text: string; url: string }, primary: boolean) =>
-    `<td width="50%" align="center" bgcolor="${primary ? C.primary : C.raised}" style="background:${
-      primary ? C.primary : C.raised
-    };border:1px solid ${primary ? C.primary : C.line2};border-radius:8px;">` +
-    `<a href="${esc(b.url)}" style="display:block;padding:12px 10px;font-family:${FONT};font-size:15px;line-height:22px;font-weight:600;color:${
-      primary ? "#ffffff" : C.tx
-    };text-decoration:none;">${esc(b.text)}</a></td>`;
+  const cell = (b: { text: string; url: string }) =>
+    `<td width="50%" align="center" bgcolor="${C.raised}" style="background:${C.raised};border:1px solid ${C.line2};border-radius:8px;">` +
+    `<a href="${esc(b.url)}" style="display:block;padding:12px 10px;font-family:${FONT};font-size:15px;line-height:22px;font-weight:600;color:${C.tx};text-decoration:none;">${esc(b.text)}</a></td>`;
   return (
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-spacing:0;">` +
-    `<tr>${cell(left, false)}<td width="10" style="font-size:0;line-height:0;">&nbsp;</td>${cell(right, true)}</tr></table>`
+    `<tr>${cell(left)}<td width="10" style="font-size:0;line-height:0;">&nbsp;</td>${cell(right)}</tr></table>`
   );
 }
 
-/** The card of the day: shorter than the one in the app, with the two answers under it. */
+/** The card of the day: shorter than the one in the app, with all four reactions under it. */
 function dailyCard(opportunity: Opportunity, appUrl: string, goal: number | null): string {
   const card = opportunity.card;
   const url = dossierUrl(appUrl, opportunity.id);
@@ -736,13 +733,14 @@ function dailyCard(opportunity: Opportunity, appUrl: string, goal: number | null
     line(CARD_LABELS.away, esc(awayLine(opportunity))) +
     line(CARD_LABELS.main_difficulty, esc(card.main_difficulty)) +
     `</div>`;
-  const react = (say: "keep" | "pass") => `${appUrl}/opportunities?card=${opportunity.id}&say=${say}`;
+  const react = (say: Interest) => ({
+    text: INTEREST_LABEL[say],
+    url: `${appUrl}/opportunities?card=${opportunity.id}&say=${say}#next`,
+  });
   return (
     box({ bg: C.card, border: C.line, padding: "18px 16px", html: body }) +
-    `<div style="padding-top:12px;">${twoButtons(
-      { text: "Not for me", url: react("pass") },
-      { text: "Keep it", url: react("keep") },
-    )}</div>` +
+    `<div style="padding-top:12px;">${twoButtons(react("love"), react("interesting"))}</div>` +
+    `<div style="padding-top:8px;">${twoButtons(react("partial"), react("pass"))}</div>` +
     `<div style="padding-top:10px;text-align:center;font-family:${FONT};font-size:14px;line-height:20px;">${link("Read the dossier first", url)}</div>`
   );
 }
@@ -765,7 +763,7 @@ export function renderDailyEmail(input: DailyInput): RenderedEmail {
     subject = `Day ${day}: ${clip(lowerFirst(oneLine(o.title)), 64)}`;
     preheader = o.card.you_would || o.title;
     rows.push(
-      `<p style="margin:0;font-family:${FONT};font-size:15px;line-height:22px;color:${C.tx2};">One to look at today. Keep it or pass on it, and say why in one tap.</p>`,
+      `<p style="margin:0;font-family:${FONT};font-size:15px;line-height:22px;color:${C.tx2};">How do you feel about this idea? Pick a reaction, then tell us why.</p>`,
     );
     rows.push(dailyCard(o, appUrl, goal));
     if (thing.more > 0) {
@@ -778,8 +776,7 @@ export function renderDailyEmail(input: DailyInput): RenderedEmail {
       "ONE TO LOOK AT TODAY",
       opportunityText(o, appUrl, goal),
       "",
-      `Keep it: ${home}?card=${o.id}&say=keep`,
-      `Not for me: ${home}?card=${o.id}&say=pass`,
+      ...INTERESTS.map(key => `${INTEREST_LABEL[key]} ${home}?card=${o.id}&say=${key}#next`),
     );
     if (thing.more > 0) text.push(`${thing.more} more waiting: ${home}?all=1`);
   } else if (thing.kind === "question") {

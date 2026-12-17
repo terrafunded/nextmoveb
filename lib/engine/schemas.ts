@@ -496,7 +496,7 @@ export const PORTRAIT_TOOL: SubmitTool = {
     type: "object",
     properties: {
       text: str(
-        "One short paragraph, at most 90 words, addressed to the member as 'you'. Use the current profile and reactions to describe the work they want and how much the business would need them over time. Keep inferences tentative.",
+        "Two or three brief paragraphs, at most 90 words total, addressed to the member as 'you'. Use the current profile and reactions to describe the work they want and how much the business would need them over time. Keep inferences tentative.",
       ),
       signals: arr(
         "Three to six patterns, the strongest first. Fewer when there are few reactions.",

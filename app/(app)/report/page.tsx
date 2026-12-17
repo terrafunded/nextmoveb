@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { FeedbackTags } from "@/components/journey/said";
 import { LocalTime } from "@/components/local-time";
 import { Empty, PageHeader, Stat } from "@/components/ui";
 import { listMembers, requireAdmin } from "@/lib/auth";
@@ -13,8 +14,8 @@ import {
   listVisits,
 } from "@/lib/db";
 import { JOURNEY_DAYS, PHASE_LABEL, viewJourney } from "@/lib/journey";
-import { WORKING_LIMIT } from "@/lib/types";
-import { NAV } from "@/lib/vocab";
+import { INTERESTS, WORKING_LIMIT } from "@/lib/types";
+import { INTEREST_LABEL, JOURNEY, NAV } from "@/lib/vocab";
 import { TREND_FROM, buildLog, buildReport, type LogEntry, type LogKind, type ReportCard } from "./data";
 
 export const metadata = { title: "Report" };
@@ -84,23 +85,7 @@ function LogLine({ entry }: { entry: LogEntry }) {
           ) : null}
         </p>
         {entry.note ? <p className="sm break-words">{entry.note}</p> : null}
-        {entry.reasons.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {entry.reasons.map((reason) => (
-              <span
-                key={reason}
-                className="ev"
-                style={
-                  entry.kind === "pass"
-                    ? { background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", color: "var(--color-warn)" }
-                    : { background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }
-                }
-              >
-                {reason}
-              </span>
-            ))}
-          </div>
-        ) : null}
+        <FeedbackTags reasons={entry.reasons} concerns={entry.concerns} passed={entry.kind === "pass"} />
         {entry.quote ? (
           <p className="m-0 text-[14px] leading-[21px] break-words text-tx2">“{entry.quote}”</p>
         ) : null}
@@ -144,32 +129,19 @@ function Cards({ cards, empty }: { cards: ReportCard[]; empty: string }) {
             <Link href={`/opportunities/${card.id}`} className="text-[15px] leading-[22px] font-semibold text-tx hover:text-brandtx">
               {card.name}
             </Link>
+            {card.interest ? (
+              <span className="text-[13px] font-semibold text-tx2">{INTEREST_LABEL[card.interest]}</span>
+            ) : null}
             {card.finalist ? <span className="text-[13px] font-semibold text-ok">Finalist</span> : null}
             <span className="num text-[13px] leading-[18px] text-tx3">
               {card.day ? `Day ${card.day} · ` : ""}
               <LocalTime iso={card.at} mode="date" />
             </span>
           </div>
-          {card.reasons.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {card.reasons.map((reason) => (
-                <span
-                  key={reason}
-                  className="ev"
-                  style={
-                    card.verdict === "keep"
-                      ? { background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }
-                      : { background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", color: "var(--color-warn)" }
-                  }
-                >
-                  {reason}
-                </span>
-              ))}
-            </div>
-          ) : null}
+          <FeedbackTags reasons={card.reasons} concerns={card.concerns} passed={card.verdict === "pass"} />
           {card.line ? (
             <p className="m-0 text-[14px] leading-[21px] break-words text-tx2">“{card.line}”</p>
-          ) : card.reasons.length === 0 ? (
+          ) : !card.reasons.length && !card.concerns.length ? (
             <p className="sm">No reason given.</p>
           ) : null}
         </li>
@@ -251,7 +223,7 @@ export default async function ReportPage({
           sub={`${report.waiting} waiting for a reaction`}
         />
         <Stat
-          label="Kept"
+          label="Saved"
           value={report.kept.length}
           sub={`${report.finalists} of ${WORKING_LIMIT} finalists`}
         />
@@ -267,6 +239,24 @@ export default async function ReportPage({
           sub={stage || undefined}
         />
       </div>
+
+      {report.reacted > 0 ? (
+        <Section title="How they reacted" sub="Each idea counts once, using the latest reaction.">
+          <dl className="m-0 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {INTERESTS.map(key => (
+              <div key={key} className="flex flex-col gap-1 rounded-lg bg-s2 px-4 py-3">
+                <dt className="text-[14px] font-medium text-tx2">{INTEREST_LABEL[key]}</dt>
+                <dd className="num m-0 text-[22px] font-semibold">{report.interestCounts[key]}</dd>
+              </div>
+            ))}
+          </dl>
+          {report.unlabeled > 0 ? (
+            <p className="sm">
+              {report.unlabeled} {report.unlabeled === 1 ? "other decision has" : "other decisions have"} no reaction label.
+            </p>
+          ) : null}
+        </Section>
+      ) : null}
 
       <Section
         title="Activity log"
@@ -301,7 +291,7 @@ export default async function ReportPage({
             <table className="num w-full min-w-[560px] border-collapse text-left text-[14px] leading-5">
               <thead>
                 <tr className="border-b border-line2">
-                  {["Day", "Came in", "Reacted", "Kept", "Passed", "Own words", "Answers"].map((head, i) => (
+                  {["Day", "Came in", "Reacted", "Saved", "Passed", "Own words", "Answers"].map((head, i) => (
                     <th key={head} className={`cap py-2 pr-4 font-semibold ${i > 1 ? "text-right" : ""}`}>
                       {head}
                     </th>
@@ -330,14 +320,14 @@ export default async function ReportPage({
 
       <Section
         title="How well the engine knows them"
-        sub="Not a score. What it has to go on, whether the member agreed with it, and whether the cards are landing better."
+        sub="What the member confirmed, what they saved and what gave them pause."
       >
         <div className="grid gap-x-10 gap-y-5 lg:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-3">
             <p className="m-0 text-[15px] leading-[23px]">
               {portrait.text ? (
                 <>
-                  “What you want” is written from <b className="num">{portrait.reactions}</b>{" "}
+                  “{JOURNEY.portrait_title}” draws on <b className="num">{portrait.reactions}</b>{" "}
                   {portrait.reactions === 1 ? "reaction" : "reactions"}.{" "}
                   {portrait.approved_at ? (
                     <span className="font-semibold text-ok">
@@ -348,11 +338,11 @@ export default async function ReportPage({
                   )}
                 </>
               ) : (
-                "“What you want” is not written yet. It takes two reactions."
+                `“${JOURNEY.portrait_title}” appears after two reactions.`
               )}
             </p>
             {portrait.text ? (
-              <p className="m-0 rounded-xl bg-s2 p-4 text-[14.5px] leading-[23px] break-words">{portrait.text}</p>
+              <p className="m-0 rounded-xl bg-s2 p-4 text-[14.5px] leading-[23px] break-words whitespace-pre-line">{portrait.text}</p>
             ) : null}
             {portrait.question ? (
               <p className="sm">
@@ -367,12 +357,13 @@ export default async function ReportPage({
 
           <div className="flex min-w-0 flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <h3 className="cap">Are the cards landing better?</h3>
+              <h3 className="cap">How often did they save a card?</h3>
               {report.trend ? (
                 <p className="m-0 text-[15px] leading-[23px]">
-                  Of the first <span className="num">{report.trend.size}</span> cards, the member kept{" "}
+                  Of the first <span className="num">{report.trend.size}</span> cards, the member saved{" "}
                   <b className="num">{report.trend.early}</b>. Of the latest{" "}
-                  <span className="num">{report.trend.size}</span>, they kept <b className="num">{report.trend.late}</b>.
+                  <span className="num">{report.trend.size}</span>, they saved <b className="num">{report.trend.late}</b>.{" "}
+                  This includes cards where only part of the idea appealed.
                 </p>
               ) : (
                 <p className="sm">
@@ -396,9 +387,10 @@ export default async function ReportPage({
             ) : null}
           </div>
         </div>
-        {report.keepReasons.length + report.passReasons.length > 0 ? (
+        {report.keepReasons.length + report.passReasons.length + report.concerns.length > 0 ? (
           <div className="flex flex-wrap gap-x-10 gap-y-5 border-t border-line pt-4">
-            <Reasons title="Why they keep" rows={report.keepReasons} />
+            <Reasons title="What appealed" rows={report.keepReasons} />
+            <Reasons title="Concerns about saved ideas" rows={report.concerns} />
             <Reasons title="Why they pass" rows={report.passReasons} />
           </div>
         ) : null}
@@ -410,8 +402,8 @@ export default async function ReportPage({
         </Empty>
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-2">
-          <Section title={`Kept · ${report.kept.length}`}>
-            <Cards cards={report.kept} empty="Nothing kept yet." />
+          <Section title={`Saved · ${report.kept.length}`}>
+            <Cards cards={report.kept} empty="Nothing saved yet." />
           </Section>
           <Section title={`Passed on · ${report.passed.length}`}>
             <Cards cards={report.passed} empty="Nothing passed on yet." />

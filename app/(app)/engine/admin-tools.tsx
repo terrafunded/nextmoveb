@@ -113,8 +113,8 @@ export function ClearRehearsal({ reactions, started }: { reactions: number; star
       {open ? (
         <form action={action} className="flex flex-col gap-2.5 rounded-lg bg-s2 p-3">
           <p className="m-0 text-[14px] leading-5" style={{ color: "var(--color-tx)" }}>
-            This deletes every reaction and the text of What you want, stops the clock, and puts
-            every opportunity back as not reacted to. Dossiers, answers and notes stay. It cannot be
+            This deletes every reaction and the profile summary, stops the clock, and puts
+            every opportunity back as not reacted to. Dossiers, answers, notes and experiments stay. It cannot be
             undone.
           </p>
           <div className="flex flex-wrap gap-2">

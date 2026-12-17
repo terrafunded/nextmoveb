@@ -32,7 +32,7 @@ admin can ask for another picture on the Engine page.
 
 | Stage | Days | The member | The engine | To move on |
 |---|---|---|---|---|
-| Explore | 1 to 30 | Reacts to one opportunity at a time: Keep it or Not for me, with reasons | Looks for new niches in three lanes, and keeps a few waiting | Up to 3 finalists confirmed |
+| Explore | 1 to 30 | Reacts to one opportunity at a time, from strong interest to a pass | Looks for new niches in three lanes, and keeps a few waiting | Up to 3 finalists confirmed |
 | Test | to day 60 | Talks to an operator and to possible clients of each finalist | Brings no new ideas. Searches the finalists' open questions, prepares contacts | One picked |
 | Start | to day 90 | Takes the first step that costs money or a commitment | Writes the first weeks of the one picked | "I am taking action" |
 
@@ -46,21 +46,32 @@ admin can ask for another picture on the Engine page.
   looking. The member can ask for 10 more days, up to day 50. Day 90 does not move.
 - Every reaction is a row in `nm_reactions`: keep, pass, finalist, chosen, note,
   answer, correction, with the reasons tapped and a line in the member's words.
-- "What you want" (`nm_settings`, `portrait`) is a paragraph the engine writes
-  from the profile and reactions and rewrites as reactions come in. A single
-  keep indicates curiosity. Only reactions supply links for the map.
+- "I love this", "Interesting" and "I like part of it" save an idea for later.
+  "Not for me" sets it aside. Each choice records its level in `interest` and
+  leaves any previous decisions intact. A partial reaction requires a specific
+  aspect or a line in the member's own words. Reservations about saved ideas
+  live in `concerns`. None of these choices makes a finalist or a hard rule.
+  A historical keep has no inferred level. The daily email opens the matching
+  form and waits for the member to submit it.
+- "What we've learned about you" (`nm_settings`, `portrait`) is a short summary
+  at the top of exploration. It uses the profile and the reasons behind each
+  choice. Only reactions supply links for the map.
   It asks one question at a time.
   The member says "This sounds like me" or corrects it in a line, and a
   correction outranks every pattern.
 - The map of threads at the top of the home page (`lib/threads.ts`,
   `components/journey/threads.tsx`) draws only what is stored. An opportunity is
   tied to a reason when the member's latest keep or pass on it carries that
-  reason. A reason is tied to a line of "What you want" when the engine named
+  reason. A reason is tied to a line of the summary when the engine named
   it for that pattern and the member tapped it on one of the opportunities the
   pattern comes from (`signals[].reasons` and `signals[].ideas`). A link the
   engine names without a reaction behind it is not drawn. A dotted thread from
   an opportunity straight to a pattern means the pattern comes from a line the
   member wrote there, not from a tapped reason.
+- "Experiments" (`nm_settings`, `pilot_experiment`) is a separate private
+  pilot with an offer, a question, a conversation status, a reply and lessons.
+  It does not start the clock, use an idea slot, trigger research or contact
+  anyone. Edits check the last saved version before replacing observations.
 - Every research session reads the reactions and the stage (`lib/engine/context.ts`).
 - One email a day at most (`lib/email/daily.ts`): a card to react to, the next
   step on a finalist, or the week's actions on the one picked.
@@ -143,7 +154,7 @@ admin can ask for another picture on the Engine page.
 - `status`: `researching` (lead, dossier not ready) → `ready` (shown in
   Opportunities) → `working` (a finalist) → `set_aside`. `rejected` is a lead
   the engine dropped; it is never shown.
-- `kept_at`: set when the member says "Keep it". A ready opportunity without
+- `kept_at`: set when the member saves an idea. A ready opportunity without
   it is still waiting for a reaction.
 - `stage`: Lead → Dossier → Commercial check → In the market → Paid.
 

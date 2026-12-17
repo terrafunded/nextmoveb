@@ -27,7 +27,7 @@ import {
   type Opportunity,
   type Route,
 } from "@/lib/types";
-import { LANE_LABEL, LANE_LINE, ROUTE_LABEL } from "@/lib/vocab";
+import { JOURNEY, LANE_LABEL, LANE_LINE, ROUTE_LABEL } from "@/lib/vocab";
 import { Access } from "./access";
 import { ClearRehearsal, EmailStatus, OutOfScope, Pictures } from "./admin-tools";
 import { Controls } from "./controls";
@@ -63,7 +63,7 @@ const JOB_KIND_LABEL: Record<JobKind, string> = {
   dossier: "Dossier",
   question: "Open question",
   contact_kit: "Contact kit",
-  portrait: "What you want",
+  portrait: JOURNEY.portrait_title,
   launch_plan: "First weeks of the one picked",
   cover: "Name and picture",
 };

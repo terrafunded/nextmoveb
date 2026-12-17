@@ -1,5 +1,6 @@
 import { LocalTime } from "@/components/local-time";
 import type { Opportunity, Reaction } from "@/lib/types";
+import { INTEREST_LABEL } from "@/lib/vocab";
 import { NoteControl } from "./controls";
 
 const VERB: Record<Reaction["kind"], string> = {
@@ -11,6 +12,41 @@ const VERB: Record<Reaction["kind"], string> = {
   answer: "Answer",
   correction: "Correction",
 };
+
+/** Show mixed reactions without treating a reservation as a reason to save a card. */
+export function FeedbackTags({
+  reasons, concerns = [], passed = false,
+}: {
+  reasons: string[];
+  concerns: string[];
+  passed?: boolean;
+}) {
+  function group(items: string[], warning: boolean, label?: string) {
+    if (!items.length) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {label ? <span className="text-[13px] font-medium text-tx2">{label}</span> : null}
+        {items.map((item) => (
+          <span
+            key={item}
+            className="ev h-auto min-h-[22px] max-w-full py-0.5 break-words whitespace-normal"
+            style={warning
+              ? { background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", color: "var(--color-warn)" }
+              : { background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}
+          >
+            {item}
+          </span>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <>
+      {group(reasons, passed, concerns.length ? "What appealed" : undefined)}
+      {group(concerns, true, "Concerns")}
+    </>
+  );
+}
 
 /**
  * What the member has said about one opportunity, newest first, and a line to
@@ -44,25 +80,9 @@ export function SaidPanel({
             >
               <span className="sm num">
                 {r.day ? `Day ${r.day} · ` : ""}
-                <LocalTime iso={r.created_at} mode="date" /> · {VERB[r.kind]}
+                <LocalTime iso={r.created_at} mode="date" /> · {r.interest ? INTEREST_LABEL[r.interest] : VERB[r.kind]}
               </span>
-              {r.reasons.length > 0 ? (
-                <span className="flex flex-wrap gap-1.5">
-                  {r.reasons.map((reason) => (
-                    <span
-                      key={reason}
-                      className="ev"
-                      style={
-                        r.kind === "pass"
-                          ? { background: "color-mix(in srgb, var(--color-warn) 12%, transparent)", color: "var(--color-warn)" }
-                          : { background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }
-                      }
-                    >
-                      {reason}
-                    </span>
-                  ))}
-                </span>
-              ) : null}
+              <FeedbackTags reasons={r.reasons} concerns={r.concerns} passed={r.kind === "pass"} />
               {r.line ? (
                 <p className="m-0 text-[14px] leading-5 break-words">“{r.line}”</p>
               ) : null}

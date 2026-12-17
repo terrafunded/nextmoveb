@@ -10,7 +10,7 @@ import {
   workOnAction,
 } from "@/app/(app)/actions";
 import { ChooseControl } from "@/components/journey/controls";
-import { ReactionForm } from "@/components/journey/reaction-form";
+import { ReactionForm, type Verdict } from "@/components/journey/reaction-form";
 import type { Stage, Status } from "@/lib/types";
 import { ACTIONS, CONTACT_KIT, NOT_FOR_ME_REASONS } from "@/lib/vocab";
 import { SubmitButton, afterAction } from "./form-bits";
@@ -144,7 +144,7 @@ export function DossierActionsBar({
   id: string;
   status: Status;
   stage: Stage;
-  /** True when the member already said "Keep it". */
+  /** True when the member already saved the opportunity. */
   kept: boolean;
   /** True when three are already finalists and this one is not among them. */
   full: boolean;
@@ -153,31 +153,31 @@ export function DossierActionsBar({
   canChoose: boolean;
   reviewAgain: boolean;
 }) {
-  const [open, setOpen] = useState<"keep" | "aside" | "know" | null>(null);
+  const [open, setOpen] = useState<Verdict | "aside" | "know" | null>(null);
   const [sent, setSent] = useState(false);
   const here = `/opportunities/${id}`;
   const canStartCheck = (!chosenId || chosenId === id) && (stage === "lead" || stage === "dossier");
-  const canKeep = !chosenId && status === "ready" && !kept;
-  const canSetAside = !chosenId && (status === "ready" || status === "working");
-  const toggle = (panel: "keep" | "aside" | "know") => {
+  const canReact = !chosenId && status === "ready" && !kept;
+  const canSetAside = !chosenId && ((status === "ready" && kept) || status === "working");
+  const toggle = (panel: "aside" | "know") => {
     setSent(false);
     setOpen((current) => (current === panel ? null : panel));
   };
 
   return (
     <div className="flex flex-col gap-3">
+      {canReact ? (
+        <ReactionForm
+          id={id}
+          verdict={open === "know" || open === "aside" ? null : open}
+          onChange={value => {
+            setSent(false);
+            setOpen(value);
+          }}
+          dossier
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {canKeep ? (
-          <button
-            type="button"
-            className="btn bp"
-            aria-expanded={open === "keep"}
-            onClick={() => toggle("keep")}
-          >
-            {ACTIONS.keep}
-          </button>
-        ) : null}
-
         {!chosenId && status === "ready" ? (
           <form action={workOnAction}>
             <input type="hidden" name="id" value={id} />
@@ -213,7 +213,7 @@ export function DossierActionsBar({
             aria-expanded={open === "aside"}
             onClick={() => toggle("aside")}
           >
-            {status === "ready" && !kept ? ACTIONS.not_for_me : ACTIONS.set_aside}
+            {ACTIONS.set_aside}
           </button>
         ) : null}
 
@@ -229,15 +229,8 @@ export function DossierActionsBar({
 
       {status === "working" && canChoose ? <ChooseControl id={id} className="btn bs" /> : null}
       {!chosenId && full && status === "ready" ? <p className="sm">{LIMIT_LINE}</p> : null}
-      {canKeep && open === "keep" ? (
-        <ReactionForm id={id} verdict="keep" next={here} onClose={() => setOpen(null)} />
-      ) : null}
       {canSetAside && open === "aside" ? (
-        status === "ready" && !kept ? (
-          <ReactionForm id={id} verdict="pass" next="/opportunities" onClose={() => setOpen(null)} />
-        ) : (
-          <SetAsideForm id={id} onClose={() => setOpen(null)} />
-        )
+        <SetAsideForm id={id} onClose={() => setOpen(null)} />
       ) : null}
       {open === "know" ? (
         <KnowForm

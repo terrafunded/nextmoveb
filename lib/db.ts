@@ -1,5 +1,6 @@
 import "server-only";
 import { db, must } from "./supabase";
+import { ExperimentSchema, type Experiment } from "./experiments";
 import {
   CardSchema,
   CommercialCheckSchema,
@@ -13,6 +14,8 @@ import {
   PortraitSchema,
   ProfileSchema,
   REACTION_KINDS,
+  INTERESTS,
+  type Interest,
   SourceSchema,
   type Backing,
   type EventKind,
@@ -315,7 +318,7 @@ export async function answerQuestionAsMember(
 // ---------- reactions ----------
 
 const REACTION_COLUMNS =
-  "id, opportunity_id, kind, reasons, line, question, day, member_id, created_at";
+  "id, opportunity_id, kind, interest, reasons, concerns, line, question, day, member_id, created_at";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function toReaction(row: any): Reaction {
@@ -325,7 +328,10 @@ function toReaction(row: any): Reaction {
   return {
     ...row,
     kind: (REACTION_KINDS as readonly string[]).includes(row.kind) ? row.kind : "note",
+    interest: INTERESTS.find(value => value === row.interest) ?? null,
     reasons,
+    concerns: Array.isArray(row.concerns)
+      ? row.concerns.filter((value: unknown): value is string => typeof value === "string") : [],
     line: row.line ?? "",
     question: row.question ?? null,
     day: row.day ?? null,
@@ -818,6 +824,29 @@ async function writeSetting(key: string, value: unknown): Promise<void> {
   );
 }
 
+/** A private pilot runs independently of the research queue and the 90-day clock. */
+export async function getExperiment(): Promise<Experiment | null> {
+  const record = ExperimentSchema.safeParse(await readSetting("pilot_experiment"));
+  return record.success ? record.data : null;
+}
+
+/** Only the observations are editable. Reject stale writes, including racing first saves. */
+export async function saveExperiment(
+  input: Pick<Experiment, "spoke" | "response" | "learned">,
+  expectedUpdatedAt: string | null,
+): Promise<boolean> {
+  const current = await getExperiment();
+  if (!current || current.updated_at !== expectedUpdatedAt) return false;
+  const updated_at = new Date(Math.max(Date.now(), expectedUpdatedAt ? Date.parse(expectedUpdatedAt) + 1 : 0)).toISOString();
+  const { spoke, response, learned } = input;
+  const value = ExperimentSchema.parse({ ...current, spoke, response, learned, updated_at });
+  const update = db().from("nm_settings").update({ value, updated_at }).eq("key", "pilot_experiment");
+  const guarded = expectedUpdatedAt === null
+    ? update.is("value->>updated_at", null)
+    : update.eq("value->>updated_at", expectedUpdatedAt);
+  return !!must(await guarded.select("key").maybeSingle(), "save experiment");
+}
+
 /** The clock of the 90 days. An empty one before the member starts it. */
 export async function getJourney(): Promise<Journey> {
   return JourneySchema.parse((await readSetting("journey")) ?? {});
@@ -883,7 +912,10 @@ export async function changeFinalists(
   action: "keep" | "pass" | "aside" | "drop" | "bring_back" | "finalist" | "check" |
     "choose" | "reopen" | "done" | "undo_done",
   id: string,
-  details: { member_id?: string; day?: number | null; line?: string; reasons?: string[]; reason?: string } = {},
+  details: {
+    member_id?: string; day?: number | null; line?: string; reasons?: string[]; reason?: string;
+    interest?: Interest; concerns?: string[];
+  } = {},
 ): Promise<"ok" | "stale" | "full" | "chosen" | "closed"> {
   return must(
     await db().rpc("nm_change_finalists", { p_action: action, p_id: id, p_details: details }),

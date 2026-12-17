@@ -1,6 +1,6 @@
 import { nameOf } from "./cover";
 import type { Opportunity, Portrait, Reaction } from "./types";
-import { KEEP_REASONS, NOT_FOR_ME_REASONS, REASON_SHORT } from "./vocab";
+import { INTEREST_LABEL, KEEP_REASONS, NOT_FOR_ME_REASONS, PART_REASONS, REASON_SHORT } from "./vocab";
 
 /**
  * The map of threads on the home page, worked out from what is stored and
@@ -15,6 +15,8 @@ export type ThreadIdea = {
   id: string;
   name: string;
   state: IdeaState;
+  /** A legacy keep says nothing about the strength of interest. */
+  reaction: string | null;
   /** True for one that arrived in the last day and has no reaction yet. */
   fresh: boolean;
   /** Where a click goes: the card for one that waits, the dossier for the rest. */
@@ -24,12 +26,12 @@ export type ThreadIdea = {
 export type ThreadReason = {
   key: string;
   label: string;
-  tone: "keep" | "pass";
-  /** How many opportunities carry it now. Zero means nobody tapped it yet. */
+  tone: "pull" | "concern";
+  /** How many opportunities carry it now. Only show reasons that were used. */
   count: number;
 };
 
-export type ThreadLink = { idea: string; reason: string; verdict: "keep" | "pass"; strong: boolean };
+export type ThreadLink = { idea: string; reason: string; tone: ThreadReason["tone"]; strong: boolean };
 
 export type ThreadPattern = {
   text: string;
@@ -37,6 +39,8 @@ export type ThreadPattern = {
   weight: number;
   /** The tapped reasons it rests on. */
   reasons: string[];
+  /** Only these ideas contributed the cited reasons to this pattern. */
+  via: string[];
   /** Opportunities tied to it by the member's own words and not by a tapped reason. */
   direct: string[];
 };
@@ -57,6 +61,8 @@ export const THREADS_LIMIT = 28;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const time = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
+const pulls = new Set<string>([...PART_REASONS, ...KEEP_REASONS]);
+const concerns = new Set<string>(NOT_FOR_ME_REASONS);
 
 /** The first words of a sentence, for a pattern written before patterns had a short form. */
 function shorten(sentence: string): string {
@@ -122,10 +128,12 @@ export function buildThreads(input: {
             : o.kept_at
               ? "keep"
               : "wait";
+    const interest = verdict.get(o.id)?.interest;
     return {
       id: o.id,
       name: nameOf(o),
       state,
+      reaction: state !== "wait" && interest ? INTEREST_LABEL[interest] : null,
       fresh: state === "wait" && now - time(o.ready_at) < DAY_MS,
       href: state === "wait" ? `/opportunities?card=${o.id}#next` : `/opportunities/${o.id}`,
     };
@@ -136,42 +144,49 @@ export function buildThreads(input: {
   const counts = new Map<string, number>();
   for (const idea of ideas) {
     const said = verdict.get(idea.id);
-    if (!said) continue;
-    for (const reason of new Set(said.reasons)) {
-      if (!(reason in REASON_SHORT)) continue;
-      counts.set(reason, (counts.get(reason) ?? 0) + 1);
-      links.push({
-        idea: idea.id,
-        reason,
-        verdict: said.kind === "pass" ? "pass" : "keep",
-        strong: idea.state === "fin" || idea.state === "chosen",
-      });
+    if (!said || idea.state === "wait") continue;
+    // A saved idea can have both an appealing task and a serious drawback.
+    const groups = [
+      { tone: "pull", allowed: pulls, picked: said.kind === "keep" ? said.reasons : [] },
+      { tone: "concern", allowed: concerns, picked: said.kind === "pass" ? said.reasons : said.concerns },
+    ] as const;
+    for (const { tone, allowed, picked } of groups) {
+      for (const reason of new Set(picked)) {
+        if (!allowed.has(reason)) continue;
+        counts.set(reason, (counts.get(reason) ?? 0) + 1);
+        links.push({
+          idea: idea.id,
+          reason,
+          tone,
+          strong: idea.state === "fin" || idea.state === "chosen",
+        });
+      }
     }
   }
 
   const reasons: ThreadReason[] = [
-    ...KEEP_REASONS.map((key) => ({ key, tone: "keep" as const })),
-    ...NOT_FOR_ME_REASONS.map((key) => ({ key, tone: "pass" as const })),
-  ].map(({ key, tone }) => ({ key, tone, label: REASON_SHORT[key] ?? key, count: counts.get(key) ?? 0 }));
+    ...Array.from(pulls, (key) => ({ key, tone: "pull" as const })),
+    ...Array.from(concerns, (key) => ({ key, tone: "concern" as const })),
+  ].filter(({ key }) => counts.has(key))
+    .map(({ key, tone }) => ({ key, tone, label: REASON_SHORT[key] ?? key, count: counts.get(key)! }));
 
   const patterns: ThreadPattern[] = input.portrait.text
     ? input.portrait.signals
         .map((signal) => {
-          const from = signal.ideas.filter((id) => stateOf.has(id));
-          // A reason is tied to a pattern only when the member tapped it on one of
-          // the opportunities the pattern comes from. Anything else is not drawn.
-          const backing = (reason: string) =>
-            links.filter((l) => l.reason === reason && (from.length === 0 || from.includes(l.idea)));
-          const tied = [...new Set(signal.reasons)].filter((reason) => backing(reason).length > 0);
-          const viaReasons = new Set(tied.flatMap((reason) => backing(reason).map((l) => l.idea)));
-          const direct = from.filter((id) => !viaReasons.has(id));
+          const from = new Set(signal.ideas.filter((id) => stateOf.has(id) && stateOf.get(id) !== "wait"));
+          // A missing reference must never fall back to every idea with a similar reason.
+          const cited = links.filter((l) => from.has(l.idea) && signal.reasons.includes(l.reason));
+          const via = new Set(cited.map((l) => l.idea));
+          const direct = [...from].filter((id) => !via.has(id) && verdict.get(id)?.line?.trim());
           return {
             text: signal.short || shorten(signal.pattern),
-            weight: new Set([...viaReasons, ...direct]).size,
-            reasons: tied,
+            weight: via.size + direct.length,
+            reasons: [...new Set(cited.map((l) => l.reason))],
+            via: [...via],
             direct,
           };
         })
+        .filter((pattern) => pattern.weight > 0)
         .filter((pattern, i, list) => pattern.text && list.findIndex((p) => p.text === pattern.text) === i)
     : [];
 

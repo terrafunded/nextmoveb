@@ -19,6 +19,7 @@ import {
 import { kickWorker, reactionsChanged, requestContactKit, requestDossier } from "@/lib/engine";
 import { viewJourney } from "@/lib/journey";
 import { CHECK_KEYS, VERDICTS, type CheckKey, type Verdict } from "@/lib/types";
+import { parseReaction } from "@/lib/feedback";
 
 /**
  * Everything a member can do to an opportunity. Each action takes a FormData
@@ -74,28 +75,32 @@ async function learnFromIt(urgent = false): Promise<void> {
   if (await reactionsChanged(urgent)) after(() => kickWorker());
 }
 
-/**
- * "Keep it" and "Not for me" on a card, with the reasons the member tapped and a
- * line of their own. Fields: verdict (keep | pass), reason (any number), line.
- */
-export async function reactAction(formData: FormData): Promise<void> {
+/** Keep the list decision separate from how strongly the member feels about it. */
+export async function reactAction(formData: FormData): Promise<"invalid" | "stale" | "saved" | "failed"> {
   const member = await requireMember();
-  const opportunity = await load(formData);
-  if (opportunity.status === "researching" || opportunity.status === "rejected") return done(formData);
-  const keep = text(formData, "verdict") === "keep";
-  const reasons = reasonsOf(formData);
-  const line = text(formData, "line").slice(0, 400);
-
-  const result = await changeFinalists(keep ? "keep" : "pass", opportunity.id, {
-    reasons,
-    line,
-    reason: ([...reasons, line].filter(Boolean).join(". ") || "Not my thing").slice(0, 300),
-    day: await today(),
-    member_id: member.id,
-  });
-  if (result !== "ok") return done(formData);
+  const feedback = parseReaction(formData);
+  if (!feedback) return "invalid";
+  const id = text(formData, "id");
+  const { interest, reasons, line } = feedback;
+  try {
+    const result = await changeFinalists(interest === "pass" ? "pass" : "keep", id, {
+      ...feedback,
+      ...(interest === "pass" ? { reason: [...reasons, line].filter(Boolean).join(". ").slice(0, 300) } : {}),
+      day: await today(),
+      member_id: member.id,
+    });
+    if (result !== "ok") {
+      revalidatePath("/", "layout");
+      return "stale";
+    }
+  } catch {
+    return "failed";
+  }
   await learnFromIt();
-  done(formData);
+  // Only a dossier redirects. A reaction on the home page stays in the queue.
+  revalidatePath("/", "layout");
+  if (formData.has("next")) redirect(interest === "pass" ? "/opportunities" : `/opportunities/${id}`);
+  return "saved";
 }
 
 /** "Make it a finalist". Up to three at a time. Fields: line (optional, why this one). */

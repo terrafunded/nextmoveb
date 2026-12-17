@@ -1,7 +1,8 @@
 import type { Visit } from "@/lib/db";
 import { nameOf } from "@/lib/cover";
 import { dayIn, timeIn } from "@/lib/days";
-import type { Member, Opportunity, Reaction } from "@/lib/types";
+import { INTEREST_LABEL, JOURNEY } from "@/lib/vocab";
+import type { Interest, Member, Opportunity, Reaction } from "@/lib/types";
 
 /**
  * The figures of the Report page, worked out from what is already stored: the
@@ -13,7 +14,9 @@ export type ReportCard = {
   name: string;
   title: string;
   verdict: "keep" | "pass";
+  interest: Interest | null;
   reasons: string[];
+  concerns: string[];
   line: string;
   at: string;
   day: number | null;
@@ -44,6 +47,10 @@ export type Report = {
   withLine: number;
   finalists: number;
   days: ReportDay[];
+  /** The latest explicit label per card. Legacy saves and direct decisions remain separate. */
+  interestCounts: Record<Interest, number>;
+  unlabeled: number;
+  concerns: { reason: string; count: number }[];
   passReasons: { reason: string; count: number }[];
   keepReasons: { reason: string; count: number }[];
   answers: number;
@@ -82,12 +89,14 @@ export function buildReport(input: {
   // The first and the latest verdict on each opportunity.
   const first = new Map<string, Reaction>();
   const latest = new Map<string, Reaction>();
+  const decisions = new Map<string, Reaction>();
   const spoke = new Set<string>();
   for (const reaction of oldestFirst) {
     const id = reaction.opportunity_id;
     if (!id) continue;
     if (reaction.line.trim()) spoke.add(id);
     if (!VERDICT_KINDS.has(reaction.kind)) continue;
+    if (reaction.kind === "keep" || reaction.kind === "pass") decisions.set(id, reaction);
     if (!first.has(id)) first.set(id, reaction);
     latest.set(id, reaction);
   }
@@ -96,26 +105,33 @@ export function buildReport(input: {
     .filter(([id]) => byId.has(id))
     .map(([id, reaction]) => {
       const o = byId.get(id) as Opportunity;
-      // The reasons and the line come from the keep or the pass itself, not from "make it a finalist".
-      const said =
-        [...oldestFirst]
-          .reverse()
-          .find((r) => r.opportunity_id === id && (r.kind === "keep" || r.kind === "pass")) ?? reaction;
+      // A later promotion preserves the saved reaction. A direct promotion after
+      // a pass has no such reaction, so leave the interest level unspecified.
+      const decision = decisions.get(id);
+      const said = decision?.kind === "keep" ? decision : reaction;
       return {
         id,
         name: nameOf(o),
         title: o.title,
         verdict: reaction.kind === "pass" ? ("pass" as const) : ("keep" as const),
+        interest: said.interest ?? null,
         reasons: said.reasons,
+        concerns: said.concerns ?? [],
         line: said.line,
-        at: reaction.created_at,
-        day: reaction.day,
+        at: said.created_at,
+        day: said.day,
         finalist: o.status === "working",
       };
     })
     .sort((a, b) => b.at.localeCompare(a.at));
   const kept = cards.filter((c) => c.verdict === "keep");
   const passed = cards.filter((c) => c.verdict === "pass");
+  const interestCounts: Record<Interest, number> = { love: 0, interesting: 0, partial: 0, pass: 0 };
+  let unlabeled = 0;
+  for (const card of cards) {
+    if (card.interest) interestCounts[card.interest]++;
+    else unlabeled++;
+  }
   const waiting = opportunities.filter(
     (o) => o.status === "ready" && !o.kept_at && !latest.has(o.id),
   ).length;
@@ -167,6 +183,9 @@ export function buildReport(input: {
     withLine: cards.filter((c) => spoke.has(c.id)).length,
     finalists: opportunities.filter((o) => o.status === "working").length,
     days: [...days.values()].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 45),
+    interestCounts,
+    unlabeled,
+    concerns: tally(kept.map((c) => c.concerns)),
     passReasons: tally(passed.map((c) => c.reasons)),
     keepReasons: tally(kept.map((c) => c.reasons)),
     answers: input.reactions.filter((r) => r.kind === "answer").length,
@@ -205,6 +224,7 @@ export type LogEntry = {
   did: string;
   card: { id: string; name: string } | null;
   reasons: string[];
+  concerns: string[];
   quote: string;
   /** A second line: the question that was answered, or when they were last seen. */
   note: string;
@@ -219,7 +239,7 @@ const DID: Record<string, string> = {
   chosen: "picked",
   note: "wrote about",
   answer: "answered a question",
-  correction: "corrected “What you want”",
+  correction: `corrected “${JOURNEY.portrait_title}”`,
 };
 
 /**
@@ -246,11 +266,12 @@ export function buildLog(input: {
   };
   const entries: LogEntry[] = [];
   const add = (
-    entry: Omit<LogEntry, "day" | "time" | "reasons" | "quote" | "note" | "until" | "card" | "admin"> &
+    entry: Omit<LogEntry, "day" | "time" | "reasons" | "concerns" | "quote" | "note" | "until" | "card" | "admin"> &
       Partial<LogEntry>,
   ) =>
     entries.push({
       reasons: [],
+      concerns: [],
       quote: "",
       note: "",
       until: null,
@@ -286,9 +307,10 @@ export function buildLog(input: {
       kind: reaction.kind as LogKind,
       who: member ? firstName(member) : null,
       admin: member?.role === "admin",
-      did: DID[reaction.kind] ?? reaction.kind,
+      did: reaction.interest ? `chose “${INTEREST_LABEL[reaction.interest]}” for` : DID[reaction.kind] ?? reaction.kind,
       card,
       reasons: reaction.reasons,
+      concerns: reaction.concerns ?? [],
       quote: reaction.line,
       note: reaction.kind === "answer" && reaction.question ? reaction.question : "",
     });
@@ -300,7 +322,7 @@ export function buildLog(input: {
     [journey.finalists_at, "The finalists were confirmed. No new ideas from here", null],
     [journey.chosen_at, "One was picked", journey.chosen_id],
     [journey.done_at, "Taking action. The clock stopped", null],
-    [input.portrait.approved_at, "“What you want” was confirmed: it sounds like them", null],
+    [input.portrait.approved_at, `The member confirmed “${JOURNEY.portrait_title}”`, null],
   ];
   steps.forEach(([at, did, id], i) => {
     if (at) add({ key: `c-${i}`, at, kind: "clock", who: null, did, card: cardOf(id) });

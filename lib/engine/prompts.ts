@@ -17,6 +17,7 @@ import {
   BACKING_LABEL,
   BUSINESS_PLAN_LABEL,
   GOAL_BASIS_LABEL,
+  INTEREST_LABEL,
   LADDER_RUNGS,
   LANE_LINE,
   ROUTE_LABEL,
@@ -104,7 +105,9 @@ const LANE_LIST = LANES.map((lane) => `- ${lane}: ${LANE_LINE[lane]}`).join("\n"
 // Shared by research and portrait jobs, including when there is no prior portrait.
 const PROFILE_RULES = `# How to read the profile and reactions
 - Respect hard rules and stated limits throughout. An explicit correction overrides an inferred pattern. When two explicit preferences conflict, ask about the tradeoff. Never turn a soft preference into a hard rule.
-- A single keep shows curiosity. Use the reasons and the work involved to understand it. Separate the problem the member enjoys solving from the industry, the client and the way they get paid. Look for that work in other settings before inferring a sector preference.
+- A single keep shows curiosity when no explicit intensity was recorded. Use the reasons and the work involved to understand it. Separate the problem the member enjoys solving from the industry, the client and the way they get paid. Look for that work in other settings before inferring a sector preference.
+- Read explicit reactions literally. "I love this" means serious interest for investigation, without choosing a finalist. "Interesting" means curiosity only. "I like part of it" endorses ONLY the stated part. Look for that task in other sectors and revenue models. Never infer enthusiasm for the entire business, its industry, or its sales model from partial interest. An older saved idea has no known intensity.
+- Concerns are reservations, even on a saved idea. Never interpret them as attractions or as new hard rules. A saved idea can have both. Keep exploring unrelated paths.
 - Interpret a pass in light of the reason given. Distinguish finding cold prospects, speaking with interested buyers and earning a commission. A partner might handle sales or delivery. Check who would do each job and what it would cost.
 - Distinguish work to get started from the owner's ongoing week. Explain what could be repeated or delegated, what would still need the owner, and what could sustain demand as technology changes. Mark any untested assumptions.
 - A known contact is someone the member can reach. Demand, willingness to pay, referrals and available partners each require separate evidence.`;
@@ -270,7 +273,7 @@ function briefLine(o: OpportunityBrief): string {
           ? "a finalist of the member"
           : o.status === "ready"
             ? o.kept
-              ? "shown, and the member kept it"
+              ? "saved for reference, see the exact reaction for what appealed"
               : "already shown"
             : "already in research";
   return `- ${o.title}${tags ? ` [${tags}]` : ""} (${state})${o.work ? " Weekly work: " + o.work.slice(0, 180) : ""}`;
@@ -527,7 +530,10 @@ const REACTION_VERB: Record<Reaction["kind"], string> = {
 /** One reaction as a line of plain text. `label` is the opportunity's title, when it has one. */
 function reactionLine(reaction: Reaction, label: string | null): string {
   const said = [
-    reaction.reasons.length > 0 ? reaction.reasons.join("; ") : "",
+    reaction.reasons.length > 0
+      ? (reaction.kind === "pass" ? "Reasons against: " : "What appealed: ") + reaction.reasons.join(", ")
+      : "",
+    reaction.concerns?.length ? "Concerns: " + reaction.concerns.join(", ") : "",
     reaction.line ? `"${reaction.line}"` : "",
   ]
     .filter(Boolean)
@@ -540,7 +546,8 @@ function reactionLine(reaction: Reaction, label: string | null): string {
     return `- CORRECTED THE PORTRAIT${when}: ${said || "no text"}`;
   }
   const what = label ? `"${label}"` : "an opportunity that is gone";
-  return `- ${REACTION_VERB[reaction.kind]}${when} ${what}${said ? `: ${said}` : ""}`;
+  const verb = reaction.interest ? INTEREST_LABEL[reaction.interest] : REACTION_VERB[reaction.kind];
+  return `- ${verb}${when} ${what}${said ? `: ${said}` : ""}`;
 }
 
 /** The reactions, newest first, as lines. Shared by the context block and the portrait task. */
@@ -629,10 +636,10 @@ ${Object.keys(REASON_SHORT)
 ${current}
 
 Write the portrait again from all of it:
-- text: one short paragraph, at most 90 words, addressed to the member as "you". Combine their stated preferences with the reasons behind their choices. Describe the work they want, who would sell and deliver, and how they want the role to change over time. Leave uncertain tradeoffs open. Avoid industry lists, personality guesses and advice.
+- text: two or three brief paragraphs separated by blank lines, at most 90 words in total, addressed to the member as "you". Combine their stated preferences with the reasons behind their choices. Describe the work they want, who would sell and deliver, and how they want the role to change over time. Leave uncertain tradeoffs open. Avoid industry lists, personality guesses and advice.
 - Use the profile to interpret choices. For the map, each signal must be supported by an actual reaction. Never invent a tap, quote or opportunity link from a profile detail.
 - signals: three to six patterns, strongest first, each with the reactions it comes from. Name an opportunity by a short label of two to four words, not its full title. Each signal also says what it is tied to, because the member sees a map that draws a thread from each opportunity to the reasons they tapped on it, and from those reasons to the pattern: "short" is the pattern in four to seven words, "reasons" are the tapped reasons it rests on, copied exactly from the list above and only if the member really tapped them, and "ideas" are the references of the opportunities it comes from. A thread that is not backed by a reaction above must not be there.
-- question: one question whose answer would settle the biggest thing the reactions leave unclear. Make it concrete and answerable in one line. The best questions put two things they reacted to side by side ("You kept X and passed on Y, and both need a small team. What made X different?"). Do not repeat or rephrase a question from the list below. Null when nothing important is unclear.
+- question: one question whose answer would settle the biggest thing the reactions leave unclear. Make it concrete and answerable in one line. Contrast two observations when useful. If only one part appealed, ask about an unresolved tradeoff such as whether the work itself or the customer mattered. Do not ask them to repeat what they already identified. Do not repeat or rephrase a question from the list below. Null when nothing important is unclear.
 
 Rules:
 - A correction from the member outranks every pattern you see. If they said the portrait was wrong about something, the new text must reflect what they said.

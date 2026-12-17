@@ -38,11 +38,17 @@ const STATE_WORD: Record<IdeaState, string> = {
   pass: "Passed on",
 };
 
-const EMPTY = "Keep or pass on two. What you want starts writing itself here, from your own reasons.";
+const EMPTY = "As you react, the reasons you tap and the notes you write can reveal patterns here.";
 const WRITING = "Being written from your reactions. It shows up here in a moment.";
 
 const linkKey = (idea: string, reason: string) => `${idea}>${reason}`;
 const cut = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, Math.max(3, max - 1)).trimEnd()}…`);
+
+function stateLabel(idea: ThreadIdea) {
+  if (!idea.reaction) return STATE_WORD[idea.state];
+  if (idea.state === "fin" || idea.state === "chosen") return `${STATE_WORD[idea.state]} · ${idea.reaction}`;
+  return idea.reaction;
+}
 
 /** Everything a hover or a tap lights up, as sets of keys. */
 function related(data: Threads, focus: Focus) {
@@ -50,23 +56,25 @@ function related(data: Threads, focus: Focus) {
   const ideas = new Set<string>();
   const reasons = new Set<string>();
   const patterns = new Set<string>();
-  const viaReason = (reason: string) => {
-    reasons.add(reason);
-    data.patterns.forEach((p) => p.reasons.includes(reason) && patterns.add(p.text));
-  };
   if (focus.kind === "idea") {
+    if (!data.ideas.some((i) => i.id === focus.key)) return null;
     ideas.add(focus.key);
-    data.links.filter((l) => l.idea === focus.key).forEach((l) => viaReason(l.reason));
-    data.patterns.forEach((p) => p.direct.includes(focus.key) && patterns.add(p.text));
+    data.links.filter((l) => l.idea === focus.key).forEach((l) => reasons.add(l.reason));
+    data.patterns.forEach((p) => {
+      if (p.direct.includes(focus.key) || p.via.includes(focus.key)) patterns.add(p.text);
+    });
   } else if (focus.kind === "reason") {
-    viaReason(focus.key);
+    if (!data.reasons.some((r) => r.key === focus.key)) return null;
+    reasons.add(focus.key);
+    data.patterns.forEach((p) => p.reasons.includes(focus.key) && patterns.add(p.text));
     data.links.filter((l) => l.reason === focus.key).forEach((l) => ideas.add(l.idea));
   } else {
     const pattern = data.patterns.find((p) => p.text === focus.key);
+    if (!pattern) return null;
     patterns.add(focus.key);
-    pattern?.reasons.forEach((r) => reasons.add(r));
-    pattern?.direct.forEach((id) => ideas.add(id));
-    data.links.filter((l) => pattern?.reasons.includes(l.reason)).forEach((l) => ideas.add(l.idea));
+    pattern.reasons.forEach((r) => reasons.add(r));
+    pattern.direct.forEach((id) => ideas.add(id));
+    pattern.via.forEach((id) => ideas.add(id));
   }
   return { ideas, reasons, patterns };
 }
@@ -76,11 +84,14 @@ function Caption({ data, focus, narrow }: { data: Threads; focus: Focus; narrow:
   if (focus?.kind === "idea") {
     const idea = data.ideas.find((i) => i.id === focus.key);
     if (!idea) return null;
-    const tapped = data.links.filter((l) => l.idea === idea.id).map((l) => l.reason);
+    const tapped = data.links.filter((l) => l.idea === idea.id);
+    const pulls = tapped.filter((l) => l.tone === "pull").map((l) => l.reason);
+    const concerns = tapped.filter((l) => l.tone === "concern").map((l) => l.reason);
     return (
       <>
-        <b className="font-semibold text-tx">{idea.name}.</b> {STATE_WORD[idea.state]}
-        {tapped.length > 0 ? `: ${tapped.join(", ")}.` : "."}{" "}
+        <b className="font-semibold text-tx">{idea.name}.</b> {stateLabel(idea)}.{" "}
+        {pulls.length > 0 ? <span><b>What appealed to you</b> · {pulls.join(", ")}.{" "}</span> : null}
+        {concerns.length > 0 ? <span><b>Concerns</b> · {concerns.join(", ")}.{" "}</span> : null}
         {narrow ? (
           <Link href={idea.href} className="font-semibold whitespace-nowrap">
             Open it
@@ -95,9 +106,7 @@ function Caption({ data, focus, narrow }: { data: Threads; focus: Focus; narrow:
     return (
       <>
         <b className="font-semibold text-tx">{reason.key}.</b>{" "}
-        {reason.count === 0
-          ? "You have not tapped it yet."
-          : `You tapped it on ${reason.count} ${reason.count === 1 ? "opportunity" : "opportunities"}.`}
+        You tapped it on {reason.count} {reason.count === 1 ? "opportunity" : "opportunities"}.
       </>
     );
   }
@@ -107,9 +116,7 @@ function Caption({ data, focus, narrow }: { data: Threads; focus: Focus; narrow:
     return (
       <>
         <b className="font-semibold text-tx">{pattern.text}.</b>{" "}
-        {pattern.weight > 0
-          ? `It comes from ${pattern.weight} ${pattern.weight === 1 ? "opportunity" : "opportunities"} you reacted to.`
-          : "Written from your reactions."}
+        It comes from {pattern.weight} {pattern.weight === 1 ? "opportunity" : "opportunities"} you reacted to.
       </>
     );
   }
@@ -124,6 +131,11 @@ function Caption({ data, focus, narrow }: { data: Threads; focus: Focus; narrow:
       <span className="inline-flex items-center gap-1.5">
         <i className="h-[7px] w-[7px] rounded-full bg-line3" aria-hidden /> Passed on
       </span>
+      {data.links.some((l) => l.tone === "concern") ? (
+        <span className="inline-flex items-center gap-1.5">
+          <i className="w-4 border-t border-dashed border-tx3" aria-hidden /> Concern
+        </span>
+      ) : null}
       <span>{narrow ? "Tap a dot to follow its threads." : "Point at anything to follow its threads."}</span>
       {data.hidden > 0 ? (
         <span className="num">
@@ -173,12 +185,24 @@ export function ThreadsMap({
   const narrow = width > 0 && width < 700;
   const n = data.ideas.length;
   const W = width;
-  const radius = (count: number) => (count > 0 ? 3.5 + Math.min(count, 6) * 0.85 : 2.5);
-  // A reason that was tapped needs room for its dot and its label. One that was not is a faint line.
-  const rows = data.reasons.map((reason) => (reason.count > 0 ? 21 + 2 * radius(reason.count) : 19));
-  const SPLIT = 14;
+  const radius = (count: number) => 3.5 + Math.min(count, 6) * 0.85;
+  const rows = data.reasons.map((reason) => 21 + 2 * radius(reason.count));
+  const keepCount = data.reasons.filter((r) => r.tone === "pull").length;
+  const SPLIT = keepCount > 0 && keepCount < data.reasons.length ? 14 : 0;
   const reasonsNeed = 30 + rows.reduce((sum, row) => sum + row, 0) + SPLIT + 10;
-  const base = narrow ? 236 : Math.max(380, 64 + (n - 1) * 14, reasonsNeed);
+  // Wrap dense rows on a phone so neighboring touch targets do not overlap.
+  const columns = Math.max(1, Math.floor(W / 28));
+  const extraRows = (count: number) => Math.max(0, Math.ceil(count / columns) - 1);
+  const wrap = (i: number, count: number, top: number) => {
+    const row = Math.floor(i / columns);
+    const across = Math.min(columns, count - row * columns);
+    return {
+      x: across === 1 ? W / 2 : 14 + ((W - 28) * (i % columns)) / (across - 1),
+      y: top + row * 30,
+    };
+  };
+  const compact = (data.reasons.length ? 208 : 60) + 30 * (extraRows(n) + extraRows(data.reasons.length));
+  const base = narrow ? compact : Math.max(210, 64 + (n - 1) * 16, reasonsNeed);
   const H = Math.max(base, narrow ? 0 : placed.need);
   const xi = Math.min(250, Math.round(W * 0.26));
   const xr = Math.round(W * 0.52);
@@ -216,18 +240,29 @@ export function ThreadsMap({
     onBlur: () => setFocus(null),
   });
 
+  const tap = (next: NonNullable<Focus>) => ({
+    tabIndex: 0,
+    role: "button",
+    "aria-pressed": focus?.kind === next.kind && focus.key === next.key,
+    onClick: () => toggle(next),
+    onKeyDown: (event: React.KeyboardEvent<SVGGElement>) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        toggle(next);
+      }
+    },
+  });
+
   const foot = searching && !narrow ? 40 : 20;
   const ideaAt = new Map<string, Point>();
   data.ideas.forEach((idea, i) => {
     ideaAt.set(
       idea.id,
       narrow
-        ? { x: n === 1 ? W / 2 : 16 + ((W - 32) * i) / (n - 1), y: 32 }
+        ? wrap(i, n, 32)
         : { x: xi, y: n === 1 ? H / 2 : 42 + ((H - 42 - foot) * i) / (n - 1) },
     );
   });
-  const keepCount = data.reasons.filter((r) => r.tone === "keep").length;
-  const last = Math.max(data.reasons.length - 1, 1);
   const spare = Math.max(0, H - reasonsNeed) / Math.max(data.reasons.length, 1);
   const reasonAt = new Map<string, Point>();
   let cursor = 30;
@@ -237,15 +272,16 @@ export function ThreadsMap({
     reasonAt.set(
       reason.key,
       narrow
-        ? { x: 12 + ((W - 24) * i) / last + (i >= keepCount ? 4 : -4), y: 192 }
+        ? wrap(i, data.reasons.length, 164 + 30 * extraRows(n))
         : { x: xr, y: cursor + spare / 2 + rows[i] - r - 4 },
     );
     cursor += rows[i] + spare;
   });
 
+  const middle = 98 + 30 * extraRows(n);
   const curve = (a: Point, b: Point) =>
     narrow
-      ? `M${a.x.toFixed(1)} ${a.y} C${a.x.toFixed(1)} 112 ${b.x.toFixed(1)} 112 ${b.x.toFixed(1)} ${b.y}`
+      ? `M${a.x.toFixed(1)} ${a.y} C${a.x.toFixed(1)} ${middle} ${b.x.toFixed(1)} ${middle} ${b.x.toFixed(1)} ${b.y}`
       : `M${a.x} ${a.y.toFixed(1)} C${(a.x + (b.x - a.x) * 0.5).toFixed(1)} ${a.y.toFixed(1)} ${(b.x - (b.x - a.x) * 0.5).toFixed(1)} ${b.y.toFixed(1)} ${b.x} ${b.y.toFixed(1)}`;
 
   const reactedIdeas = data.ideas.filter((i) => data.links.some((l) => l.idea === i.id));
@@ -254,7 +290,7 @@ export function ThreadsMap({
   const delayOf = (key: string, staged: number): CSSProperties => ({
     animationDelay: `${(opening.has(key) ? staged : 0.15).toFixed(2)}s`,
   });
-  const pulses = data.links.filter((l) => l.verdict === "keep").slice(0, 10);
+  const pulses = data.links.filter((l) => l.tone === "pull").slice(0, 10);
   const labelSize = n > 22 ? 10 : n > 12 ? 10.5 : 12;
   const labelRoom = Math.max(8, Math.floor((xi - 22) / (labelSize * 0.56)));
 
@@ -304,16 +340,15 @@ export function ThreadsMap({
           </text>
         )}
         {/* A larger target than the dot itself. */}
-        <circle cx={at.x} cy={at.y} r={narrow ? 11 : 13} fill="transparent" />
+        <circle cx={at.x} cy={at.y} r={13} fill="transparent" />
       </g>
     );
     return narrow ? (
       <g
         key={idea.id}
-        role="button"
-        aria-label={`${idea.name}. ${STATE_WORD[idea.state]}`}
+        aria-label={`${idea.name}. ${stateLabel(idea)}`}
         style={{ cursor: "pointer" }}
-        onClick={() => toggle({ kind: "idea", key: idea.id })}
+        {...tap({ kind: "idea", key: idea.id })}
       >
         {inner}
       </g>
@@ -321,7 +356,7 @@ export function ThreadsMap({
       <Link
         key={idea.id}
         href={idea.href}
-        aria-label={`${idea.name}. ${STATE_WORD[idea.state]}`}
+        aria-label={`${idea.name}. ${stateLabel(idea)}`}
         className="th-link"
         {...hover({ kind: "idea", key: idea.id })}
       >
@@ -342,7 +377,7 @@ export function ThreadsMap({
 
   return (
     <div className="threads flex flex-col gap-3">
-      <div ref={box} className="relative w-full" style={{ height: width ? H : 380 }}>
+      <div ref={box} className="relative w-full" style={{ height: width ? H : base }}>
         {width > 0 ? (
           <>
             <svg
@@ -356,18 +391,22 @@ export function ThreadsMap({
                   <text x={0} y={10} style={HEAD}>
                     IDEAS
                   </text>
-                  <text x={0} y={H - 12} style={HEAD}>
-                    YOUR REASONS
-                  </text>
+                  {data.reasons.length > 0 ? (
+                    <text x={0} y={H - 12} style={HEAD}>
+                      YOUR REASONS
+                    </text>
+                  ) : null}
                 </>
               ) : (
                 <>
                   <text x={xi} y={14} textAnchor="end" style={HEAD}>
                     IDEAS
                   </text>
-                  <text x={xr} y={14} textAnchor="middle" style={HEAD}>
-                    YOUR REASONS
-                  </text>
+                  {data.reasons.length > 0 ? (
+                    <text x={xr} y={14} textAnchor="middle" style={HEAD}>
+                      YOUR REASONS
+                    </text>
+                  ) : null}
                   <text x={xp} y={14} style={HEAD}>
                     WHAT YOU WANT
                   </text>
@@ -427,20 +466,20 @@ export function ThreadsMap({
               {/* From an opportunity to each reason tapped on it. */}
               {data.links.map((link) => {
                 const key = linkKey(link.idea, link.reason);
-                const pass = link.verdict === "pass";
+                const concern = link.tone === "concern";
                 const on = !lit || (lit.ideas.has(link.idea) && lit.reasons.has(link.reason));
                 return (
                   <path
                     key={key}
-                    className={pass ? "th-fade" : "th-draw"}
+                    className={concern ? "th-fade" : "th-draw"}
                     style={{ ...delayOf(key, 0.4 + (order.get(link.idea) ?? 0) * spread), opacity: dim(on) }}
                     d={curve(ideaAt.get(link.idea) as Point, reasonAt.get(link.reason) as Point)}
                     pathLength={1}
                     fill="none"
-                    stroke={pass ? GREY : BLUE}
-                    strokeOpacity={pass ? 0.8 : link.strong ? 0.85 : 0.5}
-                    strokeWidth={pass ? 1.2 : link.strong ? 2.4 : 1.5}
-                    strokeDasharray={pass ? "0.012 0.012" : undefined}
+                    stroke={concern ? GREY : BLUE}
+                    strokeOpacity={concern ? 0.8 : link.strong ? 0.85 : 0.5}
+                    strokeWidth={concern ? 1.2 : link.strong ? 2.4 : 1.5}
+                    strokeDasharray={concern ? "0.012 0.012" : undefined}
                   />
                 );
               })}
@@ -484,34 +523,32 @@ export function ThreadsMap({
 
               {data.reasons.map((reason) => {
                 const at = reasonAt.get(reason.key) as Point;
-                const used = reason.count > 0;
                 const on = !lit || lit.reasons.has(reason.key);
                 const r = radius(reason.count);
                 return (
                   <g
                     key={reason.key}
-                    tabIndex={narrow ? undefined : 0}
+                    tabIndex={0}
                     aria-label={`${reason.key}. Tapped on ${reason.count}.`}
-                    className="th-link"
-                    style={{ opacity: (used || (lit && on) ? 1 : 0.34) * dim(on), cursor: "default" }}
-                    onClick={narrow ? () => toggle({ kind: "reason", key: reason.key }) : undefined}
-                    {...(narrow ? {} : hover({ kind: "reason", key: reason.key }))}
+                    className={narrow ? undefined : "th-link"}
+                    style={{ opacity: dim(on), cursor: narrow ? "pointer" : "default" }}
+                    {...(narrow ? tap({ kind: "reason", key: reason.key }) : hover({ kind: "reason", key: reason.key }))}
                   >
-                    <circle className="th-dot" cx={at.x} cy={at.y} r={r} fill={reason.tone === "keep" ? BLUE : GREY} />
+                    <circle className="th-dot" cx={at.x} cy={at.y} r={r} fill={reason.tone === "pull" ? BLUE : GREY} />
                     {narrow ? null : (
                       <text
                         x={at.x}
                         y={at.y - r - 4}
                         textAnchor="middle"
-                        style={{ ...HALO, fontSize: 11, fill: used ? "var(--color-tx2)" : "var(--color-tx3)" }}
+                        style={{ ...HALO, fontSize: 11, fill: "var(--color-tx2)" }}
                       >
                         {reason.label}
                       </text>
                     )}
                     <rect
-                      x={narrow ? at.x - 9 : at.x - 70}
+                      x={narrow ? at.x - 13 : at.x - 70}
                       y={narrow ? at.y - 14 : at.y - r - 16}
-                      width={narrow ? 18 : 140}
+                      width={narrow ? 26 : 140}
                       height={narrow ? 28 : r * 2 + 18}
                       fill="transparent"
                     />
@@ -566,7 +603,7 @@ export function ThreadsMap({
       ) : null}
 
       <p className="m-0 min-h-[20px] text-[13px] leading-5 text-tx3" aria-live="polite">
-        {width > 0 ? <Caption data={data} focus={focus} narrow={narrow} /> : null}
+        {width > 0 ? <Caption data={data} focus={lit ? focus : null} narrow={narrow} /> : null}
       </p>
     </div>
   );

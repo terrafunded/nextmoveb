@@ -22,33 +22,32 @@ import {
   type Question,
   type Reaction,
 } from "@/lib/types";
-import { ACTIONS, CHECK_QUESTIONS, CONTACT_KIT, JOURNEY, MILESTONES } from "@/lib/vocab";
+import { ACTIONS, CHECK_QUESTIONS, CONTACT_KIT, INTEREST_LABEL, JOURNEY, MILESTONES } from "@/lib/vocab";
+import { FeedbackTags } from "./said";
 import { AutoRefresh } from "./auto-refresh";
 import { ChooseControl, NoteControl } from "./controls";
 
 /** Lists of the 90 days: what the member kept, their finalists, and the one they picked. */
 
-/** The member's own reasons for keeping something, from their latest reaction to it. */
-function whyKept(reactions: Reaction[], id: string): { reasons: string[]; line: string } | null {
-  const mine = reactions.find(
-    (r) => r.opportunity_id === id && (r.kind === "keep" || r.kind === "finalist" || r.kind === "chosen"),
-  );
-  if (!mine || (mine.reasons.length === 0 && !mine.line)) return null;
-  return { reasons: mine.reasons, line: mine.line };
-}
-
-function Why({ why }: { why: { reasons: string[]; line: string } | null }) {
-  if (!why) return null;
+/** Promoting a card should leave the original reaction and reservations visible. */
+function Why({ reactions, id }: { reactions: Reaction[]; id: string }) {
+  const latest = reactions.find(r => r.opportunity_id === id && (r.kind === "keep" || r.kind === "pass"));
+  const saved = latest?.kind === "keep" ? latest : null;
+  const decision = reactions.find(r => r.opportunity_id === id &&
+    (r.kind === "chosen" || r.kind === "finalist" || r.kind === "keep" || r.kind === "pass"));
+  const extra = decision?.kind === "chosen" || decision?.kind === "finalist" ? decision.line : "";
+  if (!saved && !extra) return null;
   return (
-    <p className="m-0 flex flex-wrap items-center gap-1.5 text-[13px] leading-[18px] text-tx2">
-      <span className="text-tx3">You kept it for</span>
-      {why.reasons.map((reason) => (
-        <span key={reason} className="ev" style={{ background: "var(--color-brandsoft)", color: "var(--color-brandtx)" }}>
-          {reason}
-        </span>
-      ))}
-      {why.line ? <span className="min-w-0 break-words">“{why.line}”</span> : null}
-    </p>
+    <div className="flex flex-col gap-1.5 text-[13px] leading-[18px] text-tx2">
+      {saved ? (
+        <>
+          <span className="font-semibold">{saved.interest ? INTEREST_LABEL[saved.interest] : "Saved"}</span>
+          <FeedbackTags reasons={saved.reasons} concerns={saved.concerns} />
+          {saved.line ? <span className="min-w-0 break-words">“{saved.line}”</span> : null}
+        </>
+      ) : null}
+      {extra && extra !== saved?.line ? <span className="min-w-0 break-words">“{extra}”</span> : null}
+    </div>
   );
 }
 
@@ -108,7 +107,7 @@ export function KeptList({
       {total === 0 ? (
         <div className="card px-5 py-5">
           <p className="sm">
-            Nothing here yet. What you keep shows up here, with the reasons you gave.
+            Saved ideas will appear here with what you liked and what gave you pause.
           </p>
         </div>
       ) : (
@@ -120,7 +119,7 @@ export function KeptList({
             >
               <div className="flex min-w-0 flex-col gap-2.5" style={{ flex: "1 1 340px" }}>
                 <Named o={o} pill={<Pill tone="green">Finalist</Pill>} />
-                <Why why={whyKept(reactions, o.id)} />
+                <Why reactions={reactions} id={o.id} />
               </div>
               <Link href={`/opportunities/${o.id}`} className="btn bs" style={{ fontSize: 13 }}>
                 {ACTIONS.open_dossier}
@@ -134,7 +133,7 @@ export function KeptList({
             >
               <div className="flex min-w-0 flex-col gap-2.5" style={{ flex: "1 1 340px" }}>
                 <Named o={o} />
-                <Why why={whyKept(reactions, o.id)} />
+                <Why reactions={reactions} id={o.id} />
               </div>
               <div className="flex flex-wrap items-start gap-2">
                 <form action={workOnAction}>
@@ -195,7 +194,7 @@ export function FinalistCard({
         {hasOwnName(o) ? (
           <p className="m-0 text-[15px] leading-[22px] break-words text-tx2">{o.title}</p>
         ) : null}
-        <Why why={whyKept(reactions, o.id)} />
+        <Why reactions={reactions} id={o.id} />
       </div>
 
       <div className="flex flex-col gap-1.5 rounded-xl bg-s2 p-4">
@@ -314,7 +313,7 @@ export function TheOne({
             {o.title}
           </p>
         ) : null}
-        <Why why={whyKept(reactions, o.id)} />
+        <Why reactions={reactions} id={o.id} />
       </header>
 
       <div className="grid gap-x-8 gap-y-6 px-5 pb-6 @3xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] @3xl:px-8">
