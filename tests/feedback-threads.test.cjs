@@ -18,7 +18,7 @@ const graph = (opportunities, reactions, signals = []) => buildThreads({
 
 test("the map preserves each reaction and keeps legacy saves neutral", () => {
   const data = graph(
-    [idea("a"), idea("b"), idea("c"), idea("d"), { ...idea("e"), status: "set_aside" }],
+    [idea("a"), idea("b"), idea("c"), idea("d"), { ...idea("e"), status: "set_aside", kept_at: null }],
     [
       saved("a", "love"), saved("b", "interesting"), saved("c", "partial", [PART_REASONS[2]]),
       { opportunity_id: "d", kind: "keep", reasons: [KEEP_REASONS[0]], created_at: stamp },

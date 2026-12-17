@@ -144,7 +144,7 @@ export async function startResearch(
   // queue key also protects against an overlapping manual run of this plan.
   if (journey.scouting && waitingForMember < buffer) {
     const [jobs, ideas] = await Promise.all([listRoundJobs(night), listOpportunityBriefs()]);
-    for (const lane of nextLanes(jobs, ideas, settings.dossiers_per_night, buffer - waitingForMember)) {
+    for (const lane of nextLanes(jobs, ideas, settings.dossiers_per_night, buffer - waitingForMember, night)) {
       if (await enqueueScout(night, { lane, pass: 1 })) scouts++;
     }
   }

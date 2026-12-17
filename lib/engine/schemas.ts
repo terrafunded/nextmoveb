@@ -139,10 +139,10 @@ const leadItem = obj("One new niche.", {
 export const SCOUT_TOOL: SubmitTool = {
   name: "submit_leads",
   description:
-    "Submit one supported niche for the assigned lane, or an empty list if none qualifies. Call once after searching.",
+    "Submit the strongest supported niche and, if available, one distinct supported alternative in the same lane. Empty if neither qualifies. Call once after searching.",
   input_schema: {
     type: "object",
-    properties: { leads: arr("At most one niche for the requested lane.", leadItem, { maxItems: 1 }) },
+    properties: { leads: arr("Up to two unrelated niches for the requested lane in order of evidence quality.", leadItem, { maxItems: 2 }) },
     required: ["leads"],
   },
 };
@@ -715,6 +715,82 @@ export function alignCard(card: Card, dossier: Dossier): Card {
   };
 }
 
+const SAME_ROLE_BACKINGS: Backing[] = ["documented_deal", "operator_statement"];
+
+function linked(source: Source | null): source is Source {
+  if (!source?.url || !URL.canParse(source.url)) return false;
+  const url = new URL(source.url);
+  return /^https?:$/.test(url.protocol) && !url.username && !url.password;
+}
+
+// A linked figure for another amount cannot establish a payout. Allow common
+// shorthand such as $2K for $2,000, but keep percentages separate.
+function figures(value: string): string[] {
+  return Array.from(value.replace(/(\d),(?=\d{3}\b)/g, "$1").matchAll(/\d+(?:\.\d+)?(?:\s*(%|[km]\b|million\b|thousand\b|percent\b))?/gi),
+    ([part, unit]) => {
+      const number = parseFloat(part);
+      const scale = unit?.toLowerCase();
+      if (scale === "%" || scale === "percent") return String(number) + "%";
+      if (scale === "m" || scale === "million") return String(number * 1_000_000);
+      return String(scale ? number * 1000 : number);
+    });
+}
+
+function supportsAmount({ keep, found }: Dossier["money"]): boolean {
+  if (!keep.amount || keep.role !== "your_role" || !SAME_ROLE_BACKINGS.includes(keep.backing)) return false;
+  const amounts = figures(keep.amount);
+  const sourced = new Set(found.filter(row => row.role === "your_role" && linked(row.source)
+    && SAME_ROLE_BACKINGS.includes(row.backing)
+    && (keep.backing !== "documented_deal" || row.backing === "documented_deal"))
+    .flatMap(row => figures(row.known)));
+  return amounts.length > 0 && amounts.every(amount => sourced.has(amount));
+}
+
+/** Use only surviving citations. This also applies to refreshes, which receive
+ * the original sources and member answers but have no search tool. */
+function readEvidence(raw: Json) {
+  const card = CardSchema.parse(raw.card ?? {});
+  const dossier = DossierSchema.parse(raw.dossier ?? {});
+  const { money, six_questions, evidence_ladder, work } = dossier;
+  const outlook = work.outlook;
+  const pages = new Map<string, Source>();
+  for (const source of [
+    ...dossier.sources, ...money.found.map(row => row.source),
+    ...six_questions.flatMap(row => row.sources), ...evidence_ladder.map(row => row.source),
+    ...dossier.who_tried.map(row => row.source),
+    ...(outlook ? [outlook.advantage.source, outlook.technology.source, outlook.scale.source] : []),
+  ]) {
+    if (linked(source) && !pages.has(source.url)) pages.set(source.url, source);
+  }
+  dossier.sources = [...pages.values()];
+  money.found = money.found.filter(row => !SAME_ROLE_BACKINGS.includes(row.backing) || linked(row.source));
+  for (const rung of evidence_ladder) {
+    if (rung.state !== "not_yet" && !linked(rung.source)) {
+      rung.state = "not_yet";
+      rung.note = "";
+      rung.source = null;
+    }
+  }
+  for (const answer of six_questions) {
+    answer.sources = answer.sources.filter(linked);
+    if (!answer.sources.length && SAME_ROLE_BACKINGS.includes(answer.backing)) {
+      answer.backing = "open_question";
+      answer.answer = "This still needs a source.";
+    }
+  }
+  if (money.keep.amount && !supportsAmount(money)) {
+    const reason = "The available sources do not show what you would keep in this role.";
+    money.keep = { amount: null, role: "your_role", backing: "open_question", reason };
+    card.keep.text = reason;
+    card.keep.warning = null;
+    card.keep.scenario = money.scenario.text || null;
+    card.uncertain.money = { state: "open", note: reason };
+    if (six_questions[2]) six_questions[2] = { answer: reason, backing: "open_question", sources: [] };
+    if (evidence_ladder[3]) evidence_ladder[3] = { state: "not_yet", note: "", source: null };
+  }
+  return { dossier, card: alignCard(card, dossier) };
+}
+
 /** "<rule>: <why>" as the model writes it, turned into the reason stored with a dropped lead. */
 export function breakReason(breaks: string[]): string {
   const written = breaks.map((entry) => entry.trim()).filter((entry) => entry.length > 0);
@@ -746,8 +822,7 @@ export type DossierSubmission = {
 
 export function parseDossier(output: unknown): DossierSubmission {
   const raw = record(output);
-  const dossier = DossierSchema.parse(raw.dossier ?? {});
-  const card = alignCard(CardSchema.parse(raw.card ?? {}), dossier);
+  const { dossier, card } = readEvidence(raw);
   const { mechanism, isNew } = canonicalMechanism(text(raw.mechanism));
   const kit = raw.contact_kit ? ContactKitSchema.parse(raw.contact_kit) : null;
   const placed = text(raw.lane) as Lane;
@@ -775,16 +850,12 @@ export type RefreshSubmission = {
 
 export function parseRefresh(output: unknown): RefreshSubmission {
   const raw = record(output);
-  const dossier = DossierSchema.parse(raw.dossier ?? {});
   return {
-    card: alignCard(CardSchema.parse(raw.card ?? {}), dossier),
-    dossier,
+    ...readEvidence(raw),
     new_questions: parseQuestions(raw.new_questions, 3),
     what_changed: text(raw.what_changed).slice(0, 300),
   };
 }
-
-const SAME_ROLE_BACKINGS: Backing[] = ["documented_deal", "operator_statement"];
 
 /**
  * Words that show an open question asks what happens when the owner is not
@@ -820,19 +891,22 @@ export function dossierProblems(
   if (dossier.evidence_ladder.length !== 5) {
     problems.push("dossier.evidence_ladder needs exactly five rungs.");
   }
+  if (options.needsQuestions && !dossier.sources.some(linked)) {
+    problems.push("Include a source from the search or lead in dossier.sources. If none supports the business, reject it.");
+  }
 
   const keep = dossier.money.keep;
   if (keep.amount) {
-    if (keep.role !== "your_role" || !SAME_ROLE_BACKINGS.includes(keep.backing)) {
+    if (!supportsAmount(dossier.money)) {
       problems.push(
-        "dossier.money.keep.amount is only allowed with evidence for the member's own role (role your_role, backing documented_deal or operator_statement). Otherwise set it to null and write a scenario.",
+        "Only give an amount supported by a linked figure in money.found for your_role. Otherwise set it to null and write a scenario.",
       );
     }
   } else {
     if (!keep.reason) problems.push("dossier.money.keep.reason must say why it cannot be said yet.");
     if (!dossier.money.scenario.text || dossier.money.scenario.inputs.length === 0) {
       problems.push(
-        "dossier.money.scenario needs the arithmetic in text and every number in inputs, because the amount is null.",
+        "If money.found lacks a linked figure for your_role, set keep.amount to null. Give the hypothetical arithmetic in dossier.money.scenario.text and every number in inputs.",
       );
     }
     if (!card.keep.scenario) {

@@ -13,6 +13,7 @@ import {
   getJourney,
   getOpportunity,
   getQuestion,
+  invalidatePortrait,
   updateNote,
   updateOpportunity,
 } from "@/lib/db";
@@ -144,7 +145,10 @@ export async function setAsideAction(formData: FormData): Promise<void> {
 /** "Bring back" and "Review again". It returns to Opportunities, to be reacted to again. */
 export async function bringBackAction(formData: FormData): Promise<void> {
   const opportunity = await load(formData);
-  await changeFinalists("bring_back", opportunity.id);
+  if (await changeFinalists("bring_back", opportunity.id) === "ok") {
+    await invalidatePortrait();
+    await learnFromIt(true);
+  }
   done(formData);
 }
 
@@ -216,10 +220,14 @@ export async function finishCheckAction(formData: FormData): Promise<void> {
   const line = text(formData, "line").slice(0, 400);
   const check = { ...opportunity.commercial_check, finished_at: now(), result: { tag, line } };
   if (tag === "dropped") {
-    await changeFinalists("drop", opportunity.id, {
+    const result = await changeFinalists("drop", opportunity.id, {
       reason: line ? `Dropped: ${line}` : "Dropped after a commercial check",
       line,
     });
+    if (result === "ok") {
+      await invalidatePortrait();
+      await learnFromIt(true);
+    }
   } else {
     await updateOpportunity(opportunity.id, { commercial_check: check, stage: "dossier" });
   }

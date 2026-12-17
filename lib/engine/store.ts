@@ -51,13 +51,28 @@ export async function deferOverlappingScout(job: Job): Promise<boolean> {
 export type RoundJob = Pick<Job, "id" | "kind" | "payload" | "opportunity_id" | "status" | "result">;
 
 /** Include closed jobs so a second planner cannot buy a second batch on the same UTC date. */
-export async function listRoundJobs(night: string): Promise<RoundJob[]> {
+export async function listRoundJobs(night: string, auditOnly = false): Promise<RoundJob[]> {
   const rows = must(
     await db().from("nm_jobs").select("id, kind, payload, opportunity_id, status, result")
       .in("kind", ["scout", "dossier"]).eq("night", night).limit(500),
     "list research round",
   );
-  return (rows ?? []) as unknown as RoundJob[];
+  return ((rows ?? []) as unknown as RoundJob[]).filter(j => (j.payload.auditOnly === true) === auditOnly);
+}
+
+// These are search dead ends, never preferences or member decisions. A short
+// window avoids buying the same search again and lets new evidence age in.
+export async function listScoutMisses(night: string, auditOnly = false): Promise<string[]> {
+  const since = new Date(Date.parse(night) - 13 * 86_400_000).toISOString().slice(0, 10);
+  const query = db().from("nm_jobs").select("misses:result->dismissed")
+    .eq("kind", "scout").eq("status", "done").gte("night", since).lte("night", night)
+    .not("result->dismissed", "is", null);
+  const rows = must(await (auditOnly ? query.eq("payload->>auditOnly", "true") :
+    query.is("payload->>holdForReview", null)).order("created_at", { ascending: false }).limit(20),
+    "recent search misses");
+  return ((rows ?? []) as unknown as { misses: unknown }[])
+    .flatMap(row => Array.isArray(row.misses) ? row.misses : [])
+    .filter((entry): entry is string => typeof entry === "string").slice(0, 12).map(x => x.slice(0, 450));
 }
 
 export type FailedBuilds = {

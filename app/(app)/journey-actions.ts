@@ -10,6 +10,7 @@ import {
   getJourney,
   getOpportunity,
   getPortrait,
+  invalidatePortrait,
   listOpportunities,
   saveJourney,
   savePortrait,
@@ -130,7 +131,10 @@ export async function reopenChoiceAction(): Promise<void> {
   await requireMember();
   const journey = await getJourney();
   if (journey.chosen_id && !journey.done_at) {
-    await changeFinalists("reopen", journey.chosen_id);
+    if (await changeFinalists("reopen", journey.chosen_id) === "ok") {
+      await invalidatePortrait();
+      if (await reactionsChanged(true)) after(() => kickWorker());
+    }
   }
   refresh();
   redirect("/working");
@@ -159,7 +163,7 @@ export async function approvePortraitAction(formData: FormData): Promise<void> {
   await requireMember();
   const portrait = await getPortrait();
   if (portrait.text && formData.get("updated_at") === (portrait.updated_at ?? "")) {
-    await savePortrait({ ...portrait, approved_at: now() });
+    await savePortrait({ ...portrait, approved_at: now() }, portrait.updated_at);
   }
   refresh();
 }
@@ -177,7 +181,7 @@ export async function correctPortraitAction(formData: FormData): Promise<void> {
     day: view.started ? view.day : null,
     member_id: member.id,
   });
-  await savePortrait({ ...portrait, approved_at: null });
+  await savePortrait({ ...portrait, approved_at: null, updated_at: now() }, portrait.updated_at);
   if (await reactionsChanged(true)) after(() => kickWorker());
   refresh();
 }
@@ -197,7 +201,7 @@ export async function answerPortraitAction(formData: FormData): Promise<void> {
     member_id: member.id,
   });
   // Answered: it is not shown again while the portrait is being written.
-  await savePortrait({ ...portrait, question: null });
+  await savePortrait({ ...portrait, question: null, updated_at: now() }, portrait.updated_at);
   if (await reactionsChanged(true)) after(() => kickWorker());
   refresh();
 }

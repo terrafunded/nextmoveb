@@ -5,7 +5,6 @@ import {
   countReactions,
   getJourney,
   getOpportunity,
-  getPortrait,
   getProfile,
   getQuestion,
   getSettings,
@@ -31,7 +30,7 @@ import {
 } from "@/lib/types";
 import { STOP_RULE_NIGHTS, stopRuleText } from "@/lib/vocab";
 import { runSession, urlsIn } from "./anthropic";
-import { engineContext } from "./context";
+import { engineContext, learningSnapshot } from "./context";
 import { runScout, retryLane } from "./scout";
 import { scoutSlot } from "./round";
 import { repeatsWork } from "./review";
@@ -168,7 +167,7 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
   const breaks = parsed.dossier.rules.breaks;
   // Research can sharpen the title and the weekly task after the first review.
   const history = staged
-    ? withPreviewLeads(await listOpportunityBriefs(), await listRoundJobs(job.night ?? nightOf()))
+    ? withPreviewLeads(await listOpportunityBriefs(), await listRoundJobs(job.night ?? nightOf(), job.payload.auditOnly === true))
     : !own && parsed.outcome === "ready" && !breaks.length ? await listOpportunityBriefs() : [];
   const duplicate = !own && parsed.outcome === "ready" && !breaks.length && repeatsWork(
     parsed.title || opportunity.title, parsed.card.you_would,
@@ -193,6 +192,10 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
   // Reviewed batches stay in the private job queue, including questions and
   // contact drafts. Do not publish or notify while the set is incomplete.
   if (staged) return { outcome: "review", draft: parsed, removed_urls: session.blanked_urls, ...usage };
+
+  if (!own && scoutSlot(job.payload) && !viewJourney(await getJourney()).scouting) {
+    return { skipped: "Exploration ended during research.", ...usage };
+  }
 
   // A retry of this job starts from a clean list of questions.
   await clearQuestions(opportunity.id);
@@ -491,15 +494,18 @@ async function runContactKit(job: Job, budgetMs: number): Promise<JobResult> {
 const PORTRAIT_READS = 120;
 
 async function runPortrait(job: Job, budgetMs: number): Promise<JobResult> {
-  const [{ profile }, reactions, current, total, briefs, context] = await Promise.all([
+  const [{ profile }, { reactions, current, total, titles, context }] = await Promise.all([
     getProfile(),
-    listReactions({ limit: PORTRAIT_READS }),
-    getPortrait(),
-    countReactions(),
-    listOpportunityBriefs(),
-    engineContext(),
+    learningSnapshot(PORTRAIT_READS),
   ]);
-  if (reactions.length === 0) return { skipped: "There are no reactions yet." };
+  if (reactions.length === 0) {
+    // Reversing the last decision removes the evidence. Record the log position
+    // so the nightly planner does not buy the same empty rewrite again.
+    if (total > 0) await savePortrait({
+      ...current, text: "", signals: [], question: null, approved_at: null, reactions: total, updated_at: nowIso(),
+    }, current.updated_at);
+    return { skipped: "There are no current reactions." };
+  }
 
   // Each opportunity the member reacted to gets a short reference, so a pattern
   // can say which ones it comes from and the map can draw that thread.
@@ -509,9 +515,7 @@ async function runPortrait(job: Job, budgetMs: number): Promise<JobResult> {
     if (id && !refs.has(id)) refs.set(id, `I${refs.size + 1}`);
   }
   const idOf = new Map([...refs.entries()].map(([id, ref]) => [ref, id]));
-  const titles = new Map(
-    briefs.map((o) => [o.id, refs.has(o.id) ? `${refs.get(o.id)}: ${o.title}` : o.title]),
-  );
+  for (const [id, ref] of refs) titles.set(id, `${ref}: ${titles.get(id) ?? "Unknown opportunity"}`);
   const answered = reactions
     .filter((r) => r.kind === "answer" && r.question)
     .map((r) => r.question as string);
@@ -532,12 +536,14 @@ async function runPortrait(job: Job, budgetMs: number): Promise<JobResult> {
       const parsed = parsePortrait(output);
       const problems: string[] = [];
       if (!parsed.text) problems.push("text is empty.");
-      if (parsed.signals.length === 0) problems.push("signals needs at least one pattern.");
+      if (refs.size && parsed.signals.length === 0) problems.push("signals needs at least one pattern.");
       return problems;
     },
   });
 
   const parsed = parsePortrait(session.output);
+  const stale = { skipped: "Feedback changed during the rewrite.", cost_usd: session.cost_usd };
+  if (await countReactions() !== total) return stale;
   const sameText = parsed.text.trim() === current.text.trim();
   // A new question replaces the one that is waiting. Without a new one, the one
   // that is waiting stays until the member answers it. Nothing is asked twice.
@@ -547,19 +553,24 @@ async function runPortrait(job: Job, budgetMs: number): Promise<JobResult> {
     current.question && !answered.some((q) => sameTitle(q, current.question ?? ""))
       ? current.question
       : null;
-  await savePortrait({
+  const signals = parsed.signals.flatMap(signal => {
+    const ids = signal.ideas.map(ref => idOf.get(ref)).filter((id): id is string => Boolean(id));
+    const cited = reactions.filter(r => r.opportunity_id && ids.includes(r.opportunity_id));
+    const reasons = new Set(cited.flatMap(r => [...r.reasons, ...(r.concerns ?? [])]));
+    if (!ids.length || signal.reasons.some(reason => !reasons.has(reason))) return [];
+    return [{ ...signal, ideas: ids }];
+  });
+  const saved = await savePortrait({
     text: parsed.text,
-    signals: parsed.signals.map((signal) => ({
-      ...signal,
-      ideas: signal.ideas.map((ref) => idOf.get(ref)).filter((id): id is string => Boolean(id)),
-    })),
+    signals,
     question: fresh ?? waiting,
     reactions: total,
     updated_at: nowIso(),
     // A "yes" covers the text it was given for. New text needs a new one.
     approved_at: sameText ? current.approved_at : null,
-  });
-  return { written: true, reactions: total, signals: parsed.signals.length, cost_usd: session.cost_usd };
+  }, current.updated_at);
+  if (saved === false) return stale;
+  return { written: true, reactions: total, signals: signals.length, cost_usd: session.cost_usd };
 }
 
 // ---------- launch plan ----------
@@ -704,6 +715,12 @@ async function runCover(job: Job, budgetMs: number): Promise<JobResult> {
 }
 
 export async function runJob(job: Job, budgetMs: number): Promise<JobResult> {
+  // An audit uses the same paid path, but cannot dispatch a production job.
+  if (job.payload?.auditOnly === true && (job.payload.holdForReview !== true ||
+    !scoutSlot(job.payload) || job.opportunity_id || job.payload.refresh || job.payload.own ||
+    (job.kind !== "scout" && job.kind !== "dossier"))) {
+    return { skipped: "Invalid audit job." };
+  }
   // The member may have closed the journey while the worker claimed this job.
   if ((await getJourney()).done_at) return { skipped: "The 90 days are closed." };
   switch (job.kind) {

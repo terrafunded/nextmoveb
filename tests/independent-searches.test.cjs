@@ -66,7 +66,8 @@ function setup() {
     "@/lib/engine/images": {},
     "@/lib/engine/store": {
       nightOf: () => date, failedDossierBuilds: () => new Map(),
-      listOpportunityBriefs: () => ideas.slice(), listRoundJobs: () => jobs.slice(),
+      listOpportunityBriefs: () => ideas.slice(), listScoutMisses: () => jobs.flatMap(j => j.result?.dismissed ?? []),
+      listRoundJobs: (_night, audit = false) => jobs.filter(j => !!j.payload.auditOnly === audit),
       listActiveJobs: () => jobs.filter(j => ["queued","running"].includes(j.status)),
     },
     "@/lib/engine/anthropic": {
@@ -340,4 +341,85 @@ test("a separate pilot has its own duplicate check and never leaks observations 
     assert.doesNotMatch(JSON.stringify(call), /Sensitive reply|Private notes|Private ask/);
   }
   assert.ok(s.calls[1].tool.input_schema.required.includes("distinct_from_pilot"));
+});
+
+test("a supported alternative gets its own review and shares the original four searches", async () => {
+  const s = setup();
+  await s.plan();
+  s.respond = input => input.kind === "scout" ? { leads: [
+    { ...candidate("known"), title: "No evidence", sources: [] },
+    candidate("known"), candidate("digital"),
+  ] } : undefined;
+  const result = await s.run(s.jobs[0]);
+  assert.equal(result.accepted, true);
+  assert.equal(result.searches, 4);
+  assert.equal(result.dismissed.length, 1);
+  assert.equal(s.ideas.length, 1);
+  assert.equal(s.ideas[0].title, "Original known");
+  assert.equal(s.jobs.filter(j => j.kind === "dossier").length, 1);
+  assert.equal(s.calls[0].tool.input_schema.properties.leads.maxItems, 2);
+});
+
+test("a fresh review checks each alternative, and a stop between reviews wins", async () => {
+  for (const pause of [true, false]) {
+    const s = setup();
+    await s.plan();
+    s.respond = input => {
+      if (input.kind === "scout") return { leads: [
+        { ...candidate("known"), title: "Earlier attempt" }, candidate("known"),
+      ] };
+      if (input.user.includes("Earlier attempt")) {
+        if (pause) s.settings.engine_paused = true;
+        return {};
+      }
+    };
+    const result = await s.run(s.jobs[0]);
+    assert.equal(s.calls.length, pause ? 2 : 3);
+    assert.equal(s.ideas.length, pause ? 0 : 1);
+    assert.equal(!!result.skipped, pause);
+    if (!pause) assert.equal(result.accepted, true);
+  }
+});
+
+test("audit work stays separate through a retry and cannot consume a normal slot", async () => {
+  const s = setup();
+  const job = { id: "audit", kind: "scout", night: date,
+    payload: { lane: "digital", pass: 1, holdForReview: true, auditOnly: true } };
+  s.jobs.push(job);
+  s.respond = input => input.kind === "scout" ? { leads: [{ ...candidate("digital"), sources: [] }] } : undefined;
+  const first = await s.run(job);
+  assert.equal(first.retry, true);
+  const retry = s.jobs.at(-1);
+  assert.equal(retry.payload.auditOnly, true);
+  assert.equal(retry.payload.holdForReview, true);
+  s.respond = undefined;
+  const result = await s.run(retry);
+  assert.equal(result.accepted, true);
+  assert.equal(s.jobs.at(-1).payload.auditOnly, true);
+  assert.ok(result.angles.every(angle => !first.angles.includes(angle)));
+  assert.match(s.calls[1].user, /Work in digital/);
+  assert.equal((await s.plan()).queued, 3);
+  assert.ok((await s.run({ ...job, payload: { ...job.payload, holdForReview: false } })).skipped);
+  assert.equal(s.ideas.length, 0);
+});
+
+test("a new finalist decision during a paid build prevents publication", async () => {
+  const s = setup();
+  await s.plan();
+  await s.run(s.jobs[0]);
+  s.respond = () => {
+    s.journey.started_at = s.journey.finalists_at = new Date().toISOString();
+    return { outcome: "ready", title: "A draft", card: { you_would: "New work" } };
+  };
+  assert.match((await s.run(s.jobs.at(-1))).skipped, /Exploration ended/);
+  assert.equal(s.ideas[0].status, "researching");
+});
+
+test("a full cycle changes search tasks across days, lanes and replacement searches", () => {
+  const { anglesFor } = loader()("@/lib/engine/prompts");
+  const days = Array.from({ length: 13 }, (_, i) => "2026-01-" + String(i + 1).padStart(2, "0"));
+  for (const day of days) {
+    assert.equal(new Set(lanes.flatMap(l => [1, 2].flatMap(p => anglesFor(l, day, p)))).size, 12);
+  }
+  for (const lane of lanes) assert.equal(new Set(days.map(d => anglesFor(lane, d, 1)[0])).size, 13);
 });

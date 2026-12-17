@@ -1,4 +1,5 @@
 import { nameOf } from "./cover";
+import { currentFeedback } from "./feedback";
 import type { Opportunity, Portrait, Reaction } from "./types";
 import { INTEREST_LABEL, KEEP_REASONS, NOT_FOR_ME_REASONS, PART_REASONS, REASON_SHORT } from "./vocab";
 
@@ -80,11 +81,15 @@ export function buildThreads(input: {
   now?: Date;
 }): Threads {
   const now = (input.now ?? new Date()).getTime();
-  const oldestFirst = [...input.reactions].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const latest = currentFeedback(
+    [...input.reactions].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    input.opportunities.map(o => ({ id: o.id, status: o.status, kept: Boolean(o.kept_at) })),
+    input.chosenId,
+  );
 
   // The latest keep or pass on each opportunity is the one that counts.
   const verdict = new Map<string, Reaction>();
-  for (const reaction of oldestFirst) {
+  for (const reaction of latest) {
     if (reaction.opportunity_id && (reaction.kind === "keep" || reaction.kind === "pass")) {
       verdict.set(reaction.opportunity_id, reaction);
     }

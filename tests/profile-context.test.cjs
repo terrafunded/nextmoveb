@@ -48,7 +48,8 @@ function setup() {
     },
     "@/lib/engine/images": {},
     "@/lib/engine/store": {
-      listOpportunityBriefs: () => [{ id: "abc", title: "Concert booking", status: "ready" }],
+      listOpportunityBriefs: () => [{ id: "abc", title: "Concert booking", status: "ready", kept: true }],
+      listScoutMisses: () => [],
       listRoundJobs: () => [],
     },
     "@/lib/engine/anthropic": {

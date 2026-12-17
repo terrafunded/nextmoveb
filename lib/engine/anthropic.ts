@@ -122,16 +122,12 @@ export function normalizeUrl(raw: string): string {
   if (!trimmed) return "";
   try {
     const url = new URL(trimmed);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password) return "";
     const host = url.host.toLowerCase().replace(/^www\./, "");
     const path = url.pathname.replace(/\/+$/, "");
     return `${host}${path}${url.search}`;
   } catch {
-    return trimmed
-      .toLowerCase()
-      .replace(/#.*$/, "")
-      .replace(/^https?:\/\//, "")
-      .replace(/^www\./, "")
-      .replace(/\/+$/, "");
+    return "";
   }
 }
 
@@ -160,7 +156,8 @@ function blankUnknownUrls(value: unknown, known: Set<string>): number {
     } else if (node && typeof node === "object") {
       const record = node as Record<string, unknown>;
       if (typeof record.url === "string" && record.url.trim()) {
-        if (!known.has(normalizeUrl(record.url))) {
+        const key = normalizeUrl(record.url);
+        if (!key || !known.has(key)) {
           record.url = "";
           blanked += 1;
         }
@@ -252,7 +249,7 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
     description: input.tool.description,
     input_schema: input.tool.input_schema as Anthropic.Tool.InputSchema,
   };
-  const checkResearchLimits = ["scout", "scout_review", "dossier"].includes(input.kind);
+  const searchLimit = input.kind === "scout" ? Math.min(input.maxSearches, 4) : input.maxSearches;
   let requested = false;
 
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: input.user }];
@@ -275,7 +272,7 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
       await requireOpenJourney();
       // The worker checks before the first request. The current session's
       // consumption is not in the monthly ledger until the finally block.
-      if (requested && checkResearchLimits) {
+      if (requested) {
         const [settings, spent] = await Promise.all([getSettings(), monthCostUsd()]);
         if (settings.engine_paused) throw new SessionError("Research is paused.", "closed");
         const includingSession = Math.round((spent + costUsd(model, totals)) * 10000) / 10000;
@@ -284,10 +281,8 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
         }
       }
       if (controller.signal.aborted) throw new Error("aborted");
-      // max_uses is per request. A scout shares one allowance across turns.
-      const remaining = input.kind === "scout"
-        ? Math.min(input.maxSearches, 4) - totals.searches
-        : input.maxSearches;
+      // max_uses resets per request. Pauses and corrections share the session allowance.
+      const remaining = searchLimit - totals.searches;
       const tools: Anthropic.ToolUnion[] = [];
       if (remaining > 0) {
         tools.push({
@@ -325,7 +320,7 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
       }
       inFlight = null;
       addUsage(totals, message.usage);
-      if (input.kind === "scout" && message.usage?.server_tool_use?.web_search_requests == null) {
+      if (message.usage?.server_tool_use?.web_search_requests == null) {
         totals.searches += message.content.filter(
           (block) => block.type === "server_tool_use" && block.name === "web_search",
         ).length;
@@ -350,10 +345,12 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
       }
 
       if (submit) {
-        const problems = input.validate ? input.validate(submit.input) : [];
+        // Validate exactly what can be saved. Leave the original tool call intact
+        // in the model's transcript if it needs to correct the submission.
+        const output = structuredClone(submit.input);
+        const blanked = blankUnknownUrls(output, known);
+        const problems = input.validate ? input.validate(output) : [];
         if (problems.length === 0) {
-          const output = structuredClone(submit.input);
-          const blanked = blankUnknownUrls(output, known);
           return {
             output,
             searches: totals.searches,

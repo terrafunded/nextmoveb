@@ -99,7 +99,7 @@ for (const kind of ["scout", "scout_review", "dossier"]) {
 test("dossiers retain their own allowance and reviews perform no web searches", async () => {
   const dossier = setup([turn("pause_turn", 2), submit()]);
   await dossier.run("dossier", 8);
-  assert.deepEqual(dossier.calls.map(allowance), [8, 8]);
+  assert.deepEqual(dossier.calls.map(allowance), [8, 6]);
   const review = setup([submit(false), submit()]);
   await review.run("scout_review", 0);
   assert.deepEqual(review.calls.map(allowance), [0, 0]);

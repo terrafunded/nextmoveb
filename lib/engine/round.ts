@@ -45,8 +45,11 @@ export function roundPlaces(jobs: RoundJob[], ideas: OpportunityBrief[], limit: 
   return { filled, searched, left, building };
 }
 
-/** With only one or two places free, favor the least represented lane. */
-export function nextLanes(jobs: RoundJob[], ideas: OpportunityBrief[], limit: number, room: number): Lane[] {
+/** Reserve one rotating place on a short night. If the least represented
+ * lane repeatedly finds nothing, it must not monopolize a one-place queue. */
+export function nextLanes(
+  jobs: RoundJob[], ideas: OpportunityBrief[], limit: number, room: number, night?: string,
+): Lane[] {
   const { filled, searched, left, building } = roundPlaces(jobs, ideas, limit);
   const pending = new Set(jobs.filter(j => j.kind === "scout" && ["running", "queued"].includes(j.status))
     .map(j => asLane(j.payload.lane)).filter((l): l is Lane => l !== null && !filled.has(l)));
@@ -54,8 +57,14 @@ export function nextLanes(jobs: RoundJob[], ideas: OpportunityBrief[], limit: nu
   if (slots <= 0) return [];
   const frequency = (lane: Lane) => ideas.filter(o =>
     o.origin === "engine" && o.lane === lane && o.status !== "rejected").length;
-  return LANES.filter(lane => !filled.has(lane) && !searched.has(lane))
-    .sort((a, b) => frequency(a) - frequency(b)).slice(0, slots);
+  const choices = LANES.filter(lane => !filled.has(lane) && !searched.has(lane));
+  // Rotate over eligible lanes in stable order, independent of how many
+  // cards each has produced. Replanning the same UTC date has no side effects.
+  const day = night ? Math.floor(Date.parse(night) / 86_400_000) : NaN;
+  const first = slots < choices.length && Number.isFinite(day)
+    ? choices.splice(day % choices.length, 1)
+    : [];
+  return [...first, ...choices.sort((a, b) => frequency(a) - frequency(b))].slice(0, slots);
 }
 
 export function scoutSlot(payload: Record<string, unknown>): ScoutSlot | null {
@@ -63,5 +72,6 @@ export function scoutSlot(payload: Record<string, unknown>): ScoutSlot | null {
   return lane ? {
     lane, pass: payload.pass === 2 ? 2 : 1,
     ...(payload.holdForReview === true ? { holdForReview: true } : {}),
+    ...(payload.auditOnly === true ? { auditOnly: true, holdForReview: true } : {}),
   } : null;
 }

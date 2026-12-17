@@ -87,6 +87,22 @@ function reject(reason: string, cost_usd = 0): ReviewResult {
   return { accepted: false, reason, cost_usd };
 }
 
+// Keep a bounded comparison prompt without silently forgetting a similar
+// job from an early round. Exact repeats above are checked against all rows.
+export function comparisonHistory(existing: OpportunityBrief[], candidate: ScoutLead) {
+  if (existing.length <= 90) return existing;
+  const words = (s: string) => new Set(key(s).split(" ").filter(t => t.length >= 4));
+  const target = words([candidate.title, candidate.industry, candidate.lead.you_would,
+    candidate.lead.client_pays_for].join(" "));
+  const older = existing.slice(0, -60).map(item => {
+    const terms = words([item.title, item.industry, item.work, item.buyer].join(" "));
+    const common = [...terms].filter(word => target.has(word)).length;
+    return { item, similarity: common / Math.sqrt(Math.max(1, terms.size)) };
+  });
+  older.sort((a, b) => b.similarity - a.similarity);
+  return [...older.slice(0, 30).map(o => o.item), ...existing.slice(-60)];
+}
+
 /** A fresh session checks the scout's evidence and the owner's week before spending on a dossier. */
 export async function reviewCandidate(input: ReviewInput): Promise<ReviewResult> {
   const { candidate, lane, existing, system, jobId, night, budgetMs } = input;
@@ -111,7 +127,7 @@ export async function reviewCandidate(input: ReviewInput): Promise<ReviewResult>
   if (budgetMs <= 0) return reject("No time remains for a review.");
 
   // Use short references instead of sending internal ids or unrelated profile fields.
-  const recent = existing.slice(-90);
+  const recent = comparisonHistory(existing, candidate);
   const history = recent.map((item, index) => ({
     ref: index + 1,
     title: item.title.slice(0, 140),
@@ -138,7 +154,7 @@ Set paying_source to the one-based position in sources that supports the existen
 ${input.pilot ? "Independently compare with the separate pilot in the system prompt. Set distinct_from_pilot to false if the buyer problem and the work overlap, including another installation of that workflow. A new name or fee is insufficient. The pilot has no history ref." : ""}
 Compare against every prior idea, including those still being researched. Select the closest ref by the owner's recurring tasks. Compare industry, revenue model, owner's weekly work, customer acquisition, scalability and competitive advantage. Mark missing evidence unknown. If there is no history, use 0 for closest, unknown for each dimension and true for distinct_from_all.
 Reject near copies anywhere in the history. A new title, sector, buyer or payment product can still leave the owner doing essentially the same work every week. In that case set owner_work to similar and distinct_from_all to false. A shared revenue model or industry alone does not establish a duplicate.
-Give a short reason naming the decisive problem or the practical difference in the owner's work. Call submit_review.
+Give the decisive problem FIRST in one short sentence, naming the duplicated task when relevant. If it passes, describe the practical difference in the owner's work. Call submit_review.
 
 History: ${JSON.stringify(history)}
 Candidate: ${JSON.stringify({ ...candidate, lead: { ...lead, sources } })}`,

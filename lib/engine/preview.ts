@@ -22,8 +22,9 @@ export function withPreviewLeads(published: OpportunityBrief[], jobs: RoundJob[]
     if (!candidate || ideas.some(o => o.id === job.id)) continue;
     const { lead, title, mechanism, industry } = candidate;
     const rejected = job.result?.outcome === "reject";
+    const draft = job.result?.draft as { title?: string; card?: { you_would?: string } } | undefined;
     ideas.push({
-      id: job.id, title, mechanism, industry, work: lead.you_would,
+      id: job.id, title: draft?.title || title, mechanism, industry, work: draft?.card?.you_would || lead.you_would,
       payment: lead.you_get_paid, buyer: lead.client_pays_for, acquisition: lead.acquisition,
       growth: lead.growth, advantage: lead.advantage, lane: lead.lane, origin: "engine",
       status: rejected ? "rejected" : "researching", kept: false, set_aside_reason: null,

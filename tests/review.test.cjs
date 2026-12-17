@@ -149,3 +149,14 @@ test("when a pilot exists the check must be explicit and may still admit unrelat
   assert.equal((await repeat.run({ pilot: { ...pilot, title: candidate.title } })).accepted, false);
   assert.equal(repeat.calls.length, 0);
 });
+
+test("early related work and recent ideas both reach a long-history review", async () => {
+  const { run, calls } = setup();
+  const existing = [{ ...prior, title: "Old printing idea", work: "Test new inks and match colors for fabric." },
+    ...Array.from({length: 120}, (_, i) => ({ ...prior, title: "Other group " + i }))];
+  await run({ existing });
+  const history = JSON.parse(calls[0].user.split("History: ").at(-1).split("\nCandidate: ")[0]);
+  assert.equal(history.length, 90);
+  assert.ok(history.some(item => item.title === "Old printing idea"));
+  assert.equal(history.at(-1).title, "Other group 119");
+});

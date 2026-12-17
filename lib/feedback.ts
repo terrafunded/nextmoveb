@@ -1,4 +1,4 @@
-import { INTERESTS, type Interest } from "./types";
+import { INTERESTS, type Interest, type Reaction, type Status } from "./types";
 import { KEEP_REASONS, NOT_FOR_ME_REASONS, PART_REASONS } from "./vocab";
 
 export function reactionChoice(value: unknown): Interest | null {
@@ -23,4 +23,28 @@ export function parseReaction(form: FormData) {
   const concerns = interest === "pass" ? [] : picks(form, "concern", NOT_FOR_ME_REASONS);
   if ((interest === "partial" || interest === "pass") && !reasons.length && !ownWords) return null;
   return { interest, reasons, concerns, line: ownWords };
+}
+
+/** The log is permanent. Only current decisions are evidence for the map and the engine.
+ * Rows must be newest first. Bring back, drop and undo can change state without a new row. */
+export function currentFeedback(
+  rows: Reaction[],
+  ideas: { id: string; status: Status; kept: boolean }[],
+  chosenId: string | null,
+): Reaction[] {
+  const byId = new Map(ideas.map(o => [o.id, o]));
+  const seen = new Set<string>();
+  return rows.filter(row => {
+    const id = row.opportunity_id;
+    if (!id || row.kind === "correction" || row.kind === "answer" || row.kind === "note") return true;
+    const idea = byId.get(id);
+    if (!idea) return false;
+    const key = (row.kind === "keep" || row.kind === "pass" ? "choice" : row.kind) + id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    if (row.kind === "chosen") return chosenId === id;
+    if (row.kind === "finalist") return idea.status === "working";
+    if (row.kind === "pass") return idea.status === "set_aside" && !idea.kept;
+    return idea.kept;
+  });
 }

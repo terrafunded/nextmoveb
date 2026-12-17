@@ -365,13 +365,14 @@ export async function addReaction(input: {
 
 /** Reactions, newest first. */
 export async function listReactions(
-  options: { limit?: number; opportunityId?: string } = {},
+  options: { limit?: number; opportunityId?: string; kinds?: ReactionKind[] } = {},
 ): Promise<Reaction[]> {
   let query = db()
     .from("nm_reactions")
     .select(REACTION_COLUMNS)
     .order("created_at", { ascending: false });
   if (options.opportunityId) query = query.eq("opportunity_id", options.opportunityId);
+  if (options.kinds) query = query.in("kind", options.kinds);
   const rows = must(await query.limit(options.limit ?? 300), "list reactions");
   return (rows ?? []).map(toReaction);
 }
@@ -862,8 +863,27 @@ export async function getPortrait(): Promise<Portrait> {
   return PortraitSchema.parse((await readSetting("portrait")) ?? {});
 }
 
-export async function savePortrait(portrait: Portrait): Promise<void> {
-  await writeSetting("portrait", portrait);
+/** A response or an old model run must never replace a more recent portrait. */
+export async function savePortrait(portrait: Portrait, expectedUpdatedAt?: string | null): Promise<boolean> {
+  if (expectedUpdatedAt === undefined) {
+    await writeSetting("portrait", portrait);
+    return true;
+  }
+  const next = { value: portrait, updated_at: nowIso() };
+  const update = db().from("nm_settings").update(next).eq("key", "portrait");
+  const guarded = expectedUpdatedAt === null
+    ? update.is("value->>updated_at", null)
+    : update.eq("value->>updated_at", expectedUpdatedAt);
+  if (must(await guarded.select("key").maybeSingle(), "update portrait")) return true;
+  if (expectedUpdatedAt !== null) return false;
+  // First write when no setting exists. A concurrent creator wins.
+  return !!must(await db().from("nm_settings").upsert({ key: "portrait", ...next },
+    { onConflict: "key", ignoreDuplicates: true }).select("key").maybeSingle(), "first portrait");
+}
+
+/** An undo can change what counts as evidence without inserting a reaction. */
+export async function invalidatePortrait(): Promise<void> {
+  await savePortrait(PortraitSchema.parse({ updated_at: nowIso() }));
 }
 
 /** The last daily email: the date it went out (UTC) and what it carried. */
