@@ -45,7 +45,7 @@ function setup(turns, state = {}) {
     kind, jobId: "job", maxSearches, maxTokens: 3000,
     system: "Instructions", user: "Task",
     blockedDomains: ["https://example.org/blocked"],
-    tool: { name: "submit", description: "Submit", input_schema: { type: "object" } },
+    tool: { name: state.tool ?? "submit", description: "Submit", input_schema: { type: "object" } },
     validate: state.validate ?? ((answer) => answer.ok ? [] : ["incomplete"]),
   });
   return { run, calls, ledger };
@@ -195,4 +195,23 @@ test("scouts retain real search titles and URLs for spending and access, even ac
   assert.equal(result.output.leads[2].first_buyer.source.url, "");
   assert.equal(result.blanked_urls, 2);
   assert.equal(data.leads[0].first_buyer.source.title, "Sale confirmed");
+});
+
+test("a buyer citation can only be corrected to a URL returned by that search", async () => {
+  const shown = "https://example.org/schools";
+  const tool = "submit_buyers";
+  const response = url => ({ type: "tool_use", name: tool, id: "result", input: {
+    buyers: [{ ref: 1, first_buyer: { source: { title: "Results", url } } }],
+  } });
+  const { calls, run, ledger } = setup([
+    turn("tool_use", 1, [
+      { type: "web_search_tool_result", content: [{type: "web_search_result", title: "School list", url: shown}] },
+      response("https://example.org/guessed"),
+    ]), turn("tool_use", 0, [response(shown)]),
+  ], { tool, validate: o => o.buyers[0].first_buyer.source.url ? [] : ["Use a sourced link."] });
+  const result = await run("scout", 1);
+  assert.deepEqual(calls.map(allowance), [1, 0]);
+  assert.equal(ledger[0].searches, 1);
+  assert.ok(calls[1].messages[2].content[0].content.includes(shown));
+  assert.deepEqual(result.output.buyers[0].first_buyer.source, { title: "School list", url: shown });
 });

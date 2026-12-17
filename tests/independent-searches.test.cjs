@@ -503,6 +503,48 @@ test("an unused market query goes to buyer lookup without passing along market p
   assert.deepEqual(buyer.knownUrls ?? [], []);
   assert.doesNotMatch(buyer.user, /example\.org|Posted subscription rates/);
   assert.match(buyer.user, /Original known/);
+  assert.match(buyer.system, /public buyer research/);
+  assert.doesNotMatch(buyer.system, /Reject implausible economics/);
+  assert.deepEqual(result.buyer_checks[0].refs, [{ ref: 1, found: true }]);
+});
+
+test("a missing public route is reported separately from a broken citation without asking for invented evidence", async () => {
+  const s = setup();
+  await s.plan();
+  const missing = "Only consultants are listed.";
+  s.onBuyers = input => {
+    const output = { buyers: [{ ref: 1, first_buyer: null, missing }] };
+    assert.deepEqual(input.validate(output), []);
+    return output;
+  };
+  const result = await s.run(s.jobs[0]);
+  assert.equal(result.accepted, false);
+  assert.equal(result.buyer_checks[0].corrected, false);
+  assert.deepEqual(result.buyer_checks[0].refs, [{ ref: 1, found: false, missing }]);
+  assert.equal(s.ideas.length, 0);
+});
+
+test("a stripped buyer link gets one repair and can never be used while blank", async () => {
+  for (const restored of [true, false]) {
+    const s = setup();
+    await s.plan();
+    s.onBuyers = input => {
+      const original = candidate("known").first_buyer;
+      const incomplete = { ...original, source: { ...original.source, url: "" } };
+      const bad = { buyers: [{ ref: 1, first_buyer: incomplete }] };
+      const fixed = { buyers: [{ ref: 1, first_buyer: original }] };
+      assert.match(input.validate(bad).join(" "), /source.url/);
+      const final = restored ? fixed : bad;
+      assert.deepEqual(input.validate(final), []);
+      return final;
+    };
+    const result = await s.run(s.jobs[0]);
+    assert.equal(result.accepted, restored);
+    assert.equal(result.buyer_checks[0].corrected, true);
+    assert.equal(result.buyer_checks[0].refs[0].found, restored);
+    assert.equal(s.ideas.length, Number(restored));
+    assert.equal(result.searches, 4);
+  }
 });
 
 test("an empty or stripped spending source cannot trigger a buyer search", async () => {

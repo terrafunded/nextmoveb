@@ -217,6 +217,10 @@ marker follows a retry. Regular scheduled work does not request this mode.
   test, success or stop condition and public source under first_buyer. Review
   separately checks the buyer, the route and the test. A listing alone cannot
   establish spending. A price alone cannot establish access or a sale.
+- Buyer research focuses on public channels. The independent review judges
+  fit, viability and access. A missing route, a malformed response and a
+  stripped link are recorded separately on the scout. A malformed batch with
+  no usable route can be repaired once within the original search allowance.
 - The dossier checks the route again. A lost route releases the place. A new
   public route is untested until the member has tried it. The dossier shows
   the proposed test and current access status. Nothing is sent. Older leads

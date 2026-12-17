@@ -151,22 +151,23 @@ export const SCOUT_TOOL: SubmitTool = {
 
 const buyerItem = obj("One route for the specified buyer problem.", {
   ref: { type: "integer", minimum: 1, maximum: 2, description: "The original ref in the request." },
-  first_buyer: obj("A public route to the first buyer, independent of any hoped-for partner. Plain English for the member.", {
+  missing: nullableStr("Null with a public route. Otherwise explain why the results could not locate a relevant buyer."),
+  first_buyer: { ...obj("A public route to the first buyer, independent of any hoped-for partner. Plain English for the member.", {
     role: str("Budget holder and precise kind of organization. No personal names."),
     trigger: str("What observable event or pain makes this a buyer now? Phrase as a sign to look for."),
     route: str("Where to find matching buyers on the cited page and how to approach one. Name a specific list, filter, request or application step. Flag access conditions."),
     test: str("One small action this week to test willingness to pay. Specify a concrete offer or ask. Never imply it was sent."),
     signal: str("What observable response would justify a next step, and when to stop. Interest alone is insufficient."),
     source: { ...source, description: "A page from this search that actually locates these buyers or their buying process. Independent of the spending evidence in sources." },
-  }),
+  }), type: ["object", "null"] },
 });
 
 export const BUYERS_TOOL: SubmitTool = {
   name: "submit_buyers",
-  description: "Return at most one public route per ref. Omit unsupported entries. Call once.",
+  description: "Return one public route or a specific gap per assigned ref. Call once.",
   input_schema: {
     type: "object",
-    properties: { buyers: arr("Only routes found in this search.", buyerItem, { maxItems: 2 }) },
+    properties: { buyers: arr("One result per assigned ref.", buyerItem, { minItems: 1, maxItems: 2 }) },
     required: ["buyers"],
   },
 };
@@ -690,14 +691,32 @@ export function parseLeads(output: unknown): ScoutLead[] {
     .filter((lead) => lead.title.length > 0 && lead.lead.you_would.length > 0);
 }
 
+function routeFor(output: unknown, ref: number) {
+  const rows = record(output).buyers;
+  const matches = Array.isArray(rows) ? rows.filter(row => record(row).ref === ref) : [];
+  if (matches.length !== 1) return { ref, invalid: "Expected one row for this numeric ref." };
+  const row = record(matches[0]);
+  const missing = text(row.missing);
+  if (row.first_buyer === null && missing) return { ref, missing: missing.slice(0, 240) };
+  if (missing) return { ref, invalid: "The route conflicts with a reported gap." };
+  const parsed = FirstBuyerSchema.safeParse(row.first_buyer);
+  if (parsed.success) return { ref, buyer: parsed.data };
+  const fields = parsed.error.issues.map(i => i.path.join(".") || "first_buyer");
+  return { ref, invalid: "Check first_buyer fields: " + fields.join(", ") };
+}
+
+export function buyerChecks(output: unknown, refs: number[]) {
+  return refs.map(ref => {
+    const { buyer, ...check } = routeFor(output, ref);
+    return { ...check, found: !!buyer };
+  });
+}
+
 /** Never take a route from the spending session. One exact reference
  * connects a separate search to its original lead, regardless of order. */
 export function attachBuyers(leads: ScoutLead[], output: unknown): ScoutLead[] {
-  const rows = record(output).buyers;
   return leads.map((item, i) => {
-    const matches = Array.isArray(rows) ? rows.filter(row => record(row).ref === i + 1) : [];
-    const parsed = matches.length === 1 && FirstBuyerSchema.safeParse(record(matches[0]).first_buyer);
-    const buyer = parsed && parsed.success ? parsed.data : undefined;
+    const { buyer } = routeFor(output, i + 1);
     return { ...item, lead: { ...item.lead, first_buyer: buyer, acquisition: buyer?.route || item.lead.acquisition } };
   });
 }

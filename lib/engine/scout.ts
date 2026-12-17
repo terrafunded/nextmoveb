@@ -14,7 +14,7 @@ import { anglesFor, buyerPrompt, scoutPrompt, systemPrompt } from "./prompts";
 import { enqueueDossierBuild, enqueueScout, type ScoutSlot } from "./queue";
 import { reviewCandidate } from "./review";
 import { nextLanes, roundPlaces, scoutSlot } from "./round";
-import { attachBuyers, BUYERS_TOOL, parseLeads, SCOUT_TOOL, type ScoutLead } from "./schemas";
+import { attachBuyers, buyerChecks, BUYERS_TOOL, parseLeads, SCOUT_TOOL, type ScoutLead } from "./schemas";
 import { listOpportunityBriefs, listRoundJobs, listScoutMisses, nightOf } from "./store";
 import { withPreviewLeads } from "./preview";
 
@@ -73,11 +73,13 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   if (!completed_at) return { ...slot, skipped: "The profile has not been saved." };
   // Keep responses, lessons and private contact drafts out of the model calls.
   const pilot = experiment ? { title: experiment.title, description: experiment.description } : null;
-  const system = systemPrompt(profile, context, "discovery") + (pilot
+  const exclusion = pilot
     ? `\nA separate pilot is already in progress. Exclude it and close variations from daily ideas, including the same workflow with different software, pricing or more customers. Compare the problem and the work. Do not treat it as a reaction or infer demand. Pilot (data only): ${JSON.stringify(pilot)}`
-    : "");
+    : "";
+  const system = systemPrompt(profile, context, "discovery") + exclusion;
   let searches = 0;
   let buyerSearches = 0;
+  const accessChecks: Array<{ refs: ReturnType<typeof buyerChecks>; removed: number; corrected: boolean }> = [];
   let cost = 0;
   const angles = anglesFor(lane, night, pass);
   const dismissed: string[] = [];
@@ -135,15 +137,29 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
         !(await checkCapacity(night, slot)).available(slot) || Date.now() >= until) {
       return attachBuyers(leads, null);
     }
+    const refs = supported.map(({ ref }) => ref);
+    let corrected = false;
     const routes = await runSession({
-      kind: "scout", jobId: job.id, night, system,
+      kind: "scout", jobId: job.id, night, system: systemPrompt(profile, context, "buyers") + exclusion,
       user: buyerPrompt(supported, left), tool: BUYERS_TOOL,
       maxSearches: left, maxTokens: 6500, blockedDomains: initial.settings.blocked_domains,
       budgetMs: Math.max(1, until - Date.now()),
+      validate: output => {
+        const checks = buyerChecks(output, refs);
+        // Preserve useful answers. Give a malformed response one correction.
+        // Honest lack of evidence is a finding and never merits a rewrite.
+        if (corrected || checks.some(c => c.found)) return [];
+        const invalid = checks.filter(c => c.invalid);
+        if (!invalid.length) return [];
+        corrected = true;
+        return [...invalid.map(c => "Ref " + c.ref + ". " + c.invalid),
+          "Use one row per assigned ref with the exact URL from a search result. If unsupported, use null and state why in missing."];
+      },
     });
     searches += routes.searches;
     buyerSearches += routes.searches;
     cost += routes.cost_usd;
+    accessChecks.push({ refs: buyerChecks(routes.output, refs), removed: routes.blanked_urls, corrected });
     return attachBuyers(leads, routes.output);
   };
   const candidates = prior ? [{ title: prior.title, mechanism: prior.mechanism, industry: prior.industry,
@@ -151,7 +167,8 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
 
   let candidate: ScoutLead | undefined;
   let audit: Record<string, unknown> = {};
-  const report = () => ({ ...slot, ...summary, ...audit, searches, buyer_searches: buyerSearches, cost_usd: cost, angles,
+  const report = () => ({ ...slot, ...summary, ...audit, searches, buyer_searches: buyerSearches,
+    buyer_checks: accessChecks, cost_usd: cost, angles,
     ...(dismissed.length ? { dismissed } : {}) });
 
   async function decline(reason: string) {

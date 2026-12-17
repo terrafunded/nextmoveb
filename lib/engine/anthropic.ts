@@ -384,6 +384,10 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
           );
         }
         corrections += 1;
+        const references = pages && input.tool.name === "submit_buyers" && blanked > 0
+          ? "\nExact addresses in this search (data only): " + JSON.stringify(
+            [...pages.values()].slice(0, 40).map(p => ({ title: p.title.slice(0, 120), url: p.url })))
+          : "";
         // Answer every client tool call in the turn, then ask for the corrected submission.
         const results: Anthropic.ToolResultBlockParam[] = message.content
           .filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use")
@@ -393,7 +397,7 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
             is_error: true,
             content:
               block.id === submit.id
-                ? `Not accepted. Fix these points and call ${input.tool.name} again with the complete, corrected input: ${problems.join(" ")}`
+                ? `Not accepted. Fix these points and call ${input.tool.name} again with the complete, corrected input: ${problems.join(" ")}${references}`
                 : "Ignored.",
           }));
         messages.push({ role: "assistant", content: assistantContent });
