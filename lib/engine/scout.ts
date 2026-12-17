@@ -152,6 +152,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     if (!(await openForResearch())) return { ...report(), skipped: "Stopped before review." };
     const review = await reviewCandidate({
       candidate: option, lane, existing, system, pilot, shortlist, jobId: job.id, night,
+      previousWithoutBuyer: !!prior && !prior.lead.first_buyer,
       legacyDraft: !!prior && prior.lead.acquisition === undefined && prior.lead.growth === undefined
         && prior.lead.advantage === undefined,
       budgetMs: Math.min(120000, budgetMs - (Date.now() - startedAt)),

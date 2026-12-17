@@ -17,17 +17,20 @@ const submission = z.object({
     "plan", "coordinate", "test", "sell", "recruit", "interview", "curate", "advise", "other",
   ]).describe("Main weekly task across industries. All charge, payment and claim recovery belongs to recover."),
   title: field("One specific service or product and problem. Start with a verb.", 120),
-  buyer: field("Who would control this budget?", 90),
+  buyer: field("Specific budget holder and type of organization.", 90),
   work: field("What the owner would personally do in a normal week. Start with an action.", 220),
   industry: field("Short industry name.", 75),
   revenue: field("How a buyer might pay. Name the mechanism, without prices.", 90),
-  access: field("A concrete route to the first buyer to investigate."),
+  access_kind: z.enum([
+    "buyer_request", "directory", "marketplace", "association", "existing", "introduction", "unknown",
+  ]).describe("Route to investigate. Use existing only for direct access explicit in the profile, introduction for any dependency on an unconfirmed intermediary."),
+  access: field("Name the specific place to find these buyers and the first action. Never assume an introduction or a sale."),
   scale: field("How capacity could grow without matching growth in owner hours. Name the bottleneck.", 200),
   query: field("A short search query to check demand or spending. No URLs or private details."),
 });
 
-// Earlier saved plans have no family. Keep their order and all usable options.
-const possibility = submission.partial({ work_family: true });
+// Earlier saved plans may lack either label. Keep their order and all usable options.
+const possibility = submission.partial({ work_family: true, access_kind: true });
 export type Possibility = z.infer<typeof possibility>;
 
 const schema = z.toJSONSchema(z.object({ possibilities: z.array(submission).length(TOTAL) }));
@@ -91,7 +94,22 @@ function overlap(a: Signature, b: Signature) {
     + Number(similar(a.access, b.access));
 }
 
-type Entry = { idea: Possibility; signature: Signature; rank: number; closest: number };
+// A route worth testing is still only a hypothesis. Discovering a listing
+// never supplies the independent evidence required later in research.
+function directRoute({ lane, access_kind: kind, access, buyer }: Possibility) {
+  if (!kind || kind === "unknown" || kind === "introduction") return;
+  if (kind === "existing" && lane !== "known") return;
+  const route = key(access);
+  if (route === key(kind) || /^(unknown|tbd|to confirm|none)$/.test(route)) return;
+  if (/^(unknown|tbd|businesses|buyers?|customers?|companies)$/.test(key(buyer))) return;
+  if (/\b(unconfirmed partner|ask for referrals?|partner introduction|via referrals?)\b/.test(route)) return;
+  return kind;
+}
+
+type Entry = {
+  idea: Possibility; signature: Signature; rank: number; closest: number;
+  route: ReturnType<typeof directRoute>;
+};
 
 /** Jointly choose one per lane at a time. At most 9³ combinations, including
  * empty lanes. A duplicate across lanes should go to the lane with no alternative.
@@ -99,6 +117,7 @@ type Entry = { idea: Possibility; signature: Signature; rank: number; closest: n
 function nextGroup(pool: Entry[], selected: Record<Lane, Possibility[]>): Entry[] {
   const choices = LANES.map(lane => [...pool.filter(x => x.idea.lane === lane), undefined]);
   const previous = new Set(Object.values(selected).flat().map(p => p.work_family));
+  const previousRoutes = new Map(LANES.map(lane => [lane, new Set(selected[lane].map(directRoute))]));
   let best: Entry[] = [];
   let bestRank = [Infinity];
   for (const a of choices[0]) for (const b of choices[1]) for (const c of choices[2]) {
@@ -109,6 +128,7 @@ function nextGroup(pool: Entry[], selected: Record<Lane, Possibility[]>): Entry[
     let acrossLanes = 0;
     let usedEarlier = 0;
     const families = new Set<string>();
+    const routes = new Set<string>();
     for (const [index, item] of group.entries()) {
       const family = item.idea.work_family;
       if (family && family !== "other") {
@@ -118,6 +138,14 @@ function nextGroup(pool: Entry[], selected: Record<Lane, Possibility[]>): Entry[
         families.add(family);
       }
       cost += item.rank + 2 * item.closest;
+      if (item.route) {
+        // With no familiar market in contrast, let a concrete route jump
+        // a full lane of speculative options. Keep role diversity first.
+        cost -= item.idea.lane === "contrast" ? PER_LANE : PER_LANE / 2;
+        if (routes.has(item.route)) cost += 2;
+        if (previousRoutes.get(item.idea.lane)?.has(item.route)) cost += 2;
+        routes.add(item.route);
+      }
       for (const earlier of group.slice(0, index)) {
         if (repeats(item.signature, earlier.signature)) cost = Infinity;
         else cost += 2 * overlap(item.signature, earlier.signature);
@@ -146,7 +174,7 @@ export function selectPossibilities(
   const result: Record<Lane, Possibility[]> = { known: [], digital: [], contrast: [] };
   const rank = { known: 0, digital: 0, contrast: 0 };
   let pool = parsePossibilities(output).map(idea => ({
-    idea, signature: signature(idea), rank: rank[idea.lane]++, closest: 0,
+    idea, signature: signature(idea), rank: rank[idea.lane]++, closest: 0, route: directRoute(idea),
   }));
   let comparisons = prior;
   while (pool.length) {

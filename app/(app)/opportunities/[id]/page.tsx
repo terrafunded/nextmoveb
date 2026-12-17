@@ -14,6 +14,7 @@ import { SaidPanel } from "@/components/journey/said";
 import { LocalTime } from "@/components/local-time";
 import {
   Effort,
+  FirstBuyer,
   LeadBlock,
   Money,
   RulesToCheck,
@@ -180,6 +181,7 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
       ) : (
         <>
           <WhoDoesWhat who={dossier.who_does_what} />
+          <FirstBuyer buyer={opportunity.lead.first_buyer} access={card.uncertain.access.state} />
 
           <div className="flex flex-wrap items-start gap-6">
             <div className="flex min-w-0 flex-col gap-6" style={{ flex: "3 1 480px" }}>

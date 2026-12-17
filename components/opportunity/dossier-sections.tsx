@@ -3,8 +3,10 @@ import { BackingPill, LadderIcon, StatePill } from "@/components/ui";
 import type { Card, Dossier, InputOrigin, LadderState, Lead, RoleTag } from "@/lib/types";
 import {
   CANT_SAY_YET,
+  CARD_TITLES,
   CHECK_FIRST,
   EFFORT_LABELS,
+  FIRST_BUYER,
   INCOME_KIND_LABEL,
   INPUT_ORIGIN_LABEL,
   LADDER_RUNGS,
@@ -146,6 +148,57 @@ export function WhoDoesWhat({ who }: { who: Dossier["who_does_what"] }) {
         </Tile>
       </div>
     </Section>
+  );
+}
+
+/** Only a complete, sourced proposal belongs here. Access follows the
+ * current dossier, even if newer evidence has changed its status. */
+export function FirstBuyer({
+  buyer,
+  access,
+}: {
+  buyer: Lead["first_buyer"];
+  access: Card["uncertain"]["access"]["state"];
+}) {
+  if (!buyer || !isLink(buyer.source)) return null;
+  const details = ["role", "trigger", "route"] as const;
+  const trial = ["test", "signal"] as const;
+  if (![...details, ...trial].every(key => buyer[key]?.trim())) return null;
+
+  return (
+    <section className="card @container flex flex-col gap-4 p-5 md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="h3">{FIRST_BUYER.title}</h2>
+        <div className="sm flex items-center gap-2">
+          {CARD_TITLES.access}
+          <StatePill state={access} />
+        </div>
+      </div>
+      <dl className="m-0 grid grid-cols-1 gap-4 text-[14px] leading-5 @2xl:grid-cols-3">
+        {details.map(key => (
+          <div key={key} className="min-w-0">
+            <dt className="lbl">{FIRST_BUYER[key]}</dt>
+            <dd className="m-0 mt-1 wrap-anywhere">
+              {buyer[key]}
+              {key === "route" ? (
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
+                  <SourceLink source={buyer.source} label={FIRST_BUYER.source} />
+                  <span className="sm">{hostOf(buyer.source.url)}</span>
+                </div>
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <dl className="m-0 grid grid-cols-1 gap-3 rounded-lg bg-s2 p-3 text-[14px] leading-5 @lg:grid-cols-2">
+        {trial.map(key => (
+          <div key={key} className="min-w-0">
+            <dt className="lbl text-brandtx">{FIRST_BUYER[key]}</dt>
+            <dd className="m-0 mt-1 wrap-anywhere">{buyer[key]}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

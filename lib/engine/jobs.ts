@@ -165,6 +165,17 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     !opportunity.lead.lane && parsed.lane ? { ...opportunity.lead, lane: parsed.lane } : null;
 
   const breaks = parsed.dossier.rules.breaks;
+  // A public listing can be checked by research, but the member has not
+  // run the proposed test. Only a later update can establish that it worked.
+  const access = parsed.card.uncertain.access;
+  const checkBuyer = !own && !!opportunity.lead.first_buyer;
+  const lostRoute = checkBuyer && (access.state === "open" || !access.note.trim());
+  if (checkBuyer && access.state === "backed") {
+    parsed.card.uncertain.access = {
+      state: "partly_backed",
+      note: "There is a public route to buyers. You still need to test whether they will pay.",
+    };
+  }
   // Research can sharpen the title and the weekly task after the first review.
   const history = staged
     ? withPreviewLeads(await listOpportunityBriefs(), await listRoundJobs(
@@ -174,11 +185,12 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     parsed.title || opportunity.title, parsed.card.you_would,
     history.filter(o => o.id !== opportunity.id),
   );
-  if (parsed.outcome === "reject" || breaks.length > 0 || duplicate) {
+  if (parsed.outcome === "reject" || breaks.length > 0 || duplicate || lostRoute) {
     const reason =
       (duplicate ? "The finished card repeats a previous title or weekly role." : "") ||
       (breaks.length > 0 ? breakReason(breaks) : "") ||
       parsed.reject_reason ||
+      (lostRoute ? "The dossier did not establish a usable route to a first buyer." : "") ||
       "The research did not hold up.";
     if (!staged) await updateOpportunity(opportunity.id, {
       status: "rejected",

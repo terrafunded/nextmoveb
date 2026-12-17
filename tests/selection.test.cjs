@@ -18,8 +18,10 @@ test("the discovery tool asks for 24 compact hypotheses and preserves the order 
   const schema = DISCOVERY_TOOL.input_schema.properties.possibilities;
   assert.equal(schema.minItems, 24);
   assert.equal(schema.maxItems, 24);
-  assert.deepEqual(schema.items.required.sort(), [...Object.keys(idea("known")), "work_family"].sort());
+  assert.deepEqual(schema.items.required.sort(), [...Object.keys(idea("known")), "work_family", "access_kind"].sort());
   assert.ok(schema.items.properties.work_family.enum.includes("recover"));
+  assert.deepEqual(schema.items.properties.access_kind.enum,
+    ["buyer_request", "directory", "marketplace", "association", "existing", "introduction", "unknown"]);
   const possibilities = lanes.flatMap(lane => Array.from({ length: 8 }, (_, i) =>
     idea(lane, { title: "Offer " + lane + i, work: "Task " + lane + i })));
   const input = { possibilities };
@@ -28,6 +30,68 @@ test("the discovery tool asks for 24 compact hypotheses and preserves the order 
   for (const lane of lanes) assert.deepEqual(selected[lane], possibilities.filter(p => p.lane === lane));
   assert.deepEqual(selectPossibilities(input, [], null), selected);
   assert.deepEqual(input, saved);
+});
+
+function routeIdea(lane, index, access_kind, access) {
+  return idea(lane, { title: "Offer " + index, work: "Task " + index, buyer: "Studio managers", access_kind, access });
+}
+
+test("a public way to identify the buyer can outrank a full contrast lane of assumed introductions", () => {
+  const referrals = Array.from({ length: 7 }, (_, i) =>
+    routeIdea("contrast", i, "introduction", "Ask a broker to refer a studio"));
+  const direct = routeIdea("contrast", 7, "association", "Find local studios on the print guild roster");
+  const possibilities = [...referrals, { ...direct, evidence: "Paid contract", sources: [{ url: "https://example.org" }] }];
+  const { contrast } = selectPossibilities({ possibilities }, [], null);
+  assert.deepEqual(contrast, [direct, ...referrals]);
+  assert.deepEqual(parsePossibilities({ possibilities: contrast }), contrast);
+});
+
+test("existing buyers give an advantage only in the known lane and uncertain routes remain available", () => {
+  for (const lane of lanes) {
+    const unknown = routeIdea(lane, 0, "unknown", "Ask about studio budgets");
+    const existing = routeIdea(lane, 1, "existing", "Ask the current studio clients");
+    const possibilities = [unknown, existing];
+    const picks = selectPossibilities({ possibilities }, [], null);
+    assert.deepEqual(picks[lane], lane === "known" ? [existing, unknown] : possibilities);
+  }
+});
+
+test("a public label cannot promote a placeholder, vague buyer or unconfirmed partner", () => {
+  const unknown = routeIdea("contrast", 0, "unknown", "Ask about studio budgets");
+  for (const option of [
+    routeIdea("contrast", 1, "directory", "Directory"),
+    routeIdea("contrast", 2, "marketplace", "To confirm"),
+    routeIdea("contrast", 3, "association", "Unconfirmed partner to ask for access"),
+    { ...routeIdea("contrast", 4, "buyer_request", "Inspect posted contracts"), buyer: "Businesses" },
+  ]) {
+    const possibilities = [unknown, option];
+    assert.deepEqual(selectPossibilities({ possibilities }, [], null).contrast, possibilities);
+  }
+});
+
+test("public request boards compete with other routes and different tasks stay ahead of repeats", () => {
+  const requests = ["County requests for print services", "School calls for workshop proposals"];
+  const possibilities = [
+    ...requests.map((access, i) => routeIdea("digital", i, "buyer_request", access)),
+    routeIdea("digital", 2, "directory", "Find studios on public permit rolls"),
+    routeIdea("digital", 3, "marketplace", "Identify active buyers on the print exchange"),
+  ];
+  const { digital } = selectPossibilities({ possibilities }, [], null);
+  assert.deepEqual(digital.map(p => p.access_kind), ["buyer_request", "directory", "buyer_request", "marketplace"]);
+  const starter = { ...possibilities[0], work_family: "design" };
+  const repeat = { ...possibilities[2], work_family: "design" };
+  const fresh = { ...routeIdea("digital", 4, "introduction", "Request introductions"), work_family: "diagnose" };
+  assert.deepEqual(selectPossibilities({ possibilities: [starter, repeat, fresh] }, [], null).digital,
+    [starter, fresh, repeat]);
+});
+
+test("simultaneous picks can test distinct channels without discarding the other option", () => {
+  const first = routeIdea("known", 1, "directory", "Read the county list");
+  const second = routeIdea("contrast", 2, "directory", "Visit the studio register");
+  const alternative = routeIdea("contrast", 3, "marketplace", "Review open orders");
+  const { known, contrast } = selectPossibilities({ possibilities: [first, second, alternative] }, [], null);
+  assert.deepEqual(known, [first]);
+  assert.deepEqual(contrast, [alternative, second]);
 });
 
 test("a first shortlist spreads weekly roles across sectors and keeps alternate recovery work in reserve", () => {
@@ -81,6 +145,7 @@ test("malformed rows cannot erase other lanes, supply evidence or take more than
   }
   const possibilities = [
     null, {}, [], idea("asset"), idea("constructor"), idea("known", { access: 12 }),
+    idea("contrast", { access_kind: "already_paid" }),
     idea("known", { query: "https://example.org/sales" }), idea("known", { work: "  " }),
     idea("contrast", { industry: "!?" }), idea("contrast", { scale: "x".repeat(1000) }),
     ...Array.from({ length: 11 }, (_, i) => idea("known", { title: "Teach " + i, work: "Teach " + i })),

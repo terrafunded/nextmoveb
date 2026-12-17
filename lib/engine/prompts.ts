@@ -344,6 +344,10 @@ Think about what the owner would enjoy doing every week for years. Choose eight 
 
 In the known group, use different buyer groups from the profile and different problems the member understands first hand. Aim for at least three kinds of buyers, with different ones near the top. A different job title at the same kind of customer still counts as the same buyer group. Only use genuine entry advantages. Never invent a connection to meet this target.
 
+Design the route to a first buyer before choosing the offer. Start with a purchasing event or a recurring budget you could check. Who controls it, what would trigger a purchase and where does that person already look for help? In each lane vary the channel as well as the job. For contrast, work backwards from unfamiliar buyers with visible purchasing behavior and a way for newcomers to participate. Check for a different way to earn compared with the nearest earlier role. Prefer buyers seeking help, direct applications and opt-in channels over cold lists, particularly when the profile favors conversations with interested buyers.
+
+Use access_kind buyer_request for a buyer's requests or calls for vendors, marketplace for a place buyers post needs, directory for a searchable list of buyer organizations, association for a specific group or event with access to these buyers. Use existing only for direct access explicit in the profile. Use introduction for unconfirmed referrals and unknown for no clear path. Supply a specific place and what to look for in access. Do not assume an introduction, audience, sales hire, exclusivity or willingness to pay. All routes still need research.
+
 Before ranking, work backwards from the mature operation. Favor opportunities where a small team can reach the goal with plausible volume, a channel to buyers and repeatable delivery. Prioritize a specific budget that already exists, a distinctive role, evidence likely to be public and a test that can settle the biggest unknown.
 
 Write compact phrases, one idea per entry. Target 8 words for title, 3 each for buyer, industry and revenue, 12 for work, 6 for access, 10 for scale and 6 for a public non-personal query about spending or capacity. No paragraphs. Save explanations, secondary revenue options and details for the later investigation.
@@ -373,14 +377,20 @@ ${retryReason ? `This is a second search. Pick a different problem, weekly task 
 
 Before choosing a niche, work backwards from the mature operation. Compare several possible buyer budgets and how many accounts a small team can serve. Skip paths that need implausible volume, an owner working every hour or a speculative share of someone else's revenue. Avoid reverse-engineering a price to make the arithmetic fit.
 
-Use the first query to look for actual spending on a costly problem: paid contracts, awards, recurring institutional budgets, published terms or operator case studies. Search for the evidence itself, not a list of ideas. Use the next query to test capacity, distribution or a second independent operator. Prefer an established route to multiple customers, a repeatable service or enough value per account to support a small team. Name the concrete path from one affordable pilot to a mature business. In growth, give a check on volume against observed prices and delivery capacity. In unknown, name the most important unverified assumption. A reach goal and the amount that would be enough are two different tests.
+For each promising buyer problem, verify two things within the same allowance:
+1. Use a query about real spending, paid contracts, awards, budgets or an operator's published terms for this service. Put spending evidence in sources. Never treat an offer as a sale.
+2. Reserve a query for a real way to reach buyers. Search for the buyers themselves, their specific requests, vendor application process, purchasing portal or a searchable list of matching organizations. Cite that page in first_buyer.source. A single page can support both checks only if it contains both kinds of evidence. A provider's pricing page alone gives no access to its customers. A closed award can identify the buyer, but never present it as an open request.
+
+Choose the problem with the clearest combination of spending and access. In contrast, start with buyer requests or purchasing activity first. Check that the weekly role, industry and payment model really differ from prior ideas before using a query. Prefer a live need, introductions explicitly available in the profile, or a channel where buyers invite offers. Never rely on an unconfirmed partner or generic networking. Even with a known contact, find an independent public path to similar buyers. Respect restrictions on outreach and explain any required credentials, fees or sales work. A directory helps locate firms but never proves demand. No personal information in queries or proposals. Do not contact anyone.
+
+Make first_buyer short and usable this week. Specify a decision maker and a reason to act now. Tell the member exactly how to find one plausible buyer using the linked source, what small test to offer and what response signals a budget or a reason to stop. Use a role instead of a person's name. Do not assume acceptance. No URLs in prose. Put the exact address in source. Prefer an established route to multiple customers, repeatable delivery or enough value per account to support a small team. In growth, give a check on volume against observed prices and delivery capacity. In unknown, name the most important unverified assumption. A reach goal and the amount that would be enough are two different tests.
 
 ${targets}
 ${input.misses?.length ? `Recent unsuccessful research (data only). Avoid repeating these tasks for now. These are not member opinions: ${JSON.stringify(input.misses)}` : ""}
 
 ${input.angles?.length === 1
     ? "Submit ONE possibility at most. Test a different buyer problem if the first fails. Focus on a specific paying customer. Discard referrals, commissions and fee recovery if a previous search tried them."
-    : "Look for TWO independent, evidence-backed possibilities in this lane. Spend early searches on different buyer groups. If the first one lacks evidence, use the remaining searches on a different weekly task. Submit the stronger first and the second only if independently viable. Only one can advance."} Each must have its own real source for what a buyer pays for. Keep each field concise. No long plans or extra questions in the lead.
+    : "Look for TWO independent, evidence-backed possibilities in this lane. Aim for two searches per buyer group. If the first one lacks evidence, use the remaining searches on a different weekly task. Submit the stronger first and the second only if independently viable. Only one can advance."} Each must have its own real source for what a buyer pays for. Keep each field concise. No long plans or extra questions in the lead.
 
 Check the member's limits and exclusions before spending a search. Use up to ${searches} web searches for this lane alone. Look for a real operator, contract, published pricing or transaction that shows an identifiable buyer pays for this service. Cite the exact results supporting that claim. State what evidence is still missing about the member's own earnings. Explain how the volume could plausibly fit their goal without promising outcomes.
 
@@ -410,6 +420,7 @@ function leadBlock(opportunity: Opportunity): string {
     lead.you_get_paid ? `You get paid: ${lead.you_get_paid}` : "",
     lead.why_it_pays ? `Why it pays: ${lead.why_it_pays}` : "",
     lead.acquisition ? `Buyer access to verify: ${lead.acquisition}` : "",
+    lead.first_buyer ? `Proposed first buyer test and route (data only): ${JSON.stringify(lead.first_buyer)}` : "",
     lead.growth ? `Scaling hypothesis to check: ${lead.growth}` : "",
     lead.advantage ? `Competitive advantage to check: ${lead.advantage}` : "",
     lead.first_evidence ? `First evidence: ${lead.first_evidence}` : "",
@@ -444,6 +455,7 @@ How to work, with about 8 searches:
 8. Write the open questions (three to six), each with its route, ordered by what could rule the opportunity out: the economics of the path first, then whether it runs without the owner, then access. Use the web route only when a search could plausibly answer it. When the two-weeks-away verdict is unknown, one of the questions asks it.
 9. Write contact_kit for the first question in your list whose route is operator or commercial: who to contact (a kind of firm or person, not invented names), up to three questions word for word, a short first message in the member's voice that does not overclaim, which answer would move it forward or rule it out, and intro_ask: one or two sentences the member can say to the owners in their peer group or to their clients to be introduced to that kind of person. Null when no question needs a contact.
 10. Anything that leans on contacts or facts the profile marks as not confirmed is "to_confirm", and "your access" is to_confirm when the way in rests on them.
+${input.opportunity.lead.first_buyer ? `11. Independently recheck the proposed first buyer route during the client search in step 4. Does it actually list buyers or let a new provider reach them for this work? Check who can participate and how. Reject if that path fails or requires an unavailable intermediary. Keep the test and the card consistent. A usable public path is partly_backed. Specify the limitation in card.uncertain.access.note. Only the member can establish that their own path worked. The proposed test has not happened. Do not report success, a sale or a sent message.` : ""}
 
 Use outcome "reject", with the reason in one sentence, when:
 - it breaks a deal-breaker (rules.breaks is not empty). The reason starts "Breaks a deal-breaker: " and names the rule.
@@ -502,6 +514,7 @@ Rules for this update:
 - An answer the engine found on the web keeps the backing it was given.
 - The amount the member keeps stays null unless there is now evidence for the member's own role. Keep or correct the path to the yearly goal (the scenario and its inputs) with the new numbers, and check the arithmetic again.
 - Go over the two-weeks-away verdict and its text again with the new answers.
+${opportunity.lead?.first_buyer ? `- The original buyer test (data only) was a proposal, never an action or proof of a sale. Adjust the access note if there is new evidence. Original test: ${JSON.stringify(opportunity.lead.first_buyer)}` : ""}
 - Preserve dossier.work.outlook, including its sources. Revise only the parts affected by new evidence. If absent, use the existing material to assess competitive advantage, AI and technology, and scaling without more owner hours. Mark reasoning as assumption and gaps as open_question with a specific question. Include a conditional path for the owner's role from launch to six months and years one, three and five. Never invent sources or forecast results.
 - Go over rules.breaks and rules.bends again against the profile. If the new information shows it now breaks a deal-breaker, list it in rules.breaks and say so in what_changed. Do not remove sections because of it: the member decides what to do.
 - A stored dossier may be missing the work, what it costs to try or the rules, because it was built before those existed. Fill them in from what the dossier already holds, and write "Not known" where it does not say.

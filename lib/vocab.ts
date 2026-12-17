@@ -177,6 +177,16 @@ export const WHO_DOES_WHAT = {
   you_get_paid: "You get paid",
 } as const;
 
+export const FIRST_BUYER = {
+  title: "Reaching your first buyer",
+  role: "Who might buy",
+  trigger: "Why they might act now",
+  route: "How to reach them",
+  source: "View source",
+  test: "What to try first",
+  signal: "When to continue or stop",
+} as const;
+
 export const SIX_QUESTIONS = [
   "What valuable problem does it solve?",
   "Who pays, and why that much?",

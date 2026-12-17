@@ -20,6 +20,14 @@ const candidate = {
     unknown: "Renewal rates are unclear.",
     sources: [{ title: "Annual library plans", url: "https://example.org/plans" }],
     acquisition: "Ink distributor referrals",
+    first_buyer: {
+      role: "Print shop production manager",
+      trigger: "Shop adds a new kind of material",
+      route: "Filter the trade directory for textile shops accepting vendor proposals.",
+      test: "Offer one paid match test on the new fabric this week.",
+      signal: "Continue if the manager asks for a quote with a fabric sample.",
+      source: { title: "Shop directory", url: "https://example.org/shops" },
+    },
     growth: "Reuse the same settings across shops",
     advantage: "Bench tests across many substrates",
   },
@@ -35,6 +43,7 @@ const comparison = {
   scalability: "different", competitive_advantage: "unknown",
 };
 const approval = {
+  buyer_identified: true, route_supported: true, testable: true,
   paying_source: 1, closest: 1, viable: true, respects_limits: true, fits_profile: true,
   fits_lane: true, distinct_from_all: true, comparison, reason: "Testing replaces training.",
 };
@@ -89,10 +98,44 @@ test("shared industry and revenue can still have distinct work, checked in a sep
   assert.equal(input.jobId, "job");
   assert.equal(input.night, "2026-01-01");
   assert.equal(input.budgetMs, 65000);
+  assert.match(input.user, /Shop directory/);
   for (const value of [...Object.values(prior), candidate.lead.advantage, candidate.lead.sources[0].url]) {
     assert.ok(input.user.includes(value), value);
   }
   assert.deepEqual(input.tool.input_schema.properties.comparison.required, Object.keys(comparison));
+});
+
+test("a directory does not replace spending evidence or an explicit commercial verdict", async () => {
+  const { run, calls } = setup();
+  assert.equal((await run({ candidate: { ...candidate, lead: { ...candidate.lead, sources: [] } } })).accepted, false);
+  assert.equal(calls.length, 0);
+  for (const field of ["buyer_identified", "route_supported", "testable"]) {
+    for (const value of [false, undefined, "true"]) {
+      const result = await setup({ ...approval, [field]: value }).run();
+      assert.equal(result.accepted, false, field);
+    }
+  }
+});
+
+test("an incomplete or unlinked first buyer never gets a paid review or erases an older lead", async () => {
+  const { run, calls } = setup();
+  const { SCOUT_TOOL, parseLeads } = loader()("@/lib/engine/schemas");
+  const tool = SCOUT_TOOL.input_schema.properties.leads.items;
+  assert.ok(tool.required.includes("first_buyer"));
+  const { lead, ...fields } = candidate;
+  const buyer = lead.first_buyer;
+  assert.deepEqual(tool.properties.first_buyer.required, Object.keys(buyer));
+  for (const edit of [
+    ...Object.keys(buyer).map(k => ({ [k]: " " })),
+    ...["", "mailto:test@example.org", "https://name@example.org/", "https://"].map(url =>
+      ({ source: { ...buyer.source, url } })),
+  ]) {
+    const [parsed] = parseLeads({ leads: [{ ...fields, ...lead, first_buyer: { ...buyer, ...edit } }] });
+    assert.equal(parsed.lead.first_buyer, undefined);
+    assert.equal(parsed.lead.pitch, lead.pitch);
+    assert.equal((await run({ candidate: parsed })).accepted, false);
+  }
+  assert.equal(calls.length, 0);
 });
 
 test("current assignments belong to the candidate and never become history or proof", async () => {

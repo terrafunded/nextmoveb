@@ -150,8 +150,11 @@ export function urlsIn(value: unknown): string[] {
   return found;
 }
 
-/** Blanks the address of any source that no search returned. Returns how many. */
-function blankUnknownUrls(value: unknown, known: Set<string>): number {
+type SearchPages = Map<string, { title: string; url: string }>;
+
+/** Blanks missing addresses. For a scout pass the search result itself
+ * to review, so a rewritten title cannot turn a sales page into a directory. */
+function blankUnknownUrls(value: unknown, known: Set<string>, pages?: SearchPages): number {
   let blanked = 0;
   const walk = (node: unknown): void => {
     if (Array.isArray(node)) {
@@ -160,9 +163,13 @@ function blankUnknownUrls(value: unknown, known: Set<string>): number {
       const record = node as Record<string, unknown>;
       if (typeof record.url === "string" && record.url.trim()) {
         const key = normalizeUrl(record.url);
-        if (!key || !known.has(key)) {
+        const page = pages?.get(key);
+        if (!key || !known.has(key) || (pages && !page)) {
           record.url = "";
           blanked += 1;
+        } else if (page) {
+          record.url = page.url;
+          record.title = page.title;
         }
       }
       Object.values(record).forEach(walk);
@@ -172,11 +179,15 @@ function blankUnknownUrls(value: unknown, known: Set<string>): number {
   return blanked;
 }
 
-function collectSearchUrls(content: Anthropic.ContentBlock[], known: Set<string>): void {
+function collectSearchUrls(content: Anthropic.ContentBlock[], known: Set<string>, pages?: SearchPages): void {
   for (const block of content) {
     if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
       for (const result of block.content) {
-        if (result.type === "web_search_result" && result.url) known.add(normalizeUrl(result.url));
+        if (result.type !== "web_search_result" || !result.url) continue;
+        const key = normalizeUrl(result.url);
+        if (!key) continue;
+        known.add(key);
+        if (pages && result.title?.trim()) pages.set(key, { title: result.title.trim(), url: result.url });
       }
     }
   }
@@ -238,6 +249,7 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
   const budgetMs = input.budgetMs ?? 240_000;
   const totals: Totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, searches: 0 };
   const known = new Set<string>((input.knownUrls ?? []).map(normalizeUrl).filter(Boolean));
+  const pages: SearchPages | undefined = input.kind === "scout" ? new Map() : undefined;
 
   const controller = new AbortController();
   let timedOut = false;
@@ -329,7 +341,7 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
           (block) => block.type === "server_tool_use" && block.name === "web_search",
         ).length;
       }
-      collectSearchUrls(message.content, known);
+      collectSearchUrls(message.content, known, pages);
 
       const assistantContent = message.content as unknown as Anthropic.ContentBlockParam[];
       const submit = message.content.find(
@@ -352,7 +364,7 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
         // Validate exactly what can be saved. Leave the original tool call intact
         // in the model's transcript if it needs to correct the submission.
         const output = structuredClone(submit.input);
-        const blanked = blankUnknownUrls(output, known);
+        const blanked = blankUnknownUrls(output, known, pages);
         const problems = input.validate ? input.validate(output) : [];
         if (problems.length === 0) {
           return {

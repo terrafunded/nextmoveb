@@ -172,3 +172,27 @@ test("a search result must be a usable web page to count as evidence", async () 
   assert.equal(result.blanked_urls, 3);
   assert.deepEqual(result.output.sources.map(s => s.url), ["", "", ""]);
 });
+
+test("scouts retain real search titles and URLs for spending and access, even across turns", async () => {
+  const spending = { title: "Annual offers", url: "https://example.org/offers" };
+  const route = { title: "Regional store directory", url: "https://www.example.org/stores/" };
+  const data = { ok: true, leads: [
+    { sources: [{ ...spending, title: "Procurement award" }], first_buyer: {
+      source: { title: "Sale confirmed", url: "http://example.org/stores" },
+    } },
+    { first_buyer: { source: { title: "Missing", url: "https://example.org/other" } } },
+    { first_buyer: { source: { title: "Invented", url: "https://example.org/untitled" } } },
+  ] };
+  const { run } = setup([
+    turn("pause_turn", 1, [{ type: "web_search_tool_result", content:
+      [route, spending, { url: "https://example.org/untitled" }].map(p => ({ ...p, type: "web_search_result" })) }]),
+    turn("tool_use", 0, [{ type: "tool_use", name: "submit", id: "buyer", input: data }]),
+  ]);
+  const result = await run("scout");
+  assert.deepEqual(result.output.leads[0].first_buyer.source, route);
+  assert.deepEqual(result.output.leads[0].sources, [spending]);
+  assert.equal(result.output.leads[1].first_buyer.source.url, "");
+  assert.equal(result.output.leads[2].first_buyer.source.url, "");
+  assert.equal(result.blanked_urls, 2);
+  assert.equal(data.leads[0].first_buyer.source.title, "Sale confirmed");
+});

@@ -127,6 +127,14 @@ const leadItem = obj("One new niche.", {
   client_pays_for: str("What is bought, and who the money goes to."),
   you_get_paid: str("Who pays the member, when, and under which conditions, as far as it is known."),
   acquisition: str("How the first buyers could be reached and who would sell. Flag unconfirmed access."),
+  first_buyer: obj("A public route to the first buyer, independent of any hoped-for partner. Plain English for the member.", {
+    role: str("Budget holder and precise kind of organization. No personal names."),
+    trigger: str("What observable event or pain makes this a buyer now? Phrase as a sign to look for."),
+    route: str("Where to find matching buyers on the cited page and how to approach one. Name a specific list, filter, request or application step. Flag access conditions."),
+    test: str("One small action this week to test willingness to pay. Specify a concrete offer or ask. Never imply it was sent."),
+    signal: str("What observable response would justify a next step, and when to stop. Interest alone is insufficient."),
+    source: { ...source, description: "A page from this search that actually locates these buyers or their buying process. Independent of the spending evidence in sources." },
+  }),
   growth: str("What can be reused or delegated to grow, and the main constraint on doing so."),
   advantage: str("Why customers might keep choosing this business as tools improve. Label hypotheses."),
   why_it_pays: str("Who pays, why they pay it, and whether it is paid once per deal or comes back every month."),
@@ -134,7 +142,7 @@ const leadItem = obj("One new niche.", {
   unknown: str(
     "What is still unknown and matters most: the money for the member's role, whether it would run without them, and what it needs (capital, debt, time before the first payment) when the profile sets no limit.",
   ),
-  sources,
+  sources: { ...sources, description: "Evidence for the buyer's spending or a real provider's terms for this work. A buyer directory alone cannot establish either." },
 });
 
 export const SCOUT_TOOL: SubmitTool = {

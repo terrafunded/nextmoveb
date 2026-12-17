@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isSourceUrl } from "./source-url";
 
 /**
  * Shapes shared by the engine (which writes them) and the screens (which read them).
@@ -123,6 +124,21 @@ const uncertainState = z.enum(UNCERTAIN_STATES).catch("open");
 
 // ---------- lead (what the scout found, before the dossier) ----------
 
+const buyerLine = z.string().trim().min(1).max(600).regex(/[\p{L}\p{N}]/u);
+/** Public route to a buyer. This does not establish a sale or personal access. */
+export const FirstBuyerSchema = z.object({
+  role: buyerLine,
+  trigger: buyerLine,
+  route: buyerLine,
+  test: buyerLine,
+  signal: buyerLine,
+  source: z.object({
+    title: buyerLine,
+    url: z.string().trim().refine(isSourceUrl),
+  }),
+});
+export type FirstBuyer = z.infer<typeof FirstBuyerSchema>;
+
 export const LeadSchema = lenient({
   /** Null for a lead the member typed in, until the dossier places it. */
   lane: z.enum(LANES).nullable().catch(null),
@@ -132,6 +148,7 @@ export const LeadSchema = lenient({
   client_pays_for: str,
   you_get_paid: str,
   acquisition: str.optional(),
+  first_buyer: FirstBuyerSchema.optional().catch(undefined),
   growth: str.optional(),
   advantage: str.optional(),
   why_it_pays: str,

@@ -1,8 +1,9 @@
 import type { Source } from "@/lib/types";
+import { isSourceUrl } from "@/lib/source-url";
 
 /** Only real web addresses become links. Anything else is left out. */
 export function isLink(source: Source | null | undefined): source is Source {
-  return Boolean(source) && /^https?:\/\//i.test(source!.url);
+  return !!source && isSourceUrl(source.url);
 }
 
 export function hostOf(url: string): string {

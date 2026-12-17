@@ -205,6 +205,19 @@ marker follows a retry. Regular scheduled work does not request this mode.
   can serve and a route from an affordable test to mature operation. Discovery
   and review use the same profile and feedback as dossiers, without inheriting
   their formatting tasks or example calculations.
+- A concrete path to the buyer moves a hypothesis up, particularly in contrast.
+  Vary the channel while preserving distinct weekly work. Unverified referrals
+  stay in reserve. A hypothesis supplies no evidence.
+- New scouts use their existing search allowance to find evidence of spending
+  and a way to locate potential buyers. The search provides the actual titles
+  and addresses. The lead stores the budget holder, trigger, route, proposed
+  test, success or stop condition and public source under first_buyer. Review
+  separately checks the buyer, the route and the test. A listing alone cannot
+  establish spending. A price alone cannot establish access or a sale.
+- The dossier checks the route again. A lost route releases the place. A new
+  public route is untested until the member has tried it. The dossier shows
+  the proposed test and current access status. Nothing is sent. Older leads
+  and member submissions without this field keep their previous behavior.
 - Each search considers up to two different buyer problems in its lane within
   the same four-query allowance. The alternative gets its own review only if
   the first fails. At most one proceeds. The single replacement job reserves

@@ -6,7 +6,7 @@ const { ProfileSchema, JourneySchema, PortraitSchema } = loader()("@/lib/types")
 const date = "2026-01-01";
 const lanes = ["known", "digital", "contrast"];
 const { nextLanes } = loader()("@/lib/engine/round");
-const { SessionError } = loader({
+const { SessionError, urlsIn } = loader({
   "@/lib/config": { config: {} }, "@/lib/db": {}, "@/lib/engine/store": {},
 })("@/lib/engine/anthropic");
 
@@ -35,6 +35,9 @@ function discoveryBatch() {
   })) };
 }
 
+const buyerChecks = { buyer_identified: true, route_supported: true, testable: true };
+const uncertain = { access: { state: "partly_backed", note: "Directory found. Response untested." } };
+
 function candidate(lane) {
   return {
     lane, title: "Original " + lane, industry: "Industry " + lane, mechanism: "Subscription",
@@ -43,6 +46,13 @@ function candidate(lane) {
     you_get_paid: "Once a month", why_it_pays: "Lower admin costs",
     first_evidence: "Posted subscription rates.", unknown: "Margins",
     acquisition: "Distributor", growth: "Reuse", advantage: "Customer history",
+    first_buyer: {
+      role: "Retail purchasing manager", trigger: "New store opening",
+      route: "Use the public opening list to find stores accepting catalog proposals.",
+      test: "Offer a paid sample catalog to three new stores.",
+      signal: "Continue if one store orders a paid sample. Stop if all three decline.",
+      source: { title: "Store opening directory", url: "https://example.org/openings/" + lane },
+    },
     sources: [{ title: "Rates", url: "https://example.org/prices" }],
   };
 }
@@ -51,7 +61,7 @@ function setup() {
   const settings = { dossiers_per_night: 3, blocked_domains: [], never_propose: [] };
   const journey = JourneySchema.parse({});
   const ideas = [], jobs = [], calls = [];
-  const state = { settings, journey, ideas, jobs, calls, discoveries: [], spend: 0 };
+  const state = { settings, journey, ideas, jobs, calls, discoveries: [], spend: 0, buyerChecks: { ...buyerChecks } };
   const service = {
     from(table) {
       assert.equal(table, "nm_jobs");
@@ -109,8 +119,7 @@ function setup() {
       listActiveJobs: () => jobs.filter(j => ["queued","running"].includes(j.status)),
     },
     "@/lib/engine/anthropic": {
-      SessionError,
-      urlsIn: () => [],
+      SessionError, urlsIn,
       runSession: async input => {
         const job = jobs.find(j => j.id === input.jobId);
         if (input.kind === "discovery") {
@@ -129,7 +138,7 @@ function setup() {
     if (input.kind === "scout_review") {
       const ref = JSON.parse(input.user.split("History: ").at(-1).split("\nCandidate: ")[0]).length;
       const different = ref ? "different" : "unknown";
-      return { paying_source: 1, closest: ref, viable: true, respects_limits: true, fits_profile: true,
+      return { ...state.buyerChecks, paying_source: 1, closest: ref, viable: true, respects_limits: true, fits_profile: true,
         fits_lane: true, distinct_from_all: true, reason: "Distinct work.",
         comparison: { industry: different, revenue: different, owner_work: different,
           acquisition: different, scalability: different, competitive_advantage: different } };
@@ -453,6 +462,8 @@ test("historical jobs, member ideas, refreshes, smaller limits and backlog all c
 test("an older draft gets a review without requiring fields that did not exist", async () => {
   const s = setup();
   const draft = candidate("known");
+  delete draft.first_buyer;
+  s.buyerChecks = {};
   delete draft.growth;
   delete draft.advantage;
   delete draft.acquisition;
@@ -468,6 +479,39 @@ test("an older draft gets a review without requiring fields that did not exist",
   assert.deepEqual(s.calls.map(c => c.kind), ["scout_review"]);
   assert.match(s.calls[0].user, /draft predates/);
   assert.equal(s.ideas.length, 1);
+});
+
+test("a draft saved before buyer tests can resume with its original growth details", async () => {
+  const s = setup();
+  const { title, mechanism, industry, ...lead } = candidate("digital");
+  delete lead.first_buyer;
+  s.buyerChecks = {};
+  s.ideas.push({ id: "saved", lane: "digital", title, mechanism, industry, lead,
+    origin: "engine", status: "researching", work: lead.you_would });
+  await s.plan();
+  const result = await s.run(s.jobs.find(j => j.payload.lane === "digital"));
+  assert.equal(result.accepted, true);
+  assert.equal(result.opportunity_id, "saved");
+  assert.deepEqual(s.calls.map(c => c.kind), ["scout_review"]);
+  assert.equal(s.discoveries.length, 0);
+  assert.equal(s.ideas[0].lead.first_buyer, undefined);
+  assert.equal(s.ideas[0].lead.growth, "Reuse");
+  assert.equal(s.jobs.at(-1).opportunity_id, "saved");
+});
+
+test("an interrupted draft with a buyer route still has to pass its independent access check", async () => {
+  const s = setup();
+  const { title, mechanism, industry, ...lead } = candidate("contrast");
+  s.ideas.push({ id: "pending", lane: "contrast", title, mechanism, industry, lead,
+    origin: "engine", status: "researching", work: lead.you_would });
+  s.buyerChecks.route_supported = false;
+  await s.plan();
+  const result = await s.run(s.jobs.find(j => j.payload.lane === "contrast"));
+  assert.deepEqual(s.calls.map(c => c.kind), ["scout_review"]);
+  assert.equal(result.accepted, false);
+  assert.equal(s.ideas[0].status, "rejected");
+  assert.equal(result.retry, true);
+  assert.equal(s.jobs.at(-1).payload.lane, "contrast");
 });
 
 test("failed builds release a place unless the card was published before the failure", () => {
@@ -521,13 +565,54 @@ test("a finished dossier that changes to an existing weekly role is withheld", a
   await s.run(s.jobs[0]);
   await s.run(s.jobs[1]);
   s.respond = input => input.kind === "dossier"
-    ? { outcome: "ready", card: { you_would: "Work in known!" } } : undefined;
+    ? { outcome: "ready", card: { you_would: "Work in known!", uncertain } } : undefined;
   const result = await s.run(s.jobs.at(-1));
   assert.equal(result.outcome, "reject");
   assert.match(result.reason, /weekly role/);
   assert.equal(s.ideas[1].status, "rejected");
   assert.equal(result.retry, true);
   assert.equal(s.jobs.at(-1).payload.lane, "digital");
+});
+
+test("a new dossier that loses the route or omits its access note releases only that lane", async () => {
+  for (const access of [
+    { state: "open", note: "The directory has closed." },
+    { state: "partly_backed", note: "  " },
+    { state: "to_confirm" },
+    { state: "backed", note: "" },
+  ]) {
+    const s = setup();
+    await s.plan();
+    await s.run(s.jobs.find(job => job.payload.lane === "contrast"));
+    s.respond = () => ({ outcome: "ready", card: { you_would: "Review opening dates", uncertain: { access } } });
+    const result = await s.run(s.jobs.at(-1));
+    assert.equal(result.outcome, "reject");
+    assert.match(result.reason, /route to a first buyer/);
+    assert.equal(result.retry, true);
+    assert.equal(s.ideas[0].status, "rejected");
+    const retry = s.jobs.at(-1);
+    assert.equal(retry.kind, "scout");
+    assert.equal(retry.payload.lane, "contrast");
+    assert.equal(retry.payload.pass, 2);
+  }
+});
+
+test("a first dossier cannot claim the public route already worked for the member", async () => {
+  const s = setup();
+  const job = { id: "preview", night: date, kind: "scout", payload: { lane: "known", pass: 1, holdForReview: true } };
+  s.jobs.push(job);
+  await s.run(job);
+  const note = "A store has already bought the sample.";
+  s.respond = () => ({ outcome: "ready", card: {
+    you_would: "Review store openings", uncertain: { access: { state: "backed", note } },
+  } });
+  const result = await s.run(s.jobs.at(-1));
+  assert.equal(result.outcome, "review");
+  const access = result.draft.card.uncertain.access;
+  assert.equal(access.state, "partly_backed");
+  assert.match(access.note, /still need to test/);
+  assert.doesNotMatch(access.note, /already bought/);
+  assert.equal(s.ideas.length, 0);
 });
 
 test("a private review round compares all drafts without showing them or changing an earlier card", async () => {
@@ -544,11 +629,19 @@ test("a private review round compares all drafts without showing them or changin
   const builds = s.jobs.filter(job => job.kind === "dossier" && job.payload.holdForReview);
   assert.equal(builds.length, 3);
   s.respond = (input, job) => ({ outcome: "ready", title: "Draft " + job.payload.lane,
-    card: { you_would: "Task " + job.id } });
+    card: { you_would: "Task " + job.id, uncertain } });
   for (const build of builds) {
+    const expected = candidate(build.payload.lane);
+    assert.deepEqual(build.payload.candidate.lead.first_buyer, expected.first_buyer);
     const result = await s.run(build);
     assert.equal(result.outcome, "review");
     assert.equal(result.draft.title, "Draft " + build.payload.lane);
+    const call = s.calls.at(-1);
+    assert.equal(call.kind, "dossier");
+    assert.deepEqual(new Set(call.knownUrls), new Set([expected.first_buyer.source.url, expected.sources[0].url]));
+    assert.ok(call.user.includes(expected.first_buyer.route));
+    assert.ok(call.user.includes(expected.first_buyer.source.url));
+    assert.ok(!discoveryBatch().possibilities.some(p => call.user.includes(p.access)));
   }
   assert.equal(s.ideas.length, 1);
   assert.equal((await s.plan()).queued, 0);
@@ -577,7 +670,7 @@ test("a separate pilot has its own duplicate check and never leaks observations 
   await s.plan();
   assert.equal(s.jobs.length, 3);
   s.respond = input => input.kind === "scout_review" ? {
-    paying_source: 1, closest: 0, viable: true, respects_limits: true, fits_profile: true,
+    ...buyerChecks, paying_source: 1, closest: 0, viable: true, respects_limits: true, fits_profile: true,
     fits_lane: true, distinct_from_all: true, reason: "Other businesses differ.", distinct_from_pilot: false,
     comparison: { industry: "unknown", revenue: "unknown", owner_work: "unknown",
       acquisition: "unknown", scalability: "unknown", competitive_advantage: "unknown" },
@@ -593,6 +686,73 @@ test("a separate pilot has its own duplicate check and never leaks observations 
     assert.doesNotMatch(JSON.stringify(call), /Sensitive reply|Private notes|Private ask/);
   }
   assert.ok(s.calls[1].tool.input_schema.required.includes("distinct_from_pilot"));
+});
+
+test("hypotheses cannot fill a missing buyer, a blank route or a stripped source URL", async () => {
+  const s = setup();
+  s.onDiscovery = () => {
+    const batch = discoveryBatch();
+    for (const p of batch.possibilities) p.first_buyer = candidate(p.lane).first_buyer;
+    return batch;
+  };
+  await s.plan();
+  s.respond = (input, job) => {
+    const lead = candidate(job.payload.lane);
+    if (lead.lane === "known") delete lead.first_buyer;
+    if (lead.lane === "digital") lead.first_buyer.route = "  ";
+    if (lead.lane === "contrast") lead.first_buyer.source.url = "";
+    return { leads: [lead] };
+  };
+  for (const job of s.jobs.slice()) {
+    const result = await s.run(job);
+    assert.equal(result.accepted, false);
+    assert.equal(result.retry, true);
+    assert.equal(result.searches, 4);
+    assert.equal(s.jobs.at(-1).payload.lane, job.payload.lane);
+  }
+  assert.equal(s.ideas.length, 0);
+  assert.deepEqual(s.calls.map(c => c.kind), ["scout", "scout", "scout"]);
+  assert.ok(s.calls.every(c => !c.user.includes("https://example.org/openings/")));
+  assert.ok(s.jobs.every(j => j.kind === "scout"));
+});
+
+test("a buyer route must survive all three checks, even with evidence of spending", async () => {
+  for (const field of Object.keys(buyerChecks)) {
+    const s = setup();
+    s.buyerChecks[field] = false;
+    await s.plan();
+    const result = await s.run(s.jobs.find(j => j.payload.lane === "contrast"));
+    assert.equal(result.accepted, false);
+    assert.equal(result.retry, true);
+    assert.deepEqual(s.calls.map(c => c.kind), ["scout", "scout_review"]);
+    const review = s.calls.at(-1);
+    assert.equal(review.maxSearches, 0);
+    assert.ok(review.tool.input_schema.required.includes(field));
+    assert.equal(s.ideas.length, 0);
+    assert.ok(s.jobs.every(j => j.kind === "scout"));
+  }
+});
+
+test("after a bad access source the supported alternative keeps its own evidence and route", async () => {
+  const s = setup();
+  await s.plan();
+  const incomplete = candidate("contrast");
+  incomplete.title = "No source for the first buyer";
+  incomplete.first_buyer.source.url = "";
+  const supported = candidate("contrast");
+  s.respond = input => input.kind === "scout" ? { leads: [incomplete, supported] } : undefined;
+  const result = await s.run(s.jobs.find(j => j.payload.lane === "contrast"));
+  assert.equal(result.accepted, true);
+  assert.equal(result.searches, 4);
+  assert.equal(result.dismissed.length, 1);
+  assert.deepEqual(s.calls.map(c => c.kind), ["scout", "scout_review"]);
+  const reviewed = JSON.parse(s.calls[1].user.split("\nCandidate: ")[1]);
+  assert.equal(reviewed.title, supported.title);
+  assert.deepEqual(reviewed.lead.sources, supported.sources);
+  assert.deepEqual(reviewed.lead.first_buyer, supported.first_buyer);
+  assert.equal(s.ideas.length, 1);
+  assert.deepEqual(s.ideas[0].lead.first_buyer, supported.first_buyer);
+  assert.equal(s.jobs.at(-1).opportunity_id, s.ideas[0].id);
 });
 
 test("a supported alternative gets its own review and shares the original four searches", async () => {
@@ -661,7 +821,7 @@ test("a new finalist decision during a paid build prevents publication", async (
   await s.run(s.jobs[0]);
   s.respond = () => {
     s.journey.started_at = s.journey.finalists_at = new Date().toISOString();
-    return { outcome: "ready", title: "A draft", card: { you_would: "New work" } };
+    return { outcome: "ready", title: "A draft", card: { you_would: "New work", uncertain } };
   };
   assert.match((await s.run(s.jobs.at(-1))).skipped, /Exploration ended/);
   assert.equal(s.ideas[0].status, "researching");
