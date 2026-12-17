@@ -240,15 +240,54 @@ test("with no viable lead, each lane sees eight different choices within its ori
   assert.deepEqual(assigned.sort((a,b) => a - b), Array.from({ length: 24 }, (_, i) => i + 1));
 });
 
+test("20 to 23 usable options proceed without regenerating the whole list", async () => {
+  for (const n of [20, 21, 22, 23]) {
+    const s = setup();
+    await s.plan();
+    s.onDiscovery = input => {
+      const output = { possibilities: discoveryBatch().possibilities.slice(0, n) };
+      assert.deepEqual(input.validate(output), []);
+      return output;
+    };
+    s.respond = () => ({ leads: [] });
+    for (const job of s.jobs) await s.run(job);
+    assert.equal(s.discoveries.length, 1);
+    assert.equal(s.jobs[0].payload.discovery.status, "partial");
+    assert.equal(s.jobs[2].result.discovery.assigned.length, Math.ceil((n - 16) / 2));
+    const ids = s.jobs.flatMap(j => j.result.discovery.assigned);
+    assert.equal(new Set(ids).size, n);
+    assert.equal(ids.length, n);
+  }
+});
+
+test("only eligible options count toward skipping a discovery correction", async () => {
+  const s = setup();
+  await s.plan();
+  s.onDiscovery = input => {
+    const possibilities = discoveryBatch().possibilities;
+    for (const row of possibilities.slice(19)) row.work = possibilities[0].work;
+    assert.ok(input.validate({ possibilities }).length);
+    const repaired = discoveryBatch();
+    assert.deepEqual(input.validate(repaired), []);
+    return repaired;
+  };
+  await s.run(s.jobs[0]);
+  assert.equal(s.jobs[0].payload.discovery.status, "ready");
+  assert.equal(s.jobs[0].payload.discovery.possibilities.length, 24);
+});
+
 test("recoverable incomplete generation retains valid rows for the round", async () => {
   const s = setup();
   await s.plan();
   const possibilities = discoveryBatch().possibilities.slice(0, 4);
   s.onDiscovery = input => {
     assert.ok(input.validate({ possibilities }).length);
-    throw new SessionError("Incomplete response", "not_ready");
+    const error = new SessionError("Incomplete response", "not_ready");
+    error.cost_usd = 0.33;
+    throw error;
   };
-  await s.run(s.jobs[0]);
+  const result = await s.run(s.jobs[0]);
+  assert.equal(Math.round(result.cost_usd * 100), 53);
   const plan = s.jobs[0].payload.discovery;
   assert.equal(plan.status, "partial");
   assert.equal(plan.possibilities.length, 4);

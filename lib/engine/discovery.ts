@@ -56,20 +56,23 @@ export async function discover(input: Input) {
     const generated = parsePossibilities(output).length;
     const ranked = selectPossibilities(output, history, pilot);
     const rows = LANES.flatMap(lane => ranked[lane]);
-    const missing = LANES.filter(lane => ranked[lane].length < 8);
     if (rows.length > plan.possibilities.length) {
       plan.generated = generated;
       plan.possibilities = rows;
     }
-    return missing.length ? [
+    // A usable 20 to 23 already supplies all three lanes. Buying a rewrite
+    // of the entire batch for one missing row can consume the search window.
+    if (rows.length >= 20) return [];
+    const missing = LANES.filter(lane => ranked[lane].length < 8);
+    return [
       "Return all 24 complete entries. Include eight different roles in each lane, replace duplicates and avoid prior work. Check these lanes: " + missing.join(", "),
-    ] : [];
+    ];
   };
   try {
     const session = await runSession({
       kind: "discovery", jobId: job.id, night, system: input.system,
       user: discoveryPrompt(night, history, misses), tool: DISCOVERY_TOOL,
-      maxSearches: 0, maxTokens: 12500, budgetMs: Math.max(1, Math.floor(input.budgetMs * 0.44)),
+      maxSearches: 0, maxTokens: 24000, budgetMs: Math.max(1, Math.floor(input.budgetMs * 0.44)),
       validate: consider,
     });
     cost = session.cost_usd;
@@ -78,6 +81,7 @@ export async function discover(input: Input) {
     // Keep valid rows from a partial submission. Only use the existing search
     // as a fallback after a recoverable error. A closed budget always wins.
     if (!(error instanceof SessionError) || error.failure === "closed" || error.failure === "fatal") throw error;
+    cost = error.cost_usd;
   }
   plan.status = plan.possibilities.length === 24 ? "ready" : plan.possibilities.length ? "partial" : "unavailable";
   await saveDiscovery(job, plan);
@@ -88,7 +92,7 @@ export async function discover(input: Input) {
  * two pairs in reserve. Keep a reserve even for an incomplete list. */
 export function shortlistFor(rows: Possibility[], lane: Lane, pass: 1 | 2, index: number) {
   const own = rows.filter(p => p.lane === lane);
-  const first = Math.max(1, Math.floor(own.length / 2));
+  const first = Math.ceil(own.length / 2);
   const middle = first + Math.ceil((own.length - first) / 2);
   if (pass === 1) return own.slice(0, first);
   return index === 0 ? own.slice(first, middle) : own.slice(middle);

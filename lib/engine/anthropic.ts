@@ -19,6 +19,9 @@ export class SessionError extends Error {
    * closed: the journey or a research limit stopped a running session.
    */
   readonly failure: SessionFailure;
+  /** Usage billed before failure, so a job continuing with partial data
+   * can include the same amount recorded in the monthly ledger. */
+  cost_usd = 0;
   constructor(message: string, failure: SessionFailure = "fatal") {
     super(message);
     this.name = "SessionError";
@@ -38,7 +41,7 @@ export type SubmitTool = {
 };
 
 export type SessionInput = {
-  /** Label stored in nm_usage: scout, dossier, dossier_refresh, question, contact_kit. */
+  /** Label stored in nm_usage, including offline discovery and scout review. */
   kind: string;
   jobId: string | null;
   night?: string | null;
@@ -447,6 +450,7 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
     // A stream that was cut still reports what it had read.
     if (inFlight) addUsage(totals, inFlight.currentMessage?.usage);
     const sessionError = toSessionError(error, timedOut, budgetMs);
+    sessionError.cost_usd = costUsd(model, totals);
     failure = sessionError.message;
     throw sessionError;
   } finally {

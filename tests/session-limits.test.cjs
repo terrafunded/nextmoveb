@@ -77,6 +77,15 @@ test("a smaller scout allowance survives a missing search counter", async () => 
   assert.deepEqual(calls.map(allowance), [2, 1]);
 });
 
+test("a partial discovery reports the full recorded cost to the job on failure", async () => {
+  const { run, calls, ledger } = setup([submit(false), submit(false)]);
+  await assert.rejects(run("discovery", 0), { failure: "not_ready", cost_usd: 0.02 });
+  assert.equal(calls.length, 2);
+  assert.equal(ledger.length, 1);
+  assert.equal(ledger[0].cost_usd, 0.02);
+  assert.equal(ledger[0].ok, false);
+});
+
 test("discovery and review stay offline even if a caller supplies a search allowance", async () => {
   for (const kind of ["discovery", "scout_review"]) {
     const { run, calls, ledger } = setup([submit(false), submit()]);

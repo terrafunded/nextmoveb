@@ -188,12 +188,13 @@ marker follows a retry. Regular scheduled work does not request this mode.
 ### Independent search checks
 
 - The first open scout asks for 24 hypotheses, eight per lane, in one
-  session without web access. The selection compares weekly work, sector,
+  session without web access. The selection compares work families, weekly work, sector,
   revenue, buyer and access across lanes, against prior work and the pilot.
   The first scout keeps the ordered list in its private job payload. All
   lanes and replacements for that UTC date and mode share that list.
   An interrupted generation falls back to the rotating tasks. A partial
-  result keeps complete rows in their own lanes. Legacy drafts go directly
+  result keeps complete rows in their own lanes. With at least 20 usable
+  possibilities it skips an expensive whole-list correction. Legacy drafts go directly
   to review. Only a supported lead can become an opportunity.
 - In each full lane, four options go to the first research session. If
   needed the replacement uses two unused pairs in sequence. No session

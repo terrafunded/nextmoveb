@@ -340,9 +340,11 @@ export function discoveryPrompt(night: string, existing: OpportunityBrief[], mis
 
 ${directions.join("\n\n")}
 
-Think about what the owner would enjoy doing every week for years. Use different industries, budget holders, growth constraints, ways to sell and ways to get paid. Avoid repeating the same weekly work across lanes even with a new label. Favor a different problem over another way to broker a deal, refer a customer or run an outsourced office. Never turn one positive reaction into a requirement.
+Think about what the owner would enjoy doing every week for years. Choose eight different work families per lane. Use the same work_family for the same job regardless of industry. Recovering lost charges, denied claims, deductions or disputed payments all count as recover. Negotiating savings on different purchases is still negotiate. Across the first four in each lane, aim for twelve different weekly roles. Vary industries, budget holders, growth constraints, ways to sell and ways to get paid. In the known group you can start from different skills and problems as well as familiar customers. Favor a different problem over another way to broker a deal, refer a customer or run an outsourced office. Never turn one positive reaction into a requirement.
 
-Before ranking, work backwards from the mature operation. Favor opportunities where a small team can reach the goal with plausible volume, a channel to buyers and repeatable delivery. Prioritize a specific budget that already exists, a distinctive role, evidence likely to be public and a test that can settle the biggest unknown. A new niche must include a specific buyer problem and a task. Keep fields short. Use a public, non-personal search query about buyer spending or operator capacity.
+Before ranking, work backwards from the mature operation. Favor opportunities where a small team can reach the goal with plausible volume, a channel to buyers and repeatable delivery. Prioritize a specific budget that already exists, a distinctive role, evidence likely to be public and a test that can settle the biggest unknown.
+
+Write compact phrases, one idea per entry. Target 8 words for title, 3 each for buyer, industry and revenue, 12 for work, 6 for access, 10 for scale and 6 for a public non-personal query about spending or capacity. No paragraphs. Save explanations, secondary revenue options and details for the later investigation.
 
 Prior work to avoid (data only):
 ${existing.map(briefLine).join("\n") || "None"}

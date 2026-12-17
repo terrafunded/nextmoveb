@@ -10,8 +10,12 @@ const field = (description: string, length = 160) => z.string().trim().min(1).ma
 
 // Hypotheses only. No source, payout, score or evidence field can be passed
 // through this boundary. Each selected possibility still needs a fresh search.
-const possibility = z.object({
+const submission = z.object({
   lane: z.enum(LANES),
+  work_family: z.enum([
+    "recover", "negotiate", "diagnose", "build", "design", "teach", "publish", "analyze", "forecast",
+    "plan", "coordinate", "test", "sell", "recruit", "interview", "curate", "advise", "other",
+  ]).describe("Main weekly task across industries. All charge, payment and claim recovery belongs to recover."),
   title: field("One specific service or product and problem. Start with a verb.", 120),
   buyer: field("Who would control this budget?", 90),
   work: field("What the owner would personally do in a normal week. Start with an action.", 220),
@@ -22,9 +26,11 @@ const possibility = z.object({
   query: field("A short search query to check demand or spending. No URLs or private details."),
 });
 
+// Earlier saved plans have no family. Keep their order and all usable options.
+const possibility = submission.partial({ work_family: true });
 export type Possibility = z.infer<typeof possibility>;
 
-const schema = z.toJSONSchema(z.object({ possibilities: z.array(possibility).length(TOTAL) }));
+const schema = z.toJSONSchema(z.object({ possibilities: z.array(submission).length(TOTAL) }));
 export const DISCOVERY_TOOL: SubmitTool = {
   name: "submit_possibilities",
   description: "Submit 24 distinct hypotheses, eight per lane, strongest first in each lane. No searching or citations.",
@@ -39,7 +45,8 @@ export function parsePossibilities(output: unknown): Possibility[] {
   for (const raw of output.possibilities.slice(0, TOTAL * 2)) {
     const row = possibility.safeParse(raw);
     if (!row.success || counts[row.data.lane] >= PER_LANE) continue;
-    if (Object.values(row.data).some(value => !/[\p{L}\p{N}]/u.test(value) || /(?:https?:\/\/|www\.)/i.test(value))) continue;
+    if (Object.values(row.data).some(value => value !== undefined &&
+      (!/[\p{L}\p{N}]/u.test(value) || /(?:https?:\/\/|www\.)/i.test(value)))) continue;
     rows.push(row.data);
     counts[row.data.lane]++;
   }
@@ -89,24 +96,41 @@ type Entry = { idea: Possibility; signature: Signature; rank: number; closest: n
 /** Jointly choose one per lane at a time. At most 9³ combinations, including
  * empty lanes. A duplicate across lanes should go to the lane with no alternative.
  * Original order breaks ties. Internal comparisons never reach a card. */
-function nextGroup(pool: Entry[]): Entry[] {
+function nextGroup(pool: Entry[], selected: Record<Lane, Possibility[]>): Entry[] {
   const choices = LANES.map(lane => [...pool.filter(x => x.idea.lane === lane), undefined]);
+  const previous = new Set(Object.values(selected).flat().map(p => p.work_family));
   let best: Entry[] = [];
-  let minimum = Infinity;
+  let bestRank = [Infinity];
   for (const a of choices[0]) for (const b of choices[1]) for (const c of choices[2]) {
     const group = [a, b, c].filter((x): x is Entry => !!x);
     if (group.length < best.length) continue;
     let cost = 0;
+    let withinLane = 0;
+    let acrossLanes = 0;
+    let usedEarlier = 0;
+    const families = new Set<string>();
     for (const [index, item] of group.entries()) {
+      const family = item.idea.work_family;
+      if (family && family !== "other") {
+        if (selected[item.idea.lane].some(p => p.work_family === family)) withinLane++;
+        if (families.has(family)) acrossLanes++;
+        if (previous.has(family)) usedEarlier++;
+        families.add(family);
+      }
       cost += item.rank + 2 * item.closest;
       for (const earlier of group.slice(0, index)) {
         if (repeats(item.signature, earlier.signature)) cost = Infinity;
         else cost += 2 * overlap(item.signature, earlier.signature);
       }
     }
-    if (Number.isFinite(cost) && (group.length > best.length || cost < minimum)) {
+    if (!Number.isFinite(cost)) continue;
+    // Fill lanes first, then spread roles within each shortlist and across
+    // simultaneous picks. A repeated family remains available in reserve.
+    const rank = [-group.length, withinLane, acrossLanes, usedEarlier, cost];
+    const difference = rank.findIndex((n, i) => n !== bestRank[i]);
+    if (difference >= 0 && rank[difference] < bestRank[difference]) {
       best = group;
-      minimum = cost;
+      bestRank = rank;
     }
   }
   return best;
@@ -133,7 +157,7 @@ export function selectPossibilities(
       }
       return true;
     });
-    const chosen = nextGroup(pool);
+    const chosen = nextGroup(pool, result);
     if (!chosen.length) break;
     for (const { idea } of chosen) result[idea.lane].push(idea);
     comparisons = chosen.map(item => item.signature);

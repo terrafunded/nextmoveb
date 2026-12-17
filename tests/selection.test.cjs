@@ -18,7 +18,8 @@ test("the discovery tool asks for 24 compact hypotheses and preserves the order 
   const schema = DISCOVERY_TOOL.input_schema.properties.possibilities;
   assert.equal(schema.minItems, 24);
   assert.equal(schema.maxItems, 24);
-  assert.deepEqual(schema.items.required.sort(), Object.keys(idea("known")).sort());
+  assert.deepEqual(schema.items.required.sort(), [...Object.keys(idea("known")), "work_family"].sort());
+  assert.ok(schema.items.properties.work_family.enum.includes("recover"));
   const possibilities = lanes.flatMap(lane => Array.from({ length: 8 }, (_, i) =>
     idea(lane, { title: "Offer " + lane + i, work: "Task " + lane + i })));
   const input = { possibilities };
@@ -27,6 +28,50 @@ test("the discovery tool asks for 24 compact hypotheses and preserves the order 
   for (const lane of lanes) assert.deepEqual(selected[lane], possibilities.filter(p => p.lane === lane));
   assert.deepEqual(selectPossibilities(input, [], null), selected);
   assert.deepEqual(input, saved);
+});
+
+test("a first shortlist spreads weekly roles across sectors and keeps alternate recovery work in reserve", () => {
+  const possibilities = [
+    ["recover", "Contest freight invoices", "Shipping"],
+    ["recover", "Find missing charges", "Veterinary care"],
+    ["recover", "Resubmit warranty claims", "Appliances"],
+    ["recover", "Reverse deductions", "Consumer goods"],
+    ["recover", "Resolve card disputes", "Online stores"],
+    ["teach", "Coach intake staff", "Clinics"],
+    ["forecast", "Predict enrollment", "Schools"],
+    ["build", "Create a scheduling tool", "Construction"],
+  ].map(([work_family, work, industry]) => idea("digital", { title: work, work, industry, work_family }));
+  const { digital } = selectPossibilities({ possibilities }, [], null);
+  assert.deepEqual(digital.slice(0, 4).map(p => p.work_family), ["recover", "teach", "forecast", "build"]);
+  assert.deepEqual(digital.slice(4), possibilities.slice(1, 5));
+  assert.deepEqual(parsePossibilities({ possibilities: digital }), digital);
+});
+
+test("simultaneous picks and later picks consider other lanes without sacrificing any places", () => {
+  const possibilities = [
+    idea("known", { title: "Recover deposits", work: "Reconcile cancelled orders", work_family: "recover" }),
+    idea("digital", { title: "Recover fees", work: "Trace unbilled services", work_family: "recover" }),
+    idea("digital", { title: "Edit reports", work: "Write inspection bulletins", work_family: "publish" }),
+    idea("digital", { title: "Plan routes", work: "Set delivery schedules", work_family: "plan" }),
+    idea("contrast", { title: "License courses", work: "Teach shop designers", work_family: "teach" }),
+  ];
+  const selected = selectPossibilities({ possibilities }, [], null);
+  assert.deepEqual(selected.known, [possibilities[0]]);
+  assert.deepEqual(selected.digital, [possibilities[2], possibilities[3], possibilities[1]]);
+  assert.deepEqual(selected.contrast, [possibilities[4]]);
+  const only = selectPossibilities({ possibilities: possibilities.slice(0, 2) }, [], null);
+  assert.deepEqual(only.digital, [possibilities[1]]);
+  assert.deepEqual(only.known, [possibilities[0]]);
+});
+
+test("legacy and uncategorized tasks do not count as a shared family", () => {
+  const possibilities = [
+    idea("known", { title: "Tune a press", work: "Adjust ink viscosity" }),
+    idea("known", { title: "Restore prints", work: "Repair torn pages", work_family: "other" }),
+    idea("known", { title: "Bind books", work: "Stitch signatures", work_family: "other" }),
+    idea("known", { title: "Design lessons", work: "Teach illustration", work_family: "teach" }),
+  ];
+  assert.deepEqual(selectPossibilities({ possibilities }, [], null).known, possibilities);
 });
 
 test("malformed rows cannot erase other lanes, supply evidence or take more than eight places", () => {
