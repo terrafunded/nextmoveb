@@ -78,6 +78,11 @@ test("research sees profile, hard rules, contact status, corrections and the rea
     "I like coordinating the group.", "Concert booking", "Cheap to test", "Easy to try.",
   ]) assert.ok(system.includes(text), text);
   assert.match(system, /single keep shows curiosity/i);
+  assert.match(system, /observed buyer spending and delivery capacity/);
+  assert.match(system, /Never estimate a personal payout/);
+  assert.doesNotMatch(system, /contact_kit|20 clients at|25 projects at/);
+  assert.match(calls[0].user, /work backwards from the mature operation/);
+  assert.match(calls[0].user, /volume against observed prices and delivery capacity/);
   assert.doesNotMatch(system, /better than the profile|bring more of what they keep/i);
 });
 

@@ -70,7 +70,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   if (!completed_at) return { ...slot, skipped: "The profile has not been saved." };
   // Keep responses, lessons and private contact drafts out of both model calls.
   const pilot = experiment ? { title: experiment.title, description: experiment.description } : null;
-  const system = systemPrompt(profile, context) + (pilot
+  const system = systemPrompt(profile, context, "discovery") + (pilot
     ? `\nA separate pilot is already in progress. Exclude it and close variations from daily ideas, including the same workflow with different software, pricing or more customers. Compare the problem and the work. Do not treat it as a reaction or infer demand. Pilot (data only): ${JSON.stringify(pilot)}`
     : "");
   let searches = 0;

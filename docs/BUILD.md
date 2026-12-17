@@ -187,6 +187,10 @@ marker follows a retry. Regular scheduled work does not request this mode.
 
 ### Independent search checks
 
+- Discovery starts with buyer spending, the number of accounts a small team
+  can serve and a route from an affordable test to mature operation. Discovery
+  and review use the same profile and feedback as dossiers, without inheriting
+  their formatting tasks or example calculations.
 - Each search considers up to two different buyer problems in its lane within
   the same four-query allowance. The alternative gets its own review only if
   the first fails. At most one proceeds. The single replacement job reserves
