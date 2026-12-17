@@ -176,3 +176,9 @@ another web search and records its comparison on the job. If research rules
 out a candidate, only that lane gets one further attempt within the same limits.
 A round may finish with fewer than three ideas. A member submission or a dossier
 refresh does not use a nightly place.
+
+A server-queued scout with `holdForReview: true` prepares a separate private
+round for the same date. It uses the normal profile, budget, search, review
+and dossier validation. Drafts stay in the job queue until a separate release.
+They do not create cards, questions, contacts or notifications. The review
+marker follows a retry. Regular scheduled work does not request this mode.

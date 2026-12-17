@@ -124,7 +124,7 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
     }
 
     try {
-      await sendPendingEmails();
+      if (job.payload.holdForReview !== true) await sendPendingEmails();
     } catch (error) {
       console.error("engine: email failed", error instanceof Error ? error.message : error);
     }

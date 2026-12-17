@@ -16,6 +16,7 @@ import {
   removeCoverImage,
   saveCoverImage,
   savePortrait,
+  toOpportunity,
   updateOpportunity,
   type OpportunityPatch,
 } from "@/lib/db";
@@ -34,6 +35,7 @@ import { engineContext } from "./context";
 import { runScout, retryLane } from "./scout";
 import { scoutSlot } from "./round";
 import { repeatsWork } from "./review";
+import { previewLead, withPreviewLeads } from "./preview";
 import { makePhotograph } from "./images";
 import {
   contactPrompt,
@@ -68,6 +70,7 @@ import {
   clearQuestions,
   listKnowledgeNotes,
   listOpportunityBriefs,
+  listRoundJobs,
   nightOf,
 } from "./store";
 
@@ -113,7 +116,11 @@ function contactEventBody(kit: ContactKit): string {
 // ---------- dossier: first build ----------
 
 async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
-  const opportunity = job.opportunity_id ? await getOpportunity(job.opportunity_id) : null;
+  const staged = previewLead(job);
+  if (job.payload.holdForReview === true && !staged) return { skipped: "Invalid review draft." };
+  const opportunity = staged
+    ? toOpportunity({ ...staged, id: job.id, status: "researching", origin: "engine" })
+    : job.opportunity_id ? await getOpportunity(job.opportunity_id) : null;
   if (!opportunity) return { skipped: "The opportunity no longer exists." };
   if (opportunity.status !== "researching") {
     return { skipped: `Its dossier is already built (status ${opportunity.status}).` };
@@ -160,9 +167,12 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
 
   const breaks = parsed.dossier.rules.breaks;
   // Research can sharpen the title and the weekly task after the first review.
+  const history = staged
+    ? withPreviewLeads(await listOpportunityBriefs(), await listRoundJobs(job.night ?? nightOf()))
+    : !own && parsed.outcome === "ready" && !breaks.length ? await listOpportunityBriefs() : [];
   const duplicate = !own && parsed.outcome === "ready" && !breaks.length && repeatsWork(
     parsed.title || opportunity.title, parsed.card.you_would,
-    (await listOpportunityBriefs()).filter(o => o.id !== opportunity.id),
+    history.filter(o => o.id !== opportunity.id),
   );
   if (parsed.outcome === "reject" || breaks.length > 0 || duplicate) {
     const reason =
@@ -170,7 +180,7 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
       (breaks.length > 0 ? breakReason(breaks) : "") ||
       parsed.reject_reason ||
       "The research did not hold up.";
-    await updateOpportunity(opportunity.id, {
+    if (!staged) await updateOpportunity(opportunity.id, {
       status: "rejected",
       rejected_reason: reason,
       ...(own && parsed.title ? { title: parsed.title } : {}),
@@ -179,6 +189,10 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     const retry = !own && await retryLane(job, opportunity.title + ". " + reason);
     return { outcome: "reject", reason, retry, broke_rule: breaks.length > 0, ...usage };
   }
+
+  // Reviewed batches stay in the private job queue, including questions and
+  // contact drafts. Do not publish or notify while the set is incomplete.
+  if (staged) return { outcome: "review", draft: parsed, removed_urls: session.blanked_urls, ...usage };
 
   // A retry of this job starts from a clean list of questions.
   await clearQuestions(opportunity.id);

@@ -549,7 +549,8 @@ export async function enqueueJob(input: {
 }
 
 export async function listJobs(options: { statuses?: Job["status"][]; limit?: number } = {}) {
-  let query = db().from("nm_jobs").select(JOB_COLUMNS).order("created_at", { ascending: false });
+  let query = db().from("nm_jobs").select(JOB_COLUMNS)
+    .is("payload->>holdForReview", null).order("created_at", { ascending: false });
   if (options.statuses) query = query.in("status", options.statuses);
   const rows = must(await query.limit(options.limit ?? 50), "list jobs");
   return (rows ?? []) as unknown as Job[];

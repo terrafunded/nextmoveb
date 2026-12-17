@@ -1,7 +1,7 @@
 import "server-only";
 import { config } from "@/lib/config";
 import {
-  createOpportunity, getJourney, getOpportunity, getProfile, getSettings, monthCostUsd, updateOpportunity,
+  createOpportunity, enqueueJob, getJourney, getOpportunity, getProfile, getSettings, monthCostUsd, updateOpportunity,
 } from "@/lib/db";
 import { viewJourney, WAITING_PILE, WAITING_PILE_BEFORE_START } from "@/lib/journey";
 import type { Job } from "@/lib/types";
@@ -13,6 +13,7 @@ import { reviewCandidate } from "./review";
 import { nextLanes, roundPlaces, scoutSlot } from "./round";
 import { parseLeads, SCOUT_TOOL, type ScoutLead } from "./schemas";
 import { listOpportunityBriefs, listRoundJobs, nightOf } from "./store";
+import { withPreviewLeads } from "./preview";
 
 // A second search is a separate, idempotent job. Each search gets at most
 // four web queries. The reviewer never performs a web search.
@@ -26,13 +27,16 @@ async function openForResearch(): Promise<boolean> {
 export async function retryLane(job: Job, reason: string): Promise<boolean> {
   const slot = scoutSlot(job.payload);
   if (!slot || slot.pass !== 1 || !job.night || !(await openForResearch())) return false;
-  return enqueueScout(job.night, { lane: slot.lane, pass: 2 }, reason);
+  return enqueueScout(job.night, { ...slot, pass: 2 }, reason);
 }
 
-async function checkCapacity(night: string) {
-  const [journey, settings, jobs, ideas] = await Promise.all([
+async function checkCapacity(night: string, preview = false) {
+  const [journey, settings, allJobs, published] = await Promise.all([
     getJourney(), getSettings(), listRoundJobs(night), listOpportunityBriefs(),
   ]);
+  // One private review round per date. Ordinary planning still counts all jobs.
+  const jobs = preview ? allJobs.filter(j => j.payload.holdForReview === true) : allJobs;
+  const ideas = preview ? withPreviewLeads(published, jobs) : published;
   const view = viewJourney(journey);
   const remaining = (view.started ? WAITING_PILE : WAITING_PILE_BEFORE_START)
     - ideas.filter(o => o.status === "ready" && !o.kept).length;
@@ -48,8 +52,8 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   const startedAt = Date.now();
   const night = job.night ?? nightOf();
   if (!(await openForResearch())) return { skipped: "Research is paused, closed or over budget." };
-  const initial = await checkCapacity(night);
   const slot = scoutSlot(job.payload);
+  const initial = await checkCapacity(night, slot?.holdForReview);
   if (!slot) {
     // A legacy job may have been scheduled before this deployment.
     if ("lane" in job.payload) return { skipped: "Unknown search lane." };
@@ -69,7 +73,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   let candidate: ScoutLead | undefined;
 
   // Recover a previously interrupted handoff without buying that search again.
-  const draft = pass === 1 && initial.ideas.find(o => o.status === "researching"
+  const draft = !slot.holdForReview && pass === 1 && initial.ideas.find(o => o.status === "researching"
     && o.origin === "engine" && o.lane === lane);
   const prior = draft ? await getOpportunity(draft.id) : null;
   if (prior && prior.status !== "researching") return { ...slot, skipped: "Draft already processed." };
@@ -101,7 +105,8 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   if (!candidate) return decline("No single supported opportunity was found. Try another sector and role.");
   // The scout may have spent the last of the month's budget.
   if (!(await openForResearch())) return { ...slot, skipped: "Stopped before review.", searches, cost_usd: cost };
-  const existing = (await listOpportunityBriefs()).filter(o => o.id !== prior?.id);
+  const existing = slot.holdForReview ? (await checkCapacity(night, true)).ideas
+    : (await listOpportunityBriefs()).filter(o => o.id !== prior?.id);
   const review = await reviewCandidate({
     candidate, lane, existing, system, jobId: job.id, night,
     legacyDraft: !!prior && prior.lead.acquisition === undefined && prior.lead.growth === undefined
@@ -111,7 +116,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   cost += review.cost_usd;
   const audit = review.comparison ? { comparison: review.comparison, closest_id: review.closest_id } : {};
   if (!review.accepted) return { ...await decline(review.reason), ...audit };
-  const latest = await checkCapacity(night);
+  const latest = await checkCapacity(night, slot.holdForReview);
   if (!latest.available(slot) || !(await openForResearch())) {
     return { ...slot, skipped: "Stopped before starting a dossier.", searches, cost_usd: cost };
   }
@@ -119,6 +124,12 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   const compared = new Set(existing.map(o => o.id));
   if (latest.ideas.some(o => o.id !== prior?.id && !compared.has(o.id))) {
     return decline("The comparison changed during the review. Compare against the updated list.");
+  }
+  if (slot.holdForReview) {
+    // Nothing member-facing is written until the complete set has been reviewed.
+    const build = await enqueueJob({ kind: "dossier", night, payload: { ...slot, candidate } });
+    return { ...slot, ...audit, accepted: true, reason: review.reason, build_id: build.id,
+      dossiers_queued: 1, searches, cost_usd: cost };
   }
   const idea = prior ?? await createOpportunity({ ...candidate, origin: "engine" });
   const queued = await enqueueDossierBuild(idea.id, { night, slot });

@@ -60,5 +60,8 @@ export function nextLanes(jobs: RoundJob[], ideas: OpportunityBrief[], limit: nu
 
 export function scoutSlot(payload: Record<string, unknown>): ScoutSlot | null {
   const lane = asLane(payload.lane);
-  return lane ? { lane, pass: payload.pass === 2 ? 2 : 1 } : null;
+  return lane ? {
+    lane, pass: payload.pass === 2 ? 2 : 1,
+    ...(payload.holdForReview === true ? { holdForReview: true } : {}),
+  } : null;
 }

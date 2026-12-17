@@ -54,7 +54,12 @@ function setup() {
       },
       getOpportunity: id => ideas.find(o => o.id === id),
       updateOpportunity: (id, patch) => Object.assign(ideas.find(o => o.id === id), patch),
-      enqueueJob: data => jobs.push({ ...data, id: "d-" + jobs.length, status: "queued" }),
+      toOpportunity: data => data,
+      enqueueJob: data => {
+        const row = { ...data, id: "d-" + jobs.length, status: "queued" };
+        jobs.push(row);
+        return row;
+      },
     },
     "@/lib/engine/kick": { kickWorker: () => {} },
     "@/lib/engine/images": {},
@@ -269,4 +274,44 @@ test("a finished dossier that changes to an existing weekly role is withheld", a
   assert.equal(s.ideas[1].status, "rejected");
   assert.equal(result.retry, true);
   assert.equal(s.jobs.at(-1).payload.lane, "digital");
+});
+
+test("a private review round compares all drafts without showing them or changing an earlier card", async () => {
+  const s = setup();
+  s.ideas.push({ title: "Earlier idea", cover: { name: "Earlier", image: null }, status: "ready", lane: "known", id: "prior", origin: "engine" });
+  s.jobs.push({ kind: "dossier", status: "done", opportunity_id: "prior", payload: {} });
+  const starts = lanes.map(lane => ({ id: "p-" + lane, night: date, kind: "scout",
+    payload: { lane, pass: 1, holdForReview: true }, status: "queued" }));
+  s.jobs.push(...starts);
+  for (const job of starts) assert.equal((await s.run(job)).accepted, true);
+  assert.match(s.calls[5].user, /Earlier idea/);
+  assert.match(s.calls[5].user, /Original known/);
+  assert.match(s.calls[5].user, /Original digital/);
+  const builds = s.jobs.filter(job => job.kind === "dossier" && job.payload.holdForReview);
+  assert.equal(builds.length, 3);
+  s.respond = (input, job) => ({ outcome: "ready", title: "Draft " + job.payload.lane,
+    card: { you_would: "Task " + job.id } });
+  for (const build of builds) {
+    const result = await s.run(build);
+    assert.equal(result.outcome, "review");
+    assert.equal(result.draft.title, "Draft " + build.payload.lane);
+  }
+  assert.equal(s.ideas.length, 1);
+  assert.equal((await s.plan()).queued, 0);
+  assert.ok((await s.run(starts[0])).skipped);
+});
+
+test("a private rejection or technical retry cannot leak into a normal search", async () => {
+  const s = setup();
+  const job = { id: "a", kind: "scout", night: date, payload: { lane: "known", pass: 1, holdForReview: true } };
+  s.jobs.push(job);
+  await s.run(job);
+  const build = s.jobs.at(-1);
+  s.respond = () => ({ outcome: "reject", reject_reason: "New evidence" });
+  assert.equal((await s.run(build)).retry, true);
+  const retry = s.jobs.at(-1);
+  assert.equal(retry.payload.holdForReview, true);
+  assert.equal(retry.payload.pass, 2);
+  assert.equal((await s.run(retry)).retry, false);
+  assert.equal(s.ideas.length, 0);
 });
