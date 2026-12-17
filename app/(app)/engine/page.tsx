@@ -178,6 +178,8 @@ function Queue({ jobs, titles }: { jobs: Job[]; titles: Map<string, string> }) {
         const title = job.opportunity_id ? titles.get(job.opportunity_id) : undefined;
         const lane = LANES.find(key => job.payload.lane === key);
         const reason = job.kind === "scout" && (job.result?.reason ?? job.result?.skipped);
+        const discovery = job.kind === "scout" ? job.result?.discovery as
+          { owner?: string; generated?: number; eligible?: number; assigned?: number[] } | undefined : undefined;
         return (
           <li
             key={job.id}
@@ -191,6 +193,14 @@ function Queue({ jobs, titles }: { jobs: Job[]; titles: Map<string, string> }) {
                   {lane && job.payload.pass === 2 ? " · Second search" : ""}
                 </div>
                 {title ? <p className="sm break-words">{title}</p> : null}
+                {discovery?.owner === job.id && typeof discovery.generated === "number" ? (
+                  <p className="sm">
+                    {discovery.generated} possibilities considered across all groups · {discovery.eligible} after filtering
+                  </p>
+                ) : null}
+                {discovery?.assigned?.length ? (
+                  <p className="sm">{plural(discovery.assigned.length, "option", "options")} shortlisted for this search</p>
+                ) : null}
                 {typeof reason === "string" ? <p className="sm break-words">{reason}</p> : null}
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -357,7 +367,7 @@ export default async function EnginePage() {
 
       <Section
         title="Where the leads come from"
-        sub="Each search starts from a different question. A separate review checks who pays and how your week would differ from earlier ideas."
+        sub="The engine considers eight possibilities in each group. It researches the strongest ones and checks who pays and how your week would differ from earlier ideas."
       >
         <ul className="m-0 flex list-none flex-wrap items-stretch gap-2 p-0">
           {LANES.map((lane) => (

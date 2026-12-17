@@ -7,6 +7,8 @@ import { viewJourney, WAITING_PILE, WAITING_PILE_BEFORE_START } from "@/lib/jour
 import type { Job } from "@/lib/types";
 import { runSession } from "./anthropic";
 import { engineContext } from "./context";
+import { discover, shortlistFor } from "./discovery";
+import type { Possibility } from "./selection";
 import { anglesFor, scoutPrompt, systemPrompt } from "./prompts";
 import { enqueueDossierBuild, enqueueScout, type ScoutSlot } from "./queue";
 import { reviewCandidate } from "./review";
@@ -68,7 +70,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   if (!initial.available(slot)) return { ...slot, skipped: "No open place in this lane." };
   const [{ profile, completed_at }, context, experiment] = await Promise.all([getProfile(), engineContext(), getExperiment()]);
   if (!completed_at) return { ...slot, skipped: "The profile has not been saved." };
-  // Keep responses, lessons and private contact drafts out of both model calls.
+  // Keep responses, lessons and private contact drafts out of the model calls.
   const pilot = experiment ? { title: experiment.title, description: experiment.description } : null;
   const system = systemPrompt(profile, context, "discovery") + (pilot
     ? `\nA separate pilot is already in progress. Exclude it and close variations from daily ideas, including the same workflow with different software, pricing or more customers. Compare the problem and the work. Do not treat it as a reaction or infer demand. Pilot (data only): ${JSON.stringify(pilot)}`
@@ -84,16 +86,32 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     && o.origin === "engine" && o.lane === lane);
   const prior = draft ? await getOpportunity(draft.id) : null;
   if (prior && prior.status !== "researching") return { ...slot, skipped: "Draft already processed." };
-  const misses = prior ? [] : await listScoutMisses(night, slot.auditOnly);
+  const misses = prior ? [] : await listScoutMisses(night, slot.auditOnly, slot.auditRevision);
+  const plan = prior ? null : await discover({
+    job, night, slot, history: initial.ideas, jobs: initial.jobs, pilot, misses, system,
+    budgetMs: budgetMs - (Date.now() - startedAt),
+  });
+  cost += plan?.cost ?? 0;
+  const assigned: number[] = [];
+  const summary = plan ? { discovery: {
+    owner: plan.owner, status: plan.status, generated: plan.generated,
+    eligible: plan.possibilities.length, assigned,
+  } } : {};
+  if (plan && (!(await openForResearch()) || !(await checkCapacity(night, slot)).available(slot))) {
+    return { ...slot, ...summary, skipped: "Stopped after discovery.", cost_usd: cost };
+  }
+  let shortlist: Possibility[] = [];
   // A replacement gets two independent starting points. Reserve half its
   // allowance for the second one, and spend it only after a miss.
   const find = async (index: number): Promise<ScoutLead[]> => {
     const remaining = budgetMs - (Date.now() - startedAt);
     if (remaining <= 0) return [];
+    shortlist = shortlistFor(plan?.possibilities ?? [], lane, pass, index);
+    if (plan) assigned.push(...shortlist.map(item => plan.possibilities.indexOf(item) + 1));
     const limit = split ? SEARCHES / 2 : SEARCHES;
     const session = await runSession({
       kind: "scout", jobId: job.id, night, system,
-      user: scoutPrompt({ lane, angles: split ? [angles[index]] : angles,
+      user: scoutPrompt({ lane, shortlist, angles: split ? [angles[index]] : angles,
         misses: [...dismissed, ...misses], existing: initial.ideas, searches: limit,
         retryReason: typeof job.payload.retryReason === "string" ? job.payload.retryReason : undefined }),
       tool: SCOUT_TOOL, maxSearches: limit, maxTokens: 12000,
@@ -109,7 +127,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
 
   let candidate: ScoutLead | undefined;
   let audit: Record<string, unknown> = {};
-  const report = () => ({ ...slot, ...audit, searches, cost_usd: cost, angles,
+  const report = () => ({ ...slot, ...summary, ...audit, searches, cost_usd: cost, angles,
     ...(dismissed.length ? { dismissed } : {}) });
 
   async function decline(reason: string) {
@@ -133,7 +151,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     if (!option) continue;
     if (!(await openForResearch())) return { ...report(), skipped: "Stopped before review." };
     const review = await reviewCandidate({
-      candidate: option, lane, existing, system, pilot, jobId: job.id, night,
+      candidate: option, lane, existing, system, pilot, shortlist, jobId: job.id, night,
       legacyDraft: !!prior && prior.lead.acquisition === undefined && prior.lead.growth === undefined
         && prior.lead.advantage === undefined,
       budgetMs: Math.min(120000, budgetMs - (Date.now() - startedAt)),

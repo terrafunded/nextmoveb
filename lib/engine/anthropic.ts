@@ -249,7 +249,8 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
     description: input.tool.description,
     input_schema: input.tool.input_schema as Anthropic.Tool.InputSchema,
   };
-  const searchLimit = input.kind === "scout" ? Math.min(input.maxSearches, 4) : input.maxSearches;
+  const searchLimit = input.kind === "discovery" || input.kind === "scout_review"
+    ? 0 : input.kind === "scout" ? Math.min(input.maxSearches, 4) : input.maxSearches;
   let requested = false;
 
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: input.user }];

@@ -50,6 +50,18 @@ export async function deferOverlappingScout(job: Job): Promise<boolean> {
 
 export type RoundJob = Pick<Job, "id" | "kind" | "payload" | "opportunity_id" | "status" | "result">;
 
+/** The worker replaces result on completion. Keep the shared plan on the
+ * owning scout, guarded against writes from a previous claim. */
+export async function saveDiscovery(job: Job, discovery: unknown): Promise<void> {
+  const row = must(
+    await db().from("nm_jobs").update({ payload: { ...job.payload, discovery } })
+      .eq("id", job.id).eq("kind", "scout").eq("status", "running").eq("attempts", job.attempts)
+      .select("id").maybeSingle(),
+    "save discovery",
+  );
+  if (!row) throw new Error("The scout no longer owns this search.");
+}
+
 /** Include closed jobs so a second planner cannot buy a second batch on the same UTC date. */
 export async function listRoundJobs(night: string, auditOnly = false, auditRevision?: string): Promise<RoundJob[]> {
   const rows = must(
@@ -63,13 +75,17 @@ export async function listRoundJobs(night: string, auditOnly = false, auditRevis
 
 // These are search dead ends, never preferences or member decisions. A short
 // window avoids buying the same search again and lets new evidence age in.
-export async function listScoutMisses(night: string, auditOnly = false): Promise<string[]> {
+export async function listScoutMisses(night: string, auditOnly = false, auditRevision?: string): Promise<string[]> {
   const since = new Date(Date.parse(night) - 13 * 86_400_000).toISOString().slice(0, 10);
   const query = db().from("nm_jobs").select("misses:result->dismissed")
     .eq("kind", "scout").eq("status", "done").gte("night", since).lte("night", night)
     .not("result->dismissed", "is", null);
-  const rows = must(await (auditOnly ? query.eq("payload->>auditOnly", "true") :
-    query.is("payload->>holdForReview", null)).order("created_at", { ascending: false }).limit(20),
+  if (auditOnly) {
+    query.eq("payload->>auditOnly", "true");
+    if (auditRevision) query.eq("payload->>auditRevision", auditRevision);
+    else query.is("payload->>auditRevision", null);
+  } else query.is("payload->>holdForReview", null);
+  const rows = must(await query.order("created_at", { ascending: false }).limit(20),
     "recent search misses");
   return ((rows ?? []) as unknown as { misses: unknown }[])
     .flatMap(row => Array.isArray(row.misses) ? row.misses : [])

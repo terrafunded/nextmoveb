@@ -77,7 +77,18 @@ test("a smaller scout allowance survives a missing search counter", async () => 
   assert.deepEqual(calls.map(allowance), [2, 1]);
 });
 
-for (const kind of ["scout", "scout_review", "dossier", "question", "dossier_refresh"]) {
+test("discovery and review stay offline even if a caller supplies a search allowance", async () => {
+  for (const kind of ["discovery", "scout_review"]) {
+    const { run, calls, ledger } = setup([submit(false), submit()]);
+    await run(kind, 4);
+    assert.deepEqual(calls.map(allowance), [0, 0]);
+    assert.equal(ledger.length, 1);
+    assert.equal(ledger[0].kind, kind);
+    assert.equal(ledger[0].searches, 0);
+  }
+});
+
+for (const kind of ["discovery", "scout", "scout_review", "dossier", "question", "dossier_refresh"]) {
   test(kind + " includes unrecorded cost before a second request", async () => {
     const { run, calls, ledger } = setup([submit(false)], { spent: 0.99 });
     await assert.rejects(run(kind, 0), { failure: "closed", message: /budget/ });

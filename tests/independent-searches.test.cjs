@@ -6,6 +6,34 @@ const { ProfileSchema, JourneySchema, PortraitSchema } = loader()("@/lib/types")
 const date = "2026-01-01";
 const lanes = ["known", "digital", "contrast"];
 const { nextLanes } = loader()("@/lib/engine/round");
+const { SessionError } = loader({
+  "@/lib/config": { config: {} }, "@/lib/db": {}, "@/lib/engine/store": {},
+})("@/lib/engine/anthropic");
+
+// Unverified possibilities deliberately have no overlap with the completed
+// leads below. A possibility must never supply evidence to a card.
+function discoveryBatch() {
+  const tasks = [
+    ["Schedule rehearsals", "Concert halls"], ["Map accessible seats", "Theaters"],
+    ["Inspect replacement parts", "Repair shops"], ["Compare fabric swatches", "Tailors"],
+    ["Catalog antique books", "Libraries"], ["Grade recycled fibers", "Paper mills"],
+    ["Design sorting bins", "Warehouses"], ["Forecast ingredient shortages", "Bakeries"],
+    ["Teach label design", "Tea importers"], ["Analyze missed deliveries", "Florists"],
+    ["Translate visitor guides", "Museums"], ["Edit lesson recordings", "Language schools"],
+    ["Test checkout flows", "Game stores"], ["Write equipment manuals", "Tool makers"],
+    ["Index archive photos", "Newspapers"], ["Adapt sheet music", "Choirs"],
+    ["Evaluate soil samples", "Nurseries"], ["Publish exhibit reviews", "Galleries"],
+    ["License stitch patterns", "Upholsterers"], ["Organize sample tastings", "Cafes"],
+    ["Certify ingredient origins", "Grocers"], ["Predict weather delays", "Marinas"],
+    ["Prototype toy packaging", "Toy brands"], ["Reconcile visitor counts", "Aquariums"],
+  ];
+  return { possibilities: tasks.map(([work, buyer], i) => ({
+    lane: lanes[Math.floor(i / 8)], title: work + " for " + buyer, buyer, work, industry: buyer,
+    revenue: ["Per site", "Monthly subscription", "Per order"][i % 3],
+    access: buyer + " trade group", scale: "Delegate preparation. Check capacity for " + work,
+    query: buyer + " contract prices",
+  })) };
+}
 
 function candidate(lane) {
   return {
@@ -23,7 +51,7 @@ function setup() {
   const settings = { dossiers_per_night: 3, blocked_domains: [], never_propose: [] };
   const journey = JourneySchema.parse({});
   const ideas = [], jobs = [], calls = [];
-  const state = { settings, journey, ideas, jobs, calls, spend: 0 };
+  const state = { settings, journey, ideas, jobs, calls, discoveries: [], spend: 0 };
   const service = {
     from(table) {
       assert.equal(table, "nm_jobs");
@@ -66,15 +94,31 @@ function setup() {
     "@/lib/engine/images": {},
     "@/lib/engine/store": {
       nightOf: () => date, failedDossierBuilds: () => new Map(),
-      listOpportunityBriefs: () => ideas.slice(), listScoutMisses: () => jobs.flatMap(j => j.result?.dismissed ?? []),
-      listRoundJobs: (_night, audit = false) => jobs.filter(j => !!j.payload.auditOnly === audit),
+      listOpportunityBriefs: () => ideas.slice(),
+      listScoutMisses: (_night, audit = false, revision) => jobs.filter(j =>
+        audit ? j.payload.auditOnly && j.payload.auditRevision === revision : !j.payload.holdForReview)
+        .flatMap(j => j.result?.dismissed ?? []),
+      listRoundJobs: (night, audit = false, revision) => jobs.filter(j =>
+        (!j.night || j.night === night) && !!j.payload.auditOnly === audit &&
+        (!audit || j.payload.auditRevision === revision)),
+      saveDiscovery: (job, discovery) => {
+        assert.equal(job.kind, "scout");
+        assert.equal(job.status, "running");
+        jobs.find(j => j.id === job.id).payload.discovery = structuredClone(discovery);
+      },
       listActiveJobs: () => jobs.filter(j => ["queued","running"].includes(j.status)),
     },
     "@/lib/engine/anthropic": {
+      SessionError,
       urlsIn: () => [],
       runSession: async input => {
-        calls.push(input);
         const job = jobs.find(j => j.id === input.jobId);
+        if (input.kind === "discovery") {
+          state.discoveries.push(input);
+          const output = await state.onDiscovery?.(input, job) ?? discoveryBatch();
+          return { output, searches: input.maxSearches, cost_usd: 0.1 };
+        }
+        calls.push(input);
         const output = state.respond?.(input, job) ?? defaults(input, job);
         return { output, searches: input.maxSearches, cost_usd: 0.1 };
       },
@@ -93,6 +137,7 @@ function setup() {
     throw Error("Unexpected session: " + input.kind);
   }
   state.plan = () => load("@/lib/engine/index").startResearch("nightly");
+  state.retry = job => load("@/lib/engine/scout").retryLane(job, "Interrupted search");
   state.run = async job => {
     job.status = "running";
     const result = await load("@/lib/engine/jobs").runJob(job, 540000);
@@ -123,6 +168,173 @@ test("simultaneous plans buy one search per lane and compare each lead to its pr
   assert.equal((await s.plan()).queued, 0);
   assert.equal(s.jobs.length, 6);
   assert.equal(s.ideas.length, 3);
+});
+
+test("three lanes share a single offline discovery and only verified leads reach dossiers", async () => {
+  const s = setup();
+  await s.plan();
+  const scouts = s.jobs.slice().reverse();
+  for (const job of scouts) assert.equal((await s.run(job)).accepted, true);
+  assert.equal(s.discoveries.length, 1);
+  assert.equal(s.discoveries[0].maxSearches, 0);
+  assert.equal(s.discoveries[0].jobId, scouts[0].id);
+  assert.equal(scouts.filter(j => j.payload.discovery).length, 1);
+  const hypotheses = discoveryBatch().possibilities;
+  for (const job of scouts) {
+    const search = s.calls.find(c => c.jobId === job.id && c.kind === "scout");
+    const choices = hypotheses.filter(h => search.user.includes(h.title));
+    assert.ok(choices.length > 0);
+    assert.ok(choices.every(h => h.lane === job.payload.lane));
+  }
+  const builds = s.jobs.filter(j => j.kind === "dossier");
+  assert.equal(builds.length, 3);
+  assert.equal(s.ideas.length, 3);
+  for (const item of [...s.ideas, ...builds]) {
+    assert.doesNotMatch(JSON.stringify(item), /"discovery"|"possibilities"/);
+    assert.ok(!hypotheses.some(h => JSON.stringify(item).includes(h.title)));
+  }
+});
+
+test("a failed first search keeps its discovery available to other lanes and the retry", async () => {
+  const s = setup();
+  await s.plan();
+  const [first, next] = s.jobs;
+  s.respond = (input, job) => {
+    if (job === first && input.kind === "scout") throw Error("Interrupted search");
+  };
+  await assert.rejects(s.run(first), /Interrupted search/);
+  first.status = "failed";
+  assert.ok(first.payload.discovery);
+  assert.equal(s.ideas.length, 0);
+  assert.equal((await s.run(next)).accepted, true);
+  assert.equal(await s.retry(first), true);
+  const retry = s.jobs.at(-1);
+  assert.equal(retry.payload.discovery, undefined);
+  assert.equal((await s.run(retry)).accepted, true);
+  assert.equal(s.discoveries.length, 1);
+  const [initial, replacement] = s.calls.filter(c => [first.id, retry.id].includes(c.jobId) && c.kind === "scout");
+  const titles = discoveryBatch().possibilities.map(h => h.title);
+  assert.ok(titles.some(t => initial.user.includes(t)));
+  assert.ok(titles.some(t => replacement.user.includes(t)));
+  assert.ok(!titles.some(t => initial.user.includes(t) && replacement.user.includes(t)));
+});
+
+test("with no viable lead, each lane sees eight different choices within its original search limits", async () => {
+  const s = setup();
+  await s.plan();
+  s.respond = () => ({ leads: [] });
+  for (const job of s.jobs) await s.run(job);
+  assert.equal(s.discoveries.length, 1);
+  assert.equal(s.jobs.length, 6);
+  assert.equal(s.ideas.length, 0);
+  for (const lane of lanes) {
+    const titles = discoveryBatch().possibilities.filter(p => p.lane === lane).map(p => p.title);
+    const jobs = s.jobs.filter(j => j.payload.lane === lane);
+    const calls = s.calls.filter(c => jobs.some(j => j.id === c.jobId));
+    const groups = calls.map(c => titles.filter(t => c.user.includes(t)));
+    assert.deepEqual(calls.map(c => c.maxSearches), [4, 2, 2]);
+    assert.deepEqual(groups.map(group => group.length), [4, 2, 2]);
+    assert.deepEqual(groups.flat().sort(), titles.sort());
+  }
+  const assigned = s.jobs.flatMap(j => j.result.discovery.assigned);
+  assert.deepEqual(assigned.sort((a,b) => a - b), Array.from({ length: 24 }, (_, i) => i + 1));
+});
+
+test("recoverable incomplete generation retains valid rows for the round", async () => {
+  const s = setup();
+  await s.plan();
+  const possibilities = discoveryBatch().possibilities.slice(0, 4);
+  s.onDiscovery = input => {
+    assert.ok(input.validate({ possibilities }).length);
+    throw new SessionError("Incomplete response", "not_ready");
+  };
+  await s.run(s.jobs[0]);
+  const plan = s.jobs[0].payload.discovery;
+  assert.equal(plan.status, "partial");
+  assert.equal(plan.possibilities.length, 4);
+  assert.ok(possibilities.some(p => s.calls[0].user.includes(p.title)));
+  await s.run(s.jobs[1]);
+  assert.equal(s.discoveries.length, 1);
+  assert.ok(!possibilities.some(p => s.calls[2].user.includes(p.title)));
+});
+
+test("a closed or fatal discovery cannot fall back to a paid search", async () => {
+  for (const failure of ["closed", "fatal"]) {
+    const s = setup();
+    await s.plan();
+    s.onDiscovery = () => { throw new SessionError("Stop", failure); };
+    await assert.rejects(s.run(s.jobs[0]), { failure });
+    assert.equal(s.calls.length, 0);
+    assert.equal(s.ideas.length, 0);
+  }
+});
+
+test("discovery stays within the date, preview scope and audit revision that requested it", async () => {
+  const s = setup();
+  const scopes = [
+    { holdForReview: true, auditOnly: true, auditRevision: "a".repeat(40) },
+    { holdForReview: true, auditOnly: true, auditRevision: "b".repeat(40) },
+    { holdForReview: true }, {}, {},
+  ];
+  s.respond = () => ({ leads: [] });
+  for (const [i, scope] of scopes.entries()) {
+    for (const lane of ["known", "contrast"]) {
+      const job = { id: "scope-" + i + lane, kind: "scout", night: i === 4 ? "2026-01-02" : date,
+        payload: { lane, pass: 1, ...scope } };
+      s.jobs.push(job);
+      await s.run(job);
+      assert.equal(s.discoveries.length, i + 1);
+    }
+  }
+  assert.equal(s.ideas.length, 0);
+  assert.ok(s.jobs.every(j => j.kind === "scout"));
+});
+
+test("a pause, budget cap or stage change during discovery prevents every paid search", async () => {
+  for (const stop of [s => { s.spend = 10; }, s => { s.settings.engine_paused = true; },
+    s => { s.journey.started_at = s.journey.finalists_at = new Date().toISOString(); }]) {
+    const s = setup();
+    await s.plan();
+    s.onDiscovery = () => { stop(s); };
+    for (const job of s.jobs.slice()) assert.ok((await s.run(job)).skipped);
+    assert.equal(s.discoveries.length, 1);
+    assert.equal(s.calls.length, 0);
+    assert.equal(s.ideas.length, 0);
+    assert.equal(s.jobs.length, 3);
+  }
+});
+
+test("saving the discovery preserves private flags and rejects an expired claim", async () => {
+  const row = { id: "owner", kind: "scout", status: "running", attempts: 2,
+    payload: { lane: "contrast", pass: 1, holdForReview: true, auditOnly: true, auditRevision: "a".repeat(40) } };
+  const previous = structuredClone(row);
+  const svc = {
+    from(table) {
+      assert.equal(table, "nm_jobs");
+      const where = {};
+      return {
+        update(patch) { this.patch = patch; return this; },
+        eq(key, value) { where[key] = value; return this; },
+        select() { return this; },
+        maybeSingle() {
+          if (Object.keys(where).some(key => where[key] !== row[key])) return { data: null };
+          Object.assign(row, this.patch);
+          return { data: { id: row.id } };
+        },
+      };
+    },
+  };
+  const { saveDiscovery } = loader({ "@/lib/supabase": { db: () => svc, must: v => v.data } })("@/lib/engine/store");
+  const plan = discoveryBatch();
+  await saveDiscovery(previous, plan);
+  const expected = { ...previous.payload, discovery: plan };
+  assert.deepEqual(row.payload, expected);
+  for (const invalid of [{ attempts: 1 }, { id: "other" }]) {
+    await assert.rejects(saveDiscovery({ ...previous, ...invalid }, {}));
+  }
+  row.status = "done";
+  await assert.rejects(saveDiscovery(previous, {}));
+  assert.deepEqual(row.payload, expected);
 });
 
 test("a repeated weekly job gets one targeted retry and never becomes a card", async () => {
@@ -213,6 +425,7 @@ test("an older draft gets a review without requiring fields that did not exist",
   const result = await s.run(job);
   assert.equal(result.accepted, true);
   assert.equal(result.opportunity_id, "prior");
+  assert.equal(s.discoveries.length, 0);
   assert.deepEqual(s.calls.map(c => c.kind), ["scout_review"]);
   assert.match(s.calls[0].user, /draft predates/);
   assert.equal(s.ideas.length, 1);
@@ -335,7 +548,7 @@ test("a separate pilot has its own duplicate check and never leaks observations 
   assert.equal(result.retry, true);
   assert.equal(s.ideas.length, 0);
   assert.equal(s.calls.length, 2);
-  for (const call of s.calls) {
+  for (const call of [...s.discoveries, ...s.calls]) {
     assert.match(call.system, /Paint catalog pilot/);
     assert.match(call.system, /Match a shade/);
     assert.doesNotMatch(JSON.stringify(call), /Sensitive reply|Private notes|Private ask/);
@@ -454,15 +667,35 @@ test("a replacement reserves half its queries for a different task after a repea
     const one = first === "good" || first === "paused";
     assert.deepEqual(calls.map(c => c.maxSearches), one ? [2] : [2, 2]);
     assert.equal(result.searches, one ? 2 : 4);
-    assert.ok(calls[0].user.includes(result.angles[0]));
+    const titles = discoveryBatch().possibilities.filter(p => p.lane === "digital").map(p => p.title);
+    const original = s.calls.find(c => c.kind === "scout" && c.jobId === job.id);
+    const groups = [original, ...calls].map(c => titles.filter(t => c.user.includes(t)));
+    assert.ok(groups.every(group => group.length > 0));
+    assert.equal(new Set(groups.flat()).size, groups.flat().length);
     assert.ok(calls.every(c => c.user.includes("ONE possibility") && c.user.includes("unrelated market")));
     if (!one) {
-      assert.ok(calls[1].user.includes(result.angles[1]));
       if (first === "repeated") assert.match(calls[1].user, /Repeated role/);
     }
     assert.equal(s.ideas.length, first === "paused" ? 0 : 1);
     assert.equal(s.jobs.filter(j => j.kind === "dossier").length, s.ideas.length);
   }
+});
+
+test("an empty discovery reuses rotating search tasks without buying another batch", async () => {
+  const s = setup();
+  await s.plan();
+  s.onDiscovery = () => ({ possibilities: [] });
+  s.respond = () => ({ leads: [] });
+  assert.equal((await s.run(s.jobs[0])).retry, true);
+  const retry = s.jobs.at(-1);
+  const result = await s.run(retry);
+  const calls = s.calls.filter(c => c.jobId === retry.id);
+  assert.deepEqual(calls.map(c => c.maxSearches), [2, 2]);
+  assert.ok(calls[0].user.includes(result.angles[0]));
+  assert.ok(calls[1].user.includes(result.angles[1]));
+  await s.run(s.jobs[1]);
+  assert.equal(s.discoveries.length, 1);
+  assert.equal(s.ideas.length, 0);
 });
 
 test("a full cycle changes search tasks across days, lanes and replacement searches", () => {

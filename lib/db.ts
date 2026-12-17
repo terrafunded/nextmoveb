@@ -658,11 +658,35 @@ export function monthStartIso(now = new Date()): string {
 }
 
 export async function monthCostUsd(): Promise<number> {
-  const rows = must(
-    await db().from("nm_usage").select("cost_usd").gte("created_at", monthStartIso()).limit(10000),
-    "month cost",
-  );
-  return (rows ?? []).reduce((sum, r) => sum + Number(r.cost_usd), 0);
+  const start = monthStartIso();
+  const end = new Date(start);
+  end.setUTCMonth(end.getUTCMonth() + 1);
+  const pageSize = 1000;
+  let offset = 0;
+  let units = 0;
+  for (;;) {
+    // A server can return fewer rows than requested even in the middle
+    // of the ledger. An exact count avoids an extra request for small months.
+    const page = await db().from("nm_usage").select("cost_usd", { count: "exact" })
+      .gte("created_at", start).lt("created_at", end.toISOString())
+      .order("created_at").order("id").range(offset, offset + pageSize - 1);
+    const rows = must(page, "month cost");
+    const { count } = page;
+    if (!rows || count == null || !Number.isSafeInteger(count) || offset + rows.length > count ||
+      (rows.length === 0 && offset < count)) {
+      throw new Error("month cost: incomplete usage ledger");
+    }
+    for (const row of rows) {
+      // Match numeric(10,4) so a sum at the cap never rounds below it.
+      if (!/^\d+(?:\.\d{1,4})?$/.test(String(row.cost_usd))) {
+        throw new Error("month cost: invalid usage amount");
+      }
+      units += Math.round(Number(row.cost_usd) * 10_000);
+    }
+    if (!Number.isSafeInteger(units)) throw new Error("month cost: invalid usage total");
+    offset += rows.length;
+    if (offset === count) return units / 10_000;
+  }
 }
 
 /** One look at the engine for the sidebar: is it working, paused, or up to date. */
