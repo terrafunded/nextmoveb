@@ -23,6 +23,7 @@ export const APP_NAME = "Next Move B";
 export const NAV = {
   opportunities: "Opportunities",
   working: "Finalists",
+  about: "About me",
   profile: "My profile",
   engine: "Engine",
   report: "Report",
@@ -346,7 +347,11 @@ export const JOURNEY = {
   portrait_yes: "This sounds like me",
   portrait_no: "Correct this",
   list_title: "Your list",
-  next_up: "Next up",
+  review: (count: number) => `${count} ${count === 1 ? "idea" : "ideas"} to review`,
+  caught_up: "You’re all caught up.",
+  tomorrow: "Come back tomorrow to see what’s new.",
+  researching: "More ideas are being researched. Check back later.",
+  paused: "Research is paused.",
 } as const;
 
 export const ACTIONS = {

@@ -53,13 +53,18 @@ admin can ask for another picture on the Engine page.
   live in `concerns`. None of these choices makes a finalist or a hard rule.
   A historical keep has no inferred level. The daily email opens the matching
   form and waits for the member to submit it.
+- During exploration the pending queue comes first. The next card takes the
+  previous one's place. Reviewing the last one reveals the horizon, unless
+  exploration has closed. Never promise a specific number of new ideas.
+  The local horizon photograph is from [Unsplash](https://unsplash.com/photos/8uXthE3xeBI)
+  under the [Unsplash License](https://unsplash.com/license).
 - "What we've learned about you" (`nm_settings`, `portrait`) is a short summary
-  at the top of exploration. It uses the profile and the reasons behind each
+  on About me. It uses the profile and the reasons behind each
   choice. Only reactions supply links for the map.
   It asks one question at a time.
   The member says "This sounds like me" or corrects it in a line, and a
   correction outranks every pattern.
-- The map of threads at the top of the home page (`lib/threads.ts`,
+- The map of threads below the review queue and saved ideas (`lib/threads.ts`,
   `components/journey/threads.tsx`) draws only what is stored. An opportunity is
   tied to a reason when the member's latest keep or pass on it carries that
   reason. A reason is tied to a line of the summary when the engine named
@@ -141,7 +146,8 @@ admin can ask for another picture on the Engine page.
 | `lib/email/` | Resend sender, templates, the daily email, the Sunday summary |
 | `app/(app)/actions.ts` | Everything a member can do to an opportunity, reactions included |
 | `app/(app)/journey-actions.ts` | Starting the clock, moving between stages, the portrait |
-| `app/(app)/opportunities` | The home of the 90 days (clock, next card, list, portrait) and the dossier |
+| `app/(app)/opportunities` | Review queue, saved ideas, experiments, clock, map and dossiers |
+| `app/(app)/about` | What the engine has learned, its evidence, corrections and follow-up question |
 | `app/(app)/working` | Finalists |
 | `app/(app)/profile` | My profile |
 | `app/(app)/engine` | Engine, a secondary view, plus access management for admins |

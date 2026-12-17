@@ -13,7 +13,7 @@ import { JourneyBar } from "@/components/journey/bar";
 import { HowItWorks } from "@/components/journey/how";
 import { FinalistCard, KeptList, TheOne } from "@/components/journey/lists";
 import { NextAnchor } from "@/components/journey/next-anchor";
-import { PortraitBlock } from "@/components/journey/portrait";
+import { CoverPhoto } from "@/components/opportunity/cover-photo";
 import { Experiments } from "@/components/journey/experiments";
 import { reactionChoice } from "@/lib/feedback";
 import { StartPanel } from "@/components/journey/start";
@@ -23,7 +23,6 @@ import { Empty, Pill } from "@/components/ui";
 import { requireMember } from "@/lib/auth";
 import { emailEnabled } from "@/lib/config";
 import {
-  countReactions,
   getEngineGlance,
   getExperiment,
   getJourney,
@@ -60,7 +59,6 @@ export default async function OpportunitiesPage({
     portrait,
     experiment,
     reactions,
-    totalReactions,
     questions,
     jobs,
     settings,
@@ -74,7 +72,6 @@ export default async function OpportunitiesPage({
       getPortrait(),
       getExperiment(),
       listReactions({ limit: 200 }),
-      countReactions(),
       listOpenQuestions(),
       listJobs({ statuses: ["queued", "running"], limit: 50 }),
       getSettings(),
@@ -138,94 +135,13 @@ export default async function OpportunitiesPage({
   // Every thread comes from a stored reaction, so the map moves only when the member does.
   const threads = buildThreads({ opportunities: all, reactions, portrait, chosenId: journey.chosen_id });
   const showMap = profileSaved && threads.ideas.length > 0;
-  // Changes whenever the member keeps, passes or drops one, which is when the page returns to the map.
-  const reactedMark = `${threads.reacted}:${threads.links.length}:${kept.length}`;
+  const reviewed = threads.reacted > 0;
+  const paused = glance.state === "paused" || settings.engine_paused;
 
   return (
     <div className="page">
       <AutoRefresh active={makingPictures} everyMs={12000} times={40} />
-      {exploring && profileSaved ? (
-        <nav className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-semibold" aria-label="On this page">
-          {cards.length > 0 ? (
-            <a className="btn bp sm-btn" href="#next">
-              Review {queue.length} {queue.length === 1 ? "idea" : "ideas"}
-            </a>
-          ) : null}
-          {experiment ? <a href="#experiments">Experiments</a> : null}
-          <a href="#plan">Your 90 days</a>
-        </nav>
-      ) : null}
-      {(exploring && profileSaved) || experiment ? (
-        <div className={exploring && profileSaved && experiment
-          ? "grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
-          : "flex min-w-0 flex-col gap-5"}>
-          {exploring && profileSaved ? (
-            <PortraitBlock portrait={portrait} total={totalReactions} writing={writingPortrait} />
-          ) : null}
-          {experiment ? <Experiments experiment={experiment} /> : null}
-        </div>
-      ) : null}
-      {showHow ? (
-        <HowItWorks
-          perNight={settings.dossiers_per_night}
-          pile={WAITING_PILE}
-          exploreDays={view.exploreDays}
-          emailOn={emailEnabled()}
-        />
-      ) : null}
-      <JourneyBar
-        view={view}
-        journey={journey}
-        goal={goalSet ? goal : null}
-        enough={enough}
-        map={
-          showMap ? (
-            <>
-              <NextAnchor id={reactedMark} className="relative -top-5 h-0 scroll-mt-[60px] md:scroll-mt-0" />
-              <ThreadsMap data={threads} searching={searching && view.scouting} writing={writingPortrait} />
-            </>
-          ) : null
-        }
-      >
-        {view.phase === "not_started" && profileSaved ? <StartPanel action={journey.action} /> : null}
-        {view.phase === "explore" ? (
-          <>
-            {showExtend ? (
-              <form action={extendExploreAction}>
-                <SubmitButton className="btn bg" pendingLabel="Saving">
-                  Keep looking {EXTEND_BY_DAYS} more days
-                </SubmitButton>
-              </form>
-            ) : null}
-            {finalists.length > 0 ? (
-              <form action={confirmFinalistsAction}>
-                <SubmitButton className="btn bp" pendingLabel="Saving">
-                  {JOURNEY.finalists}
-                  <span className="num font-medium opacity-80">· {finalists.length}</span>
-                </SubmitButton>
-              </form>
-            ) : (
-              <span className="sm">
-                <b className="num text-tx">{kept.length}</b> on your list. Make up to {WORKING_LIMIT} of
-                them finalists.
-              </span>
-            )}
-          </>
-        ) : null}
-        {testing ? (
-          <>
-            {view.day <= view.exploreDays ? (
-              <form action={reopenExploreAction}>
-                <SubmitButton className={LINK_BUTTON}>Back to exploring</SubmitButton>
-              </form>
-            ) : null}
-            <Link href="/working" className="btn bs">
-              Open {NAV.working}
-            </Link>
-          </>
-        ) : null}
-      </JourneyBar>
-
+      <AutoRefresh active={writingPortrait && showMap} />
       {picked ? (
         <TheOne
           opportunity={chosen}
@@ -237,117 +153,105 @@ export default async function OpportunitiesPage({
       ) : null}
 
       {testing ? (
-        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-          <section className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h2 className="h3">
-                Your finalists{" "}
-                <span className="num font-medium text-tx2">
-                  · {finalists.length} of {WORKING_LIMIT}
-                </span>
-              </h2>
-              <p className="sm">One thing a day on each.</p>
-            </div>
-            {finalists.length === 0 ? (
-              <Empty title="No finalists left">
-                Make one of the opportunities on your list a finalist, or go back to exploring.
-              </Empty>
-            ) : (
-              finalists.map((o) => (
-                <FinalistCard
-                  key={o.id}
-                  opportunity={o}
-                  questions={questions}
-                  reactions={reactions}
-                  canChoose
-                />
-              ))
-            )}
-          </section>
-          <PortraitBlock portrait={portrait} total={totalReactions} writing={writingPortrait} />
-        </div>
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 className="h3">
+              Your finalists{" "}
+              <span className="num font-medium text-tx2">
+                · {finalists.length} of {WORKING_LIMIT}
+              </span>
+            </h2>
+            <p className="sm">One thing a day on each.</p>
+          </div>
+          {finalists.length === 0 ? (
+            <Empty title="No finalists left">
+              Make one of the opportunities on your list a finalist, or go back to exploring.
+            </Empty>
+          ) : (
+            finalists.map((o) => (
+              <FinalistCard
+                key={o.id}
+                opportunity={o}
+                questions={questions}
+                reactions={reactions}
+                canChoose
+              />
+            ))
+          )}
+        </section>
       ) : null}
 
       {exploring ? (
-        !profileSaved ? (
-          <Empty title="Start with your profile">
-            <p className="m-0">The engine needs to know what you are aiming for before it looks.</p>
-            <Link href="/profile" className="btn bp mt-4">
-              Go to My profile
-            </Link>
-          </Empty>
-        ) : cards.length > 0 ? (
-          <section id="next" className="flex scroll-mt-[76px] flex-col gap-3 md:scroll-mt-5">
-            {showAll || showMap ? null : <NextAnchor id={cards[0].opportunity.id} />}
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h2 className="h3">
-                {showAll ? "Waiting for you" : JOURNEY.next_up}{" "}
-                <span className="num font-medium text-tx2">
-                  · {showAll ? queue.length : `1 of ${queue.length} waiting`}
-                </span>
-              </h2>
-              <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-                {showHow ? null : (
-                  <form action={showHowAction}>
-                    <SubmitButton className={LINK_BUTTON}>{HOW_REOPEN}</SubmitButton>
-                  </form>
-                )}
+        <section id="next" className="flex scroll-mt-[76px] flex-col gap-3 md:scroll-mt-5">
+          <NextAnchor id={cards[0]?.opportunity.id ?? "empty"} />
+          {!profileSaved ? (
+            <Empty title="Start with your profile">
+              <p className="m-0">The engine needs to know what you are aiming for before it looks.</p>
+              <Link href="/profile" className="btn bp mt-4">
+                Go to My profile
+              </Link>
+            </Empty>
+          ) : cards.length > 0 ? (
+            <>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <h1 className="h3 num">{JOURNEY.review(queue.length)}</h1>
                 {queue.length > 1 ? (
                   <Link
-                    href={showAll ? "/opportunities" : "/opportunities?all=1"}
+                    href={showAll ? "/opportunities#next" : "/opportunities?all=1#next"}
                     className="text-[13px] font-semibold"
                   >
                     {showAll ? "One at a time" : `See all ${queue.length}`}
                   </Link>
                 ) : null}
               </div>
+              <div className="flex flex-col gap-6">
+                {cards.map(({ opportunity, sameMechanism }, i) => (
+                  <OpportunityCard
+                    key={opportunity.id}
+                    opportunity={opportunity}
+                    sameMechanism={sameMechanism}
+                    goal={goalSet ? goal : null}
+                    rules={rules}
+                    say={i === 0 && asked ? say : null}
+                    eager={i === 0}
+                  />
+                ))}
+              </div>
+            </>
+          ) : !view.scouting ? (
+            <Empty title="The search for new ideas is over">
+              Day {view.exploreDays} has passed. Choose up to {WORKING_LIMIT} finalists from your list
+              {view.canExtend ? `, or keep looking ${EXTEND_BY_DAYS} more days.` : "."}
+            </Empty>
+          ) : reviewed ? (
+            <div className="relative isolate flex min-h-[260px] flex-col justify-end overflow-hidden rounded-[20px] bg-night p-6 text-white md:min-h-[340px] md:p-9">
+              <CoverPhoto src="/horizon.webp" alt="" position="50% 30%" eager />
+              <div className="absolute inset-0 -z-10 bg-linear-to-t from-night/90 via-night/15 to-transparent" aria-hidden />
+              <div role="status">
+                <h1 className="display text-[34px] leading-[1.05] md:text-[46px]">{JOURNEY.caught_up}</h1>
+                <p className="mt-2 text-base">
+                  {paused ? JOURNEY.paused : searching || researching.length > 0 ? JOURNEY.researching : JOURNEY.tomorrow}
+                </p>
+              </div>
             </div>
-            <div className="flex flex-col gap-6">
-              {cards.map(({ opportunity, sameMechanism }, i) => (
-                <OpportunityCard
-                  key={opportunity.id}
-                  opportunity={opportunity}
-                  sameMechanism={sameMechanism}
-                  goal={goalSet ? goal : null}
-                  rules={rules}
-                  say={i === 0 && asked ? say : null}
-                  eager={i === 0}
-                />
-              ))}
-            </div>
-          </section>
-        ) : researching.length > 0 && view.scouting ? (
-          <Empty
-            title={
-              totalReactions > 0
-                ? "You are through what is ready"
-                : "The first dossiers are being researched"
-            }
-          >
-            The next ones are being researched now. Each shows up here when its dossier is ready,
-            usually within the hour.
-          </Empty>
-        ) : !view.scouting ? (
-          <Empty title="The search for new ideas is over">
-            Day {view.exploreDays} has passed. Choose up to {WORKING_LIMIT} finalists from your list
-            {view.canExtend ? `, or keep looking ${EXTEND_BY_DAYS} more days.` : "."}
-          </Empty>
-        ) : searching && totalReactions === 0 ? (
-          <Empty title="The engine is looking now">
-            The first leads appear in a few minutes. Each one shows up here when its dossier is
-            ready. You can close this page: nothing depends on it staying open.
-          </Empty>
-        ) : searching ? (
-          <Empty title="The engine is looking for more">
-            It is searching with your reasons in mind. Each new one shows up here when its dossier
-            is ready.
-          </Empty>
-        ) : (
-          <Empty title={totalReactions > 0 ? "You are through what is ready" : "Nothing ready yet"}>
-            The engine looks every night and uses your reasons to decide what to bring. You can also
-            start a round from the <Link href="/engine">Engine</Link> page.
-          </Empty>
-        )
+          ) : paused ? (
+            <Empty title="Nothing ready yet">{JOURNEY.paused}</Empty>
+          ) : researching.length > 0 ? (
+            <Empty title="The first dossiers are being researched">
+              Each one shows up here when its dossier is ready, usually within the hour.
+            </Empty>
+          ) : searching ? (
+            <Empty title="The engine is looking now">
+              The first leads appear in a few minutes. Each one shows up here when its dossier is
+              ready. You can close this page and come back later.
+            </Empty>
+          ) : (
+            <Empty title="Nothing ready yet">
+              The engine looks every night and uses your reasons to decide what to bring. You can also
+              start a round from the <Link href="/engine">Engine</Link> page.
+            </Empty>
+          )}
+        </section>
       ) : null}
 
       {exploring ? (
@@ -367,10 +271,6 @@ export default async function OpportunitiesPage({
           reactions={reactions}
           sub="Kept, but not finalists."
         />
-      ) : null}
-
-      {picked ? (
-        <PortraitBlock portrait={portrait} total={totalReactions} writing={writingPortrait} />
       ) : null}
 
       {testing && waiting.length > 0 ? (
@@ -424,6 +324,71 @@ export default async function OpportunitiesPage({
             looks for more as you react.
           </p>
         </section>
+      ) : null}
+
+      {experiment ? <Experiments experiment={experiment} /> : null}
+
+      <JourneyBar
+        view={view}
+        journey={journey}
+        goal={goalSet ? goal : null}
+        enough={enough}
+        map={showMap ? (
+          <ThreadsMap data={threads} searching={searching && view.scouting} writing={writingPortrait} />
+        ) : null}
+      >
+        {view.phase === "not_started" && profileSaved ? <StartPanel action={journey.action} /> : null}
+        {view.phase === "explore" ? (
+          <>
+            {showExtend ? (
+              <form action={extendExploreAction}>
+                <SubmitButton className="btn bg" pendingLabel="Saving">
+                  Keep looking {EXTEND_BY_DAYS} more days
+                </SubmitButton>
+              </form>
+            ) : null}
+            {finalists.length > 0 ? (
+              <form action={confirmFinalistsAction}>
+                <SubmitButton className="btn bp" pendingLabel="Saving">
+                  {JOURNEY.finalists}
+                  <span className="num font-medium opacity-80">· {finalists.length}</span>
+                </SubmitButton>
+              </form>
+            ) : (
+              <span className="sm">
+                <b className="num text-tx">{kept.length}</b> on your list. Make up to {WORKING_LIMIT} of
+                them finalists.
+              </span>
+            )}
+          </>
+        ) : null}
+        {testing ? (
+          <>
+            {view.day <= view.exploreDays ? (
+              <form action={reopenExploreAction}>
+                <SubmitButton className={LINK_BUTTON}>Back to exploring</SubmitButton>
+              </form>
+            ) : null}
+            <Link href="/working" className="btn bs">
+              Open {NAV.working}
+            </Link>
+          </>
+        ) : null}
+      </JourneyBar>
+
+      {exploring && profileSaved ? (
+        showHow ? (
+          <HowItWorks
+            perNight={settings.dossiers_per_night}
+            pile={WAITING_PILE}
+            exploreDays={view.exploreDays}
+            emailOn={emailEnabled()}
+          />
+        ) : (
+          <form action={showHowAction}>
+            <SubmitButton className={LINK_BUTTON}>{HOW_REOPEN}</SubmitButton>
+          </form>
+        )
       ) : null}
     </div>
   );

@@ -103,6 +103,7 @@ export function JourneyBar({
   children?: ReactNode;
 }) {
   const ends = dateOfDay(journey, JOURNEY_DAYS)?.toISOString() ?? null;
+  const Heading = view.phase === "not_started" || view.phase === "explore" ? "h2" : "h1";
   const due = view.gate ? (dateOfDay(journey, view.gate.day)?.toISOString() ?? null) : null;
   const stage: Stage | null =
     view.phase === "explore" || view.phase === "test" || view.phase === "commit" ? view.phase : null;
@@ -111,7 +112,7 @@ export function JourneyBar({
     <section id="plan" className="@container scroll-mt-20 overflow-hidden rounded-[20px] border border-line bg-s1">
       <div className="grid gap-x-12 gap-y-5 px-5 py-5 @3xl:grid-cols-[minmax(220px,auto)_minmax(0,1fr)] @3xl:items-center @3xl:px-9">
         <div className="flex flex-col gap-1">
-          <h1 className="cap">
+          <Heading className="cap">
             {JOURNEY.title}
             {goal ? (
               <span className="num">
@@ -120,7 +121,7 @@ export function JourneyBar({
                 {enough ? `, enough ${money(enough)}` : ""}
               </span>
             ) : null}
-          </h1>
+          </Heading>
           {view.started ? (
             <>
               <p className="display num flex items-baseline gap-2 text-[46px] leading-[48px]">

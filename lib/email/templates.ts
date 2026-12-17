@@ -749,6 +749,7 @@ export function renderDailyEmail(input: DailyInput): RenderedEmail {
   const { appUrl, thing, day, totalDays } = input;
   const goal = input.goal ?? null;
   const home = `${appUrl}/opportunities`;
+  const answerUrl = `${appUrl}/about?question=1#question`;
   const left = `${input.daysLeft} ${plural(input.daysLeft, "day", "days")} left.`;
   const sub = [left, input.dueLine].filter(Boolean).join(" ");
   const title = `Day ${day} of ${totalDays}`;
@@ -782,7 +783,7 @@ export function renderDailyEmail(input: DailyInput): RenderedEmail {
   } else if (thing.kind === "question") {
     subject = `Day ${day}: one question`;
     preheader = thing.question;
-    text.push("ONE QUESTION", thing.question, `Answer it: ${home}`);
+    text.push("ONE QUESTION", thing.question, `Answer it: ${answerUrl}`);
   } else if (thing.kind === "nudge") {
     subject = `Day ${day}: ${lowerFirst(stripStop(thing.label))}`;
     preheader = thing.text;
@@ -869,10 +870,10 @@ export function renderDailyEmail(input: DailyInput): RenderedEmail {
         html:
           label("One question", C.link) +
           `<div style="padding-top:6px;font-size:15px;line-height:22px;font-weight:600;color:${C.tx};">${esc(question)}</div>` +
-          `<div style="padding-top:8px;font-size:14px;line-height:20px;">${link("Answer it in one line", home)}</div>`,
+          `<div style="padding-top:8px;font-size:14px;line-height:20px;">${link("Answer it in one line", answerUrl)}</div>`,
       }),
     );
-    if (thing.kind === "card") text.push("", "ONE QUESTION", question, `Answer it: ${home}`);
+    if (thing.kind === "card") text.push("", "ONE QUESTION", question, `Answer it: ${answerUrl}`);
   }
 
   rows.push(footer(appUrl));

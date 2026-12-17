@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Activity, ClipboardList, Database, Inbox, LogOut, User } from "lucide-react";
+import { Activity, ClipboardList, Database, Inbox, Lightbulb, LogOut, User } from "lucide-react";
 import { signOutAction } from "@/app/actions";
 import type { EngineGlance, OpportunityCounts } from "@/lib/db";
 import { JOURNEY_DAYS, PHASE_LABEL, type JourneyView } from "@/lib/journey";
@@ -106,7 +106,7 @@ function Clock({ clock }: { clock: JourneyView }) {
     clock.phase === "done" ? "var(--color-ok)" : clock.late ? "var(--color-warn)" : "var(--color-brand)";
   return (
     <Link
-      href="/opportunities"
+      href="/opportunities#plan"
       className="mx-1 flex flex-col gap-2 rounded-xl border border-line px-3 py-3 hover:border-line2"
       aria-label="Your 90 days"
     >
@@ -159,7 +159,7 @@ export function Shell({
   const firstName = member.name.trim().split(/\s+/)[0] || member.email;
   return (
     <div className="min-h-screen md:flex">
-      <aside className="night sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col gap-6 px-4 py-6 md:flex">
+      <aside className="night sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col gap-6 overflow-y-auto px-4 py-6 md:flex">
         <Logo />
         <Clock clock={clock} />
         <nav aria-label="Sections" className="flex flex-col gap-1">
@@ -172,6 +172,10 @@ export function Shell({
             <ClipboardList {...ICON} />
             <span>{NAV.working}</span>
             <Count n={counts.working} />
+          </NavLink>
+          <NavLink href="/about" className="nav shell-nav">
+            <Lightbulb {...ICON} />
+            <span>{NAV.about}</span>
           </NavLink>
           <NavLink href="/profile" className="nav shell-nav">
             <User {...ICON} />
@@ -223,7 +227,7 @@ export function Shell({
         <Logo height={24} />
         {clock.started ? (
           <Link
-            href="/opportunities"
+            href="/opportunities#plan"
             className="num rounded-full border border-line2 px-2.5 py-1 text-[12px] leading-4 font-semibold text-tx2"
           >
             Day {clock.day} of {JOURNEY_DAYS}
@@ -248,7 +252,7 @@ export function Shell({
 
       <nav
         aria-label="Sections"
-        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 border-t border-line bg-s1/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-[1.25fr_1fr_1fr_1fr] border-t border-line bg-s1/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
         <NavLink href="/opportunities" className="tab" activeClassName="on">
           <Inbox {...ICON} />
@@ -257,6 +261,10 @@ export function Shell({
         <NavLink href="/working" className="tab" activeClassName="on">
           <ClipboardList {...ICON} />
           <span>{NAV.working}</span>
+        </NavLink>
+        <NavLink href="/about" className="tab" activeClassName="on">
+          <Lightbulb {...ICON} />
+          <span>{NAV.about}</span>
         </NavLink>
         <NavLink href="/profile" className="tab" activeClassName="on">
           <User {...ICON} />

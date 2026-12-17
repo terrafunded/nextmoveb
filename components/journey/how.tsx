@@ -26,7 +26,7 @@ export function HowItWorks({
 }) {
   const how = howItWorks({ perNight, pile, finalists: WORKING_LIMIT, exploreDays });
   return (
-    <section className="@container rounded-[20px] border border-line bg-s1 px-5 py-5 @3xl:px-9" aria-label={how.title}>
+    <section id="how" className="@container scroll-mt-20 rounded-[20px] border border-line bg-s1 px-5 py-5 @3xl:px-9" aria-label={how.title}>
       <div className="flex items-center justify-between gap-4">
         <h2 className="h3">{how.title}</h2>
         <form action={dismissHowAction}>

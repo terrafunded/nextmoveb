@@ -18,10 +18,12 @@ export function PortraitBlock({
   portrait,
   total,
   writing,
+  openQuestion = false,
 }: {
   portrait: Portrait;
   total: number;
   writing: boolean;
+  openQuestion?: boolean;
 }) {
   const title = useId();
   const [fixing, setFixing] = useState(false);
@@ -151,7 +153,12 @@ export function PortraitBlock({
       )}
 
       {portrait.question ? (
-        <details key={portrait.question} className="group rounded-lg bg-brandsoft px-3">
+        <details
+          key={portrait.question}
+          id="question"
+          open={openQuestion}
+          className="group scroll-mt-20 rounded-lg bg-brandsoft px-3"
+        >
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-brandtx [&::-webkit-details-marker]:hidden">
             <ChevronDown size={16} className="group-open:rotate-180" aria-hidden />
             One question for you

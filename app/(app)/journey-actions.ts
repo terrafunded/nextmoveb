@@ -225,5 +225,5 @@ export async function dismissHowAction(): Promise<void> {
 export async function showHowAction(): Promise<void> {
   await requireMember();
   (await cookies()).delete("nm_how");
-  redirect("/opportunities");
+  redirect("/opportunities#how");
 }

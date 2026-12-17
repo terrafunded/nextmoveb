@@ -135,6 +135,22 @@ test("old links remain usable and each daily email opens the corresponding form"
   assert.equal(reactionChoice("bad"), null);
 });
 
+test("daily questions open About me while the card still opens the review queue", () => {
+  const { renderDailyEmail } = load("@/lib/email/templates");
+  const question = "Which task would you do again?";
+  const common = { appUrl: "https://example.org", day: 2, totalDays: 90, daysLeft: 88 };
+  for (const thing of [
+    { kind: "question", question },
+    { kind: "card", more: 1, opportunity: { id: "idea", title: "Book a venue", card: CardSchema.parse({}) } },
+  ]) {
+    const mail = renderDailyEmail({ ...common, question, thing });
+    for (const body of [mail.html, mail.text]) {
+      assert.ok(body.includes("https://example.org/about?question=1#question"));
+      assert.equal(body.includes("/opportunities?card=idea"), thing.kind === "card");
+    }
+  }
+});
+
 test("portrait correction takes priority and stale approval or question cannot change a newer summary", async () => {
   const s = setup();
   const data = new FormData();

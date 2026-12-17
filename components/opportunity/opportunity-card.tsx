@@ -148,9 +148,10 @@ export function OpportunityCard({
     fit.breaks.length > 0 ? "var(--color-bad)" : fit.bends.length > 0 ? "var(--color-warn)" : "var(--color-ok)";
 
   return (
-    <article className="@container overflow-hidden rounded-[20px] border border-line bg-s1 shadow-[0_28px_60px_-36px_rgba(14,28,48,.5)]">
-      {/* On a wide page the photograph stands beside the facts, so the whole card fits in view. */}
-      <div className="@4xl:grid @4xl:grid-cols-[minmax(0,44fr)_minmax(0,56fr)]">
+    <article className="@container flex flex-col overflow-hidden rounded-[20px] border border-line bg-s1 shadow-[0_28px_60px_-36px_rgba(14,28,48,.5)]">
+      {/* Wide cards keep the facts next to the picture. In a single column
+          the same reaction form follows the description, before the facts. */}
+      <div className="contents @4xl:grid @4xl:grid-cols-[minmax(0,44fr)_minmax(0,56fr)]">
         <CoverHero
           opportunity={o}
           eager={eager}
@@ -174,15 +175,19 @@ export function OpportunityCard({
           </h2>
         </CoverHero>
 
-        <div className="flex flex-col gap-6 px-5 py-6 @3xl:px-9 @3xl:py-7 @4xl:justify-center @4xl:px-8">
-          {hasOwnName(o) ? (
-            <p className="m-0 max-w-[40em] text-[18px] leading-[27px] text-pretty break-words @3xl:text-[20px] @3xl:leading-[30px] @4xl:text-[18px] @4xl:leading-[27px]">
-              {o.title}
-            </p>
+        <div className="contents @4xl:flex @4xl:flex-col @4xl:justify-center @4xl:gap-6 @4xl:px-8 @4xl:py-7">
+          {hasOwnName(o) || sameMechanism ? (
+            <div className="flex flex-col gap-3 px-5 py-5 @3xl:px-9 @4xl:p-0">
+              {hasOwnName(o) ? (
+                <p className="m-0 max-w-[40em] text-[18px] leading-[27px] text-pretty break-words @3xl:text-[20px] @3xl:leading-[30px] @4xl:text-[18px] @4xl:leading-[27px]">
+                  {o.title}
+                </p>
+              ) : null}
+              {sameMechanism ? <p className="sm">{SAME_MECHANISM_NOTE}</p> : null}
+            </div>
           ) : null}
-          {sameMechanism ? <p className="sm">{SAME_MECHANISM_NOTE}</p> : null}
 
-          <dl className="m-0 grid gap-x-8 gap-y-5 @2xl:grid-cols-3 @4xl:grid-cols-1 @4xl:gap-y-4 @6xl:grid-cols-3">
+          <dl className="order-1 m-0 grid gap-x-8 gap-y-5 border-t border-line px-5 py-6 @2xl:grid-cols-3 @3xl:px-9 @4xl:grid-cols-1 @4xl:gap-y-4 @4xl:border-0 @4xl:p-0 @6xl:grid-cols-3">
             <Fact title={GLANCE.paid}>
               {paid || NOT_KNOWN}
               {fit.assessed ? (
@@ -210,7 +215,9 @@ export function OpportunityCard({
         </div>
       </div>
 
-      <details className="group/more border-t border-line">
+      <CardFooter id={o.id} note={CHECK_FIRST[card.uncertain.check_first]} initial={say} />
+
+      <details className="group/more order-2 border-t border-line">
         <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-5 text-[14px] leading-5 font-semibold text-tx2 hover:text-tx @3xl:px-9 [&::-webkit-details-marker]:hidden">
           <span className="group-open/more:hidden">{GLANCE.more}</span>
           <span className="hidden group-open/more:inline">{GLANCE.less}</span>
@@ -336,8 +343,6 @@ export function OpportunityCard({
           </Note>
         </div>
       </details>
-
-      <CardFooter id={o.id} note={CHECK_FIRST[card.uncertain.check_first]} initial={say} />
     </article>
   );
 }
