@@ -73,5 +73,7 @@ export function scoutSlot(payload: Record<string, unknown>): ScoutSlot | null {
     lane, pass: payload.pass === 2 ? 2 : 1,
     ...(payload.holdForReview === true ? { holdForReview: true } : {}),
     ...(payload.auditOnly === true ? { auditOnly: true, holdForReview: true } : {}),
+    ...(payload.auditOnly === true && typeof payload.auditRevision === "string" &&
+      /^[0-9a-f]{40}$/.test(payload.auditRevision) ? { auditRevision: payload.auditRevision } : {}),
   } : null;
 }

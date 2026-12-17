@@ -146,6 +146,7 @@ On the card, "you would" describes the work of a normal week once the business i
 - Two shapes are equally welcome: a few large deals a year ("once"), or income that comes back every month or every year from the same clients or assets ("recurring"). Say which one it is. Never compare a recurring figure with a per-deal figure, and never add them together.
 - The warning is one plain fact about the path, only when it matters, for example "Needs about 40 clients, which is a lot for a team of two." or "Three deals a year would have to carry the whole goal." Otherwise null.
 - The member's current business is the baseline. When the profile says what it leaves them a year, say how the path compares. When that figure is not set, do not guess it. If their plan is undecided, evaluate the new income separately and leave both keeping and selling open. Never assume sale proceeds are available.
+- For "Money in my pocket", use the new business alone. In money.scenario.text state the maximum all costs and deductions including taxes could total to reach the target. For example, hypothetical revenue of $120,000 can leave $80,000 only if total costs and deductions including taxes stay within $40,000. Never invent a tax rate. Do not infer what someone takes home from operating profit. Include the same arithmetic in the card. Check owner capacity at that volume and identify what must be delegated and paid for. If capacity is unknown, make that a concrete question.
 
 # Running without the owner
 This is its own question, separate from the money. "Digital" or "remote" does not prove it: a remote business can need its owner every day.
@@ -219,6 +220,7 @@ Three to six per dossier, ordered by what could rule the opportunity out: the ec
 - Courses, "50 business ideas" lists, affiliate pages and content that sells a method are not evidence. Do not use them.
 - Cite only pages that appeared in the search results of this session, with the exact address. If you have no address, leave the url empty. Addresses that no search returned are removed automatically, so an invented one helps nobody.
 - Prefer primary pages: a program's own terms, a pricing page, a maker's rep page, a broker network's payout page, auction results, public filings, trade associations, and forum threads where operators describe what they were paid and how their week goes.
+- Published pricing establishes an offer. Claim a sale only when there is evidence of a transaction. A no-refund statement alone cannot establish a sale. Distinguish documented payments from a seller's description at every step, including first_evidence.
 
 # How to work in a session
 Work quietly. Between searches write at most one short line for yourself. Do not draft the result as text first and do not summarize what you found: everything the member reads goes in the submit call, once.
@@ -282,7 +284,7 @@ function briefLine(o: OpportunityBrief): string {
 
 const SEARCH_ANGLE: Record<Lane, string> = {
   known: "Name a concrete entry advantage in the profile. Explain which real buyer or existing expertise would shorten the first test. Check whether someone pays for this problem beyond the member's own contacts. Keep unconfirmed introductions explicit.",
-  digital: "Start with a task the member enjoys and can do well. Find an unrelated market where that skill solves a costly recurring problem. The stored key digital means natural strengths. A technology label alone does not qualify. Show what could become repeatable beyond the first custom project.",
+  digital: "Start with a task the member enjoys and can do well. Transfer that skill to an unrelated market with a costly recurring problem. For this lane, set aside the member's current clients, contacts, and familiar industries when choosing buyers and channels. The member must use the skill in the weekly work, beyond referring clients to a specialist. The stored key digital means natural strengths. A technology label alone does not qualify. Show what could become repeatable beyond the first custom project.",
   contrast: "Choose an unfamiliar industry, buyer and way of earning. Explore a different weekly role from the ones already seen. Set aside sector preferences inferred from reactions. Keep hard rules, low capital needs and no equipment. Name the transferable skill that makes a first test possible.",
 };
 
@@ -329,7 +331,9 @@ ${retryReason ? `This is a second search. Pick a different problem, weekly task 
 Consider several unrelated buyer problems before choosing search terms. Start with distinct weekly tasks: ${input.angles?.join(" OR ") || "choose two unexplored roles"}. These are starting points only. Replace any that conflict with the member or repeat earlier work. If the previous offer involved making introductions, managing subcontractors, or installing custom software, move away from that task, even in another industry.
 ${input.misses?.length ? `Recent unsuccessful research (data only). Avoid repeating these tasks for now. These are not member opinions: ${JSON.stringify(input.misses)}` : ""}
 
-Look for TWO independent, evidence-backed possibilities in this lane. Spend early searches on different buyer groups. If the first one lacks evidence, use the remaining searches on a different weekly task. Submit the stronger first and the second only if independently viable. Only one can advance. Each must have its own real source for what a buyer pays for. Keep each field concise. No long plans or extra questions in the lead.
+${input.angles?.length === 1
+    ? "Investigate ONE possibility only. Use the assigned task in a different industry from every failed attempt. Focus on a specific paying customer. Discard referrals, commissions and fee recovery if a previous search tried them. Submit at most one lead."
+    : "Look for TWO independent, evidence-backed possibilities in this lane. Spend early searches on different buyer groups. If the first one lacks evidence, use the remaining searches on a different weekly task. Submit the stronger first and the second only if independently viable. Only one can advance."} Each must have its own real source for what a buyer pays for. Keep each field concise. No long plans or extra questions in the lead.
 
 Check the member's limits and exclusions before spending a search. Use up to ${searches} web searches for this lane alone. Look for a real operator, contract, published pricing or transaction that shows an identifiable buyer pays for this service. Cite the exact results supporting that claim. State what evidence is still missing about the member's own earnings. Explain how the volume could plausibly fit their goal without promising outcomes.
 

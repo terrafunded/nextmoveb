@@ -26,6 +26,7 @@ import {
   type LaunchPlan,
   type Lead,
   type Portrait,
+  type Profile,
   type Route,
   type Source,
 } from "@/lib/types";
@@ -129,7 +130,7 @@ const leadItem = obj("One new niche.", {
   growth: str("What can be reused or delegated to grow, and the main constraint on doing so."),
   advantage: str("Why customers might keep choosing this business as tools improve. Label hypotheses."),
   why_it_pays: str("Who pays, why they pay it, and whether it is paid once per deal or comes back every month."),
-  first_evidence: str("What you found that shows this business exists. One or two sentences."),
+  first_evidence: str("Say what the page establishes in one or two sentences. A published offer shows a price. It cannot prove a completed sale."),
   unknown: str(
     "What is still unknown and matters most: the money for the member's role, whether it would run without them, and what it needs (capital, debt, time before the first payment) when the profile sets no limit.",
   ),
@@ -178,7 +179,7 @@ const cardSchema = obj("The lines the member reads first. Short: each line fits 
         "One plain fact about the path, only when it matters, for example 'Needs about 40 clients, which is a lot for a team of two.' Otherwise null.",
       ),
       scenario: nullableStr(
-        "Always write it: one or two sentences of arithmetic with the volume it takes to reach the member's yearly goal, for example '20 clients at $2,500 a month after direct costs, less $8,000 a month of overhead, leaves $504,000 a year.' It is arithmetic, not a forecast.",
+        "Copy the calculation from dossier.money.scenario.text. For a take-home goal, account for all costs and deductions, including taxes.",
       ),
     },
   ),
@@ -706,7 +707,7 @@ export function alignCard(card: Card, dossier: Dossier): Card {
       amount: keep.amount,
       backing: keep.backing,
       role: keep.role,
-      scenario: card.keep.scenario ?? (dossier.money.scenario.text || null),
+      scenario: dossier.money.scenario.text || card.keep.scenario || null,
     },
     income_kind: dossier.money.kind_of_income,
     away: { ...card.away, text: card.away.text || dossier.work.two_weeks_away },
@@ -906,7 +907,7 @@ const AWAY_QUESTION =
  */
 export function dossierProblems(
   submission: { card: Card; dossier: Dossier; questions: ParsedQuestion[] },
-  options: { needsQuestions: boolean },
+  options: { needsQuestions: boolean; profile?: Pick<Profile, "goal_basis" | "business_plan"> },
 ): string[] {
   const problems: string[] = [];
   const { card, dossier } = submission;
@@ -928,6 +929,16 @@ export function dossierProblems(
   }
 
   const keep = dossier.money.keep;
+  const calculation = dossier.money.scenario.text;
+  if (options.profile?.goal_basis === "take_home" &&
+    (!/\b(?:tax(?:es)?|deductions)\b/i.test(calculation) ||
+      /\b(?:pre[- ]?tax|before (?:income |personal )?tax(?:es)?|(?:excluding|excludes) tax(?:es)?)\b/i.test(calculation))) {
+    problems.push("For a take-home goal, state the maximum for all costs and deductions including taxes in the calculation. Do not assume a tax rate.");
+  }
+  if (options.profile?.business_plan === "undecided" &&
+    /\b(?:on top of|added on top|in addition to (?:your |the )?(?:existing|current|present) (?:income|business)|combined (?:earnings|income))\b/i.test(calculation)) {
+    problems.push("Calculate the new business alone. The member has not decided what to do with the existing business.");
+  }
   if (keep.amount) {
     if (!supportsAmount(dossier.money)) {
       problems.push(

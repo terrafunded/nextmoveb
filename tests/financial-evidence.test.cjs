@@ -131,3 +131,29 @@ test("a first build needs a usable page, a legacy refresh without web access kee
   assert.ok(refresh.dossier.six_questions.every(row => row.backing === "open_question"));
   assert.deepEqual(dossierProblems(refresh, { needsQuestions: false }), []);
 });
+
+test("take-home scenarios account for all deductions and leave an undecided business separate", () => {
+  const profile = { goal_basis: "take_home", business_plan: "undecided" };
+  const check = (text, override = {}) => {
+    const input = example();
+    input.dossier.money.scenario.text = text;
+    return dossierProblems(parseDossier(input), { needsQuestions: true, profile: { ...profile, ...override } });
+  };
+  const gross = "Ten projects at $3,000 less $10,000 in overhead leaves $20,000.";
+  const ceiling = "To keep $20,000 from $30,000 of fees, all costs and deductions must fit within $10,000.";
+  assert.ok(check(gross).some(problem => problem.includes("take-home")));
+  assert.ok(check(gross + " This is before taxes.").length);
+  assert.deepEqual(check(gross, { goal_basis: "business_profit" }), []);
+  assert.deepEqual(check(ceiling), []);
+  assert.ok(check(ceiling + " This would be income added on top of your current business.").length);
+  assert.deepEqual(check(ceiling + " Compare this with your current business separately."), []);
+});
+
+test("the card and dossier show the same calculation with the same assumptions", () => {
+  const input = example();
+  input.card.keep.scenario = "Three larger customers would be enough.";
+  for (const parse of [parseDossier, parseRefresh]) {
+    const result = parse(input);
+    assert.equal(result.card.keep.scenario, result.dossier.money.scenario.text);
+  }
+});

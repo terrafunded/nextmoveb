@@ -189,8 +189,10 @@ marker follows a retry. Regular scheduled work does not request this mode.
 
 - Each search considers up to two different buyer problems in its lane within
   the same four-query allowance. The alternative gets its own review only if
-  the first fails. At most one proceeds. One replacement search is still the
-  limit. Each session shares its search allowance across continuation turns.
+  the first fails. At most one proceeds. The single replacement job reserves
+  two queries for a fresh task when the first two lead nowhere. It stops
+  after the first approval. Each session shares its search allowance across
+  continuation turns.
 - Search tasks rotate on a 13-day cycle. A short queue reserves a rotating
   lane. A card overtaken by a week of newer work in its lane moves ahead.
   Recent search misses guide the next attempt for up to 14 days and never
@@ -199,8 +201,10 @@ marker follows a retry. Regular scheduled work does not request this mode.
 - Decisions in the permanent log are interpreted against current state.
   Explicit corrections and answers have a separate history window.
   A stale portrait cannot override those decisions. A new financial claim
-  needs a surviving source for the same role and amount.
+  needs a surviving source for the same role, amount and payment unit. The
+  card uses the dossier calculation. A take-home scenario must address
+  deductions, and cannot rely on keeping an undecided business.
 - For a server-side diagnostic only, an auditOnly scout must also be held for
-  review. One isolated round per UTC date uses the same limits, live inputs,
+  review. One isolated round per UTC date and tested revision uses the same limits, live inputs,
   and validation. Its unposted drafts and misses never affect ordinary planning
   or trigger notifications. Its actual calls still count toward monthly spend.

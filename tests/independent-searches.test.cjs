@@ -415,6 +415,56 @@ test("a new finalist decision during a paid build prevents publication", async (
   assert.equal(s.ideas[0].status, "researching");
 });
 
+test("a regression run cannot reuse another revision's results or change normal slots", async () => {
+  const a = "a".repeat(40), b = "b".repeat(40);
+  const { scoutSlot } = loader()("@/lib/engine/round");
+  const normal = { lane: "known", pass: 1 };
+  assert.deepEqual(scoutSlot({ ...normal, auditRevision: a }), normal);
+  const jobs = [normal, { ...normal, holdForReview: true },
+    ...[undefined, a, b].map(auditRevision => ({ ...normal, auditOnly: true, holdForReview: true, auditRevision }))]
+    .map((payload, id) => ({ id, payload }));
+  const chain = { select: () => chain, in: () => chain, eq: () => chain, limit: () => ({data:jobs}) };
+  const { listRoundJobs } = loader({ "@/lib/supabase": {
+    db: () => ({from: () => chain}), must: r => r.data,
+  } })("@/lib/engine/store");
+  assert.deepEqual(await listRoundJobs(date), jobs.slice(0,2));
+  for (const job of jobs.slice(2)) {
+    const slot = scoutSlot(job.payload);
+    assert.deepEqual(await listRoundJobs(date, true, slot.auditRevision), [job]);
+  }
+});
+
+test("a replacement reserves half its queries for a different task after a repeated or empty lead", async () => {
+  for (const first of ["repeated", "empty", "good", "paused"]) {
+    const s = setup();
+    await s.plan();
+    const job = s.jobs.find(j => j.payload.lane === "digital");
+    s.respond = () => ({ leads: [] });
+    assert.equal((await s.run(job)).retry, true);
+    const retry = s.jobs.at(-1);
+    let n = 0;
+    s.respond = input => {
+      if (input.kind !== "scout" || n++ !== 0) return;
+      if (first === "paused") s.settings.engine_paused = true;
+      if (first === "repeated") return { leads: [{ ...candidate("digital"), title: "Repeated role", sources: [] }] };
+      if (first !== "good") return { leads: [] };
+    };
+    const result = await s.run(retry);
+    const calls = s.calls.filter(c => c.kind === "scout" && c.jobId === retry.id);
+    const one = first === "good" || first === "paused";
+    assert.deepEqual(calls.map(c => c.maxSearches), one ? [2] : [2, 2]);
+    assert.equal(result.searches, one ? 2 : 4);
+    assert.ok(calls[0].user.includes(result.angles[0]));
+    assert.ok(calls.every(c => c.user.includes("ONE possibility") && c.user.includes("unrelated market")));
+    if (!one) {
+      assert.ok(calls[1].user.includes(result.angles[1]));
+      if (first === "repeated") assert.match(calls[1].user, /Repeated role/);
+    }
+    assert.equal(s.ideas.length, first === "paused" ? 0 : 1);
+    assert.equal(s.jobs.filter(j => j.kind === "dossier").length, s.ideas.length);
+  }
+});
+
 test("a full cycle changes search tasks across days, lanes and replacement searches", () => {
   const { anglesFor } = loader()("@/lib/engine/prompts");
   const days = Array.from({ length: 13 }, (_, i) => "2026-01-" + String(i + 1).padStart(2, "0"));

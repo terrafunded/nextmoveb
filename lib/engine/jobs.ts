@@ -149,7 +149,7 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
       if (parsed.outcome === "reject") {
         return parsed.reject_reason ? [] : ["reject_reason is empty. Say why in one sentence."];
       }
-      const problems = dossierProblems(parsed, { needsQuestions: true });
+      const problems = dossierProblems(parsed, { needsQuestions: true, profile });
       if (own && (!parsed.title || !parsed.mechanism)) {
         problems.push("title and mechanism are required for a lead the member typed in.");
       }
@@ -167,7 +167,8 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
   const breaks = parsed.dossier.rules.breaks;
   // Research can sharpen the title and the weekly task after the first review.
   const history = staged
-    ? withPreviewLeads(await listOpportunityBriefs(), await listRoundJobs(job.night ?? nightOf(), job.payload.auditOnly === true))
+    ? withPreviewLeads(await listOpportunityBriefs(), await listRoundJobs(
+      job.night ?? nightOf(), job.payload.auditOnly === true, scoutSlot(job.payload)?.auditRevision))
     : !own && parsed.outcome === "ready" && !breaks.length ? await listOpportunityBriefs() : [];
   const duplicate = !own && parsed.outcome === "ready" && !breaks.length && repeatsWork(
     parsed.title || opportunity.title, parsed.card.you_would,
@@ -290,7 +291,7 @@ async function runDossierRefresh(job: Job, budgetMs: number): Promise<JobResult>
       const parsed = parseRefresh(output);
       return dossierProblems(
         { card: parsed.card, dossier: parsed.dossier, questions: parsed.new_questions },
-        { needsQuestions: false },
+        { needsQuestions: false, profile },
       );
     },
   });

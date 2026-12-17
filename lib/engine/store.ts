@@ -51,13 +51,14 @@ export async function deferOverlappingScout(job: Job): Promise<boolean> {
 export type RoundJob = Pick<Job, "id" | "kind" | "payload" | "opportunity_id" | "status" | "result">;
 
 /** Include closed jobs so a second planner cannot buy a second batch on the same UTC date. */
-export async function listRoundJobs(night: string, auditOnly = false): Promise<RoundJob[]> {
+export async function listRoundJobs(night: string, auditOnly = false, auditRevision?: string): Promise<RoundJob[]> {
   const rows = must(
     await db().from("nm_jobs").select("id, kind, payload, opportunity_id, status, result")
       .in("kind", ["scout", "dossier"]).eq("night", night).limit(500),
     "list research round",
   );
-  return ((rows ?? []) as unknown as RoundJob[]).filter(j => (j.payload.auditOnly === true) === auditOnly);
+  return ((rows ?? []) as unknown as RoundJob[]).filter(j => (j.payload.auditOnly === true) === auditOnly
+    && (!auditOnly || j.payload.auditRevision === auditRevision));
 }
 
 // These are search dead ends, never preferences or member decisions. A short

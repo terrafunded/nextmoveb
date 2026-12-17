@@ -33,9 +33,9 @@ export async function retryLane(job: Job, reason: string): Promise<boolean> {
 async function checkCapacity(night: string, slot?: ScoutSlot | null) {
   const preview = slot?.holdForReview;
   const [journey, settings, allJobs, published] = await Promise.all([
-    getJourney(), getSettings(), listRoundJobs(night, slot?.auditOnly), listOpportunityBriefs(),
+    getJourney(), getSettings(), listRoundJobs(night, slot?.auditOnly, slot?.auditRevision), listOpportunityBriefs(),
   ]);
-  // One private review round per date. Ordinary planning still counts all jobs.
+  // Regression checks on a new revision must produce their own dossiers.
   const jobs = preview ? allJobs.filter(j => j.payload.holdForReview === true) : allJobs;
   const ideas = preview ? withPreviewLeads(published, jobs) : published;
   const view = viewJourney(journey);
@@ -77,29 +77,35 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   let cost = 0;
   const angles = anglesFor(lane, night, pass);
   const dismissed: string[] = [];
-  let candidates: ScoutLead[];
+  const split = pass === 2;
 
   // Recover a previously interrupted handoff without buying that search again.
   const draft = !slot.holdForReview && pass === 1 && initial.ideas.find(o => o.status === "researching"
     && o.origin === "engine" && o.lane === lane);
   const prior = draft ? await getOpportunity(draft.id) : null;
   if (prior && prior.status !== "researching") return { ...slot, skipped: "Draft already processed." };
-  if (prior && prior.status === "researching") {
-    candidates = [{ title: prior.title, mechanism: prior.mechanism, industry: prior.industry,
-      new_mechanism: prior.new_mechanism, lead: prior.lead }];
-  } else {
-    const misses = await listScoutMisses(night, slot.auditOnly);
+  const misses = prior ? [] : await listScoutMisses(night, slot.auditOnly);
+  // A replacement gets two independent starting points. Reserve half its
+  // allowance for the second one, and spend it only after a miss.
+  const find = async (index: number): Promise<ScoutLead[]> => {
+    const remaining = budgetMs - (Date.now() - startedAt);
+    if (remaining <= 0) return [];
+    const limit = split ? SEARCHES / 2 : SEARCHES;
     const session = await runSession({
       kind: "scout", jobId: job.id, night, system,
-      user: scoutPrompt({ lane, angles, misses, existing: initial.ideas, searches: SEARCHES,
+      user: scoutPrompt({ lane, angles: split ? [angles[index]] : angles,
+        misses: [...dismissed, ...misses], existing: initial.ideas, searches: limit,
         retryReason: typeof job.payload.retryReason === "string" ? job.payload.retryReason : undefined }),
-      tool: SCOUT_TOOL, maxSearches: SEARCHES, maxTokens: 12000,
-      blockedDomains: initial.settings.blocked_domains, budgetMs: Math.floor(budgetMs * 0.78),
+      tool: SCOUT_TOOL, maxSearches: limit, maxTokens: 12000,
+      blockedDomains: initial.settings.blocked_domains,
+      budgetMs: Math.floor(remaining * (split && !index ? 0.4 : 0.78)),
     });
-    searches = session.searches;
-    cost = session.cost_usd;
-    candidates = parseLeads(session.output).slice(0, 2);
-  }
+    searches += session.searches;
+    cost += session.cost_usd;
+    return parseLeads(session.output).slice(0, split ? 1 : 2);
+  };
+  const candidates = prior ? [{ title: prior.title, mechanism: prior.mechanism, industry: prior.industry,
+    new_mechanism: prior.new_mechanism, lead: prior.lead }] : await find(0);
 
   let candidate: ScoutLead | undefined;
   let audit: Record<string, unknown> = {};
@@ -114,13 +120,17 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     const retry = await retryLane(job, feedback);
     return { ...report(), accepted: false, reason, retry };
   }
-  if (!candidates.length) return decline("No supported opportunity was found. Try another sector and role.");
   const existing = slot.holdForReview ? (await checkCapacity(night, slot)).ideas
     : (await listOpportunityBriefs()).filter(o => o.id !== prior?.id);
-  let reason = "";
+  let reason = "No supported opportunity was found. Try another sector and role.";
   // Spend on a second independent review only if the first candidate failed.
   // Both candidates share the same four web searches and at most one dossier.
-  for (const option of candidates) {
+  for (let i = 0; i < (split ? 2 : candidates.length); i++) {
+    if (split && i === 1 && (!(await openForResearch()) || !(await checkCapacity(night, slot)).available(slot))) {
+      return { ...report(), skipped: "Stopped before the alternative search." };
+    }
+    const option = split && i === 1 ? (await find(i))[0] : candidates[i];
+    if (!option) continue;
     if (!(await openForResearch())) return { ...report(), skipped: "Stopped before review." };
     const review = await reviewCandidate({
       candidate: option, lane, existing, system, pilot, jobId: job.id, night,
