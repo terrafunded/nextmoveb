@@ -95,6 +95,24 @@ test("shared industry and revenue can still have distinct work, checked in a sep
   assert.deepEqual(input.tool.input_schema.properties.comparison.required, Object.keys(comparison));
 });
 
+test("current assignments belong to the candidate and never become history or proof", async () => {
+  const assignment = { title: "Standardize an ink library", buyer: "Print shops",
+    work: candidate.lead.you_would, revenue: "License" };
+  const shortlist = [{ ...assignment, query: "private query", sources: [{ title: "Not a source" }] }];
+  const { run, calls } = setup();
+  assert.equal((await run({ shortlist })).accepted, true);
+  const [past, current] = calls[0].user.split("History: ").at(-1).split("\nCandidate: ");
+  assert.deepEqual(JSON.parse(past).map(row => row.title), [prior.title]);
+  assert.deepEqual(JSON.parse(current).assigned_choices, [assignment]);
+  assert.doesNotMatch(current, /private query|Not a source/);
+  assert.match(calls[0].user, /match to one choice is REQUIRED/);
+  for (const change of [{ fits_lane: false }, { distinct_from_all: false }, { paying_source: 0 }]) {
+    assert.equal((await setup({ ...approval, ...change }).run({ shortlist })).accepted, false);
+  }
+  assert.equal((await run({ shortlist, existing: [{ ...prior, work: assignment.work }] })).accepted, false);
+  assert.equal(calls.length, 1);
+});
+
 test("missing evidence, invalid verdicts or similar weekly work cannot pass", async () => {
   for (const change of [
     { paying_source: 0 }, { paying_source: 2 }, { closest: 0 }, { closest: 2 },
