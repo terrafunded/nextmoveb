@@ -3,7 +3,6 @@ import {
   addEvent,
   applyWebResult,
   countReactions,
-  createOpportunity,
   getJourney,
   getOpportunity,
   getPortrait,
@@ -24,31 +23,29 @@ import { viewJourney } from "@/lib/journey";
 import { config } from "@/lib/config";
 import { firstSentence } from "@/lib/cover";
 import {
-  LANES,
   type ContactKit,
   type Cover,
   type Job,
-  type Opportunity,
   type Question,
 } from "@/lib/types";
 import { STOP_RULE_NIGHTS, stopRuleText } from "@/lib/vocab";
 import { runSession, urlsIn } from "./anthropic";
 import { engineContext } from "./context";
+import { runScout, retryLane } from "./scout";
+import { scoutSlot } from "./round";
+import { repeatsWork } from "./review";
 import { makePhotograph } from "./images";
 import {
   contactPrompt,
   coverPrompt,
   dossierPrompt,
-  lanePlan,
   launchPrompt,
   portraitPrompt,
   questionPrompt,
   refreshPrompt,
-  scoutPrompt,
   systemPrompt,
-  type LanePlan,
 } from "./prompts";
-import { enqueueContactKit, enqueueCover, enqueueDossierBuild, enqueueDossierRefresh } from "./queue";
+import { enqueueContactKit, enqueueCover, enqueueDossierRefresh } from "./queue";
 import {
   ANSWER_TOOL,
   CONTACT_TOOL,
@@ -57,7 +54,6 @@ import {
   LAUNCH_TOOL,
   PORTRAIT_TOOL,
   REFRESH_TOOL,
-  SCOUT_TOOL,
   breakReason,
   dossierProblems,
   parseAnswer,
@@ -65,13 +61,11 @@ import {
   parseCover,
   parseDossier,
   parseLaunchPlan,
-  parseLeads,
   parsePortrait,
   parseRefresh,
 } from "./schemas";
 import {
   clearQuestions,
-  countDossierBuilds,
   listKnowledgeNotes,
   listOpportunityBriefs,
   nightOf,
@@ -86,7 +80,7 @@ export type JobResult = Record<string, unknown>;
 
 const nowIso = () => new Date().toISOString();
 
-const SEARCHES = { scout: 8, dossier: 8, question: 4 } as const;
+const SEARCHES = { dossier: 8, question: 4 } as const;
 
 function sameTitle(a: string, b: string): boolean {
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -116,79 +110,6 @@ function contactEventBody(kit: ContactKit): string {
   return [kit.who.replace(/\.*$/, "."), asked, kit.moves_forward].filter(Boolean).join(" ").trim();
 }
 
-// ---------- scout ----------
-
-async function runScout(job: Job, budgetMs: number): Promise<JobResult> {
-  const [{ profile }, settings, existing] = await Promise.all([
-    getProfile(),
-    getSettings(),
-    listOpportunityBriefs(),
-  ]);
-  const wanted = Math.min(Math.max(Number(job.payload.count) || 3, 1), 5);
-  const night = job.night ?? nightOf();
-
-  // Each round brings leads that contrast: one per lane when it asks for three,
-  // otherwise more from the lanes that hold fewer so far.
-  const held: LanePlan = { known: 0, digital: 0, contrast: 0 };
-  for (const o of existing) {
-    if (o.lane && o.status !== "rejected") held[o.lane] += 1;
-  }
-  const plan = lanePlan(wanted, held);
-
-  const session = await runSession({
-    kind: "scout",
-    jobId: job.id,
-    night,
-    system: systemPrompt(profile, await engineContext()),
-    user: scoutPrompt({ count: wanted, existing, held, plan }),
-    tool: SCOUT_TOOL,
-    maxSearches: SEARCHES.scout,
-    maxTokens: 24000,
-    blockedDomains: settings.blocked_domains,
-    budgetMs,
-  });
-
-  const leads = parseLeads(session.output)
-    .filter((lead) => !existing.some((o) => sameTitle(o.title, lead.title)))
-    .filter((lead, i, all) => all.findIndex((other) => sameTitle(other.title, lead.title)) === i)
-    .slice(0, wanted);
-
-  const created: Opportunity[] = [];
-  for (const lead of leads) {
-    created.push(
-      await createOpportunity({
-        title: lead.title,
-        mechanism: lead.mechanism,
-        industry: lead.industry,
-        new_mechanism: lead.new_mechanism,
-        origin: "engine",
-        lead: lead.lead,
-      }),
-    );
-  }
-
-  // The first leads get their dossier tonight, within the nightly limit.
-  let room = Math.max(settings.dossiers_per_night - (await countDossierBuilds(night)), 0);
-  let dossiers = 0;
-  for (const opportunity of created) {
-    if (room <= 0) break;
-    if (await enqueueDossierBuild(opportunity.id, { night })) {
-      room -= 1;
-      dossiers += 1;
-    }
-  }
-
-  return {
-    leads: created.length,
-    lanes: Object.fromEntries(
-      LANES.map((lane) => [lane, created.filter((o) => o.lead.lane === lane).length]),
-    ),
-    dossiers_queued: dossiers,
-    searches: session.searches,
-    cost_usd: session.cost_usd,
-  };
-}
-
 // ---------- dossier: first build ----------
 
 async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
@@ -200,6 +121,9 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
   const [{ profile }, settings] = await Promise.all([getProfile(), getSettings()]);
   const own = opportunity.origin === "member" || job.payload.own === true;
 
+  if (!own && scoutSlot(job.payload) && !viewJourney(await getJourney()).scouting) {
+    return { skipped: "Exploration ended." };
+  }
   const session = await runSession({
     kind: "dossier",
     jobId: job.id,
@@ -235,8 +159,14 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     !opportunity.lead.lane && parsed.lane ? { ...opportunity.lead, lane: parsed.lane } : null;
 
   const breaks = parsed.dossier.rules.breaks;
-  if (parsed.outcome === "reject" || breaks.length > 0) {
+  // Research can sharpen the title and the weekly task after the first review.
+  const duplicate = !own && parsed.outcome === "ready" && !breaks.length && repeatsWork(
+    parsed.title || opportunity.title, parsed.card.you_would,
+    (await listOpportunityBriefs()).filter(o => o.id !== opportunity.id),
+  );
+  if (parsed.outcome === "reject" || breaks.length > 0 || duplicate) {
     const reason =
+      (duplicate ? "The finished card repeats a previous title or weekly role." : "") ||
       (breaks.length > 0 ? breakReason(breaks) : "") ||
       parsed.reject_reason ||
       "The research did not hold up.";
@@ -246,7 +176,8 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
       ...(own && parsed.title ? { title: parsed.title } : {}),
       ...(lead ? { lead } : {}),
     });
-    return { outcome: "reject", reason, broke_rule: breaks.length > 0, ...usage };
+    const retry = !own && await retryLane(job, opportunity.title + ". " + reason);
+    return { outcome: "reject", reason, retry, broke_rule: breaks.length > 0, ...usage };
   }
 
   // A retry of this job starts from a clean list of questions.

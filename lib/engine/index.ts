@@ -24,7 +24,8 @@ import {
   enqueueQuestion,
   enqueueScout,
 } from "./queue";
-import { countDossierBuilds, failedDossierBuilds, hasEngineNoteToday, nightOf } from "./store";
+import { nextLanes } from "./round";
+import { listOpportunityBriefs, listRoundJobs, failedDossierBuilds, hasEngineNoteToday, nightOf } from "./store";
 import { kickWorker } from "./kick";
 
 /**
@@ -49,9 +50,6 @@ export type StartResult = {
   note: string;
 };
 
-const SCOUT_COUNT = 3;
-/** A scout runs when fewer leads than this would be left waiting for a dossier. */
-const MIN_BACKLOG = 2;
 /**
  * The engine stops building dossiers when this many opportunities are waiting
  * for the member's reaction. They react to about one a day, so more than this
@@ -119,32 +117,16 @@ export async function startResearch(
     console.error("engine: portrait check failed", error instanceof Error ? error.message : error);
   }
 
-  // 1. Dossiers for leads that have none, oldest first. While the member is
-  //    exploring, the engine keeps a small pile waiting for them and no more.
-  //    Once they have finalists, no new idea is researched: a lead they typed
-  //    in themselves is the only exception.
+  // 1. Only a member's own lead can go straight to a dossier. Engine leads
+  // must pass the independent check, including drafts left by an older worker.
   const [researching, shown] = await Promise.all([
     listOpportunities(["researching"]),
     listOpportunities(["ready", "working"]),
   ]);
-  researching.sort((a, b) => a.created_at.localeCompare(b.created_at));
   const waitingForMember = shown.filter((o) => o.status === "ready" && !o.kept_at).length;
   const buffer = journey.started ? WAITING_BUFFER : WAITING_BUFFER_BEFORE_START;
   const failed = await failedDossierBuilds(researching.map((o) => o.id));
-  let room = journey.scouting
-    ? Math.max(
-        Math.min(
-          settings.dossiers_per_night - (await countDossierBuilds(night)),
-          buffer - waitingForMember,
-        ),
-        0,
-      )
-    : 0;
-  let waiting = 0;
   for (const opportunity of researching) {
-    // A build that failed even after its retries (it timed out or stayed incomplete)
-    // is not worth another paid session. A build that failed at once (a setup or
-    // billing problem) is tried again on later nights, up to a limit.
     const failures = failed.get(opportunity.id);
     if (failures && (failures.retried >= 1 || failures.jobs >= MAX_FAILED_BUILDS)) {
       await updateOpportunity(opportunity.id, {
@@ -153,26 +135,18 @@ export async function startResearch(
       });
       continue;
     }
-    const own = opportunity.origin === "member";
-    if (!own && room <= 0) {
-      waiting += 1;
-      continue;
-    }
-    if (await enqueueDossierBuild(opportunity.id, { night, own })) {
-      dossiers += 1;
-      if (!own) room -= 1;
+    if (opportunity.origin === "member" && await enqueueDossierBuild(opportunity.id, { night, own: true })) {
+      dossiers++;
     }
   }
 
-  // 2. A scout when few leads would be left waiting, only while exploring and
-  //    only while the pile for the member is not full.
-  if (
-    journey.scouting &&
-    waiting < MIN_BACKLOG &&
-    waitingForMember + dossiers + waiting < buffer &&
-    (await enqueueScout(SCOUT_COUNT, night))
-  ) {
-    scouts += 1;
+  // 2. Each lane gets its own job, web search and independent review. The
+  // queue key also protects against an overlapping manual run of this plan.
+  if (journey.scouting && waitingForMember < buffer) {
+    const [jobs, ideas] = await Promise.all([listRoundJobs(night), listOpportunityBriefs()]);
+    for (const lane of nextLanes(jobs, ideas, settings.dossiers_per_night, buffer - waitingForMember)) {
+      if (await enqueueScout(night, { lane, pass: 1 })) scouts++;
+    }
   }
 
   // 3. Open questions the web could answer, not searched today. With finalists,
@@ -234,7 +208,7 @@ export async function startResearch(
     return { queued, note: "Nothing new to research right now." };
   }
   const parts = [
-    scouts > 0 ? "a search for new leads" : "",
+    scouts > 0 ? plural(scouts, "independent search", "independent searches") : "",
     dossiers > 0 ? plural(dossiers, "dossier", "dossiers") : "",
     questions > 0 ? plural(questions, "open question", "open questions") : "",
     other > 0 ? "names, pictures and what your reactions show" : "",

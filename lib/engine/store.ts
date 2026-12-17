@@ -1,6 +1,6 @@
 import "server-only";
 import { db, must } from "@/lib/supabase";
-import { LANES, type JobKind, type Lane, type Status } from "@/lib/types";
+import { LANES, type Job, type JobKind, type Lane, type Status } from "@/lib/types";
 
 /**
  * Queries only the engine needs. Column names come from the files in sql/.
@@ -33,16 +33,31 @@ export async function listActiveJobs(): Promise<ActiveJob[]> {
   return (rows ?? []) as unknown as ActiveJob[];
 }
 
-/** First builds of a dossier planned for a night. Refreshes and the member's own leads do not count. */
-export async function countDossierBuilds(night: string): Promise<number> {
-  const rows = must(
-    await db().from("nm_jobs").select("id, payload").eq("kind", "dossier").eq("night", night).limit(500),
-    "count dossier jobs",
+/** Two workers can pass the idle check together. After claiming, yield to
+ * any other running scout so reviewers never approve against parallel drafts. */
+export async function deferOverlappingScout(job: Job): Promise<boolean> {
+  const jobs = await listActiveJobs();
+  if (!jobs.some(j => j.id !== job.id && j.kind === "scout" && j.status === "running")) return false;
+  must(
+    await db().from("nm_jobs").update({
+      status: "queued", started_at: null, attempts: Math.max(0, job.attempts - 1),
+      run_after: new Date(Date.now() + 15_000).toISOString(),
+    }).eq("id", job.id).eq("status", "running"),
+    "defer simultaneous scout",
   );
-  return (rows ?? []).filter((row) => {
-    const payload = (row.payload ?? {}) as Record<string, unknown>;
-    return payload.refresh !== true && payload.own !== true;
-  }).length;
+  return true;
+}
+
+export type RoundJob = Pick<Job, "id" | "kind" | "payload" | "opportunity_id" | "status" | "result">;
+
+/** Include closed jobs so a second planner cannot buy a second batch on the same UTC date. */
+export async function listRoundJobs(night: string): Promise<RoundJob[]> {
+  const rows = must(
+    await db().from("nm_jobs").select("id, kind, payload, opportunity_id, status, result")
+      .in("kind", ["scout", "dossier"]).eq("night", night).limit(500),
+    "list research round",
+  );
+  return (rows ?? []) as unknown as RoundJob[];
 }
 
 export type FailedBuilds = {
@@ -82,6 +97,12 @@ export type OpportunityBrief = {
   title: string;
   mechanism: string;
   industry: string;
+  work?: string;
+  payment?: string;
+  buyer?: string;
+  acquisition?: string;
+  growth?: string;
+  advantage?: string;
   /** The lane stored with the lead. Null when it was never placed. */
   lane: Lane | null;
   status: Status;
@@ -99,15 +120,16 @@ export async function listOpportunityBriefs(): Promise<OpportunityBrief[]> {
     await db()
       .from("nm_opportunities")
       .select(
-        "id, title, mechanism, industry, status, origin, kept_at, set_aside_reason, rejected_reason, created_at, lane:lead->>lane",
+        "id, title, mechanism, industry, status, origin, kept_at, set_aside_reason, rejected_reason, created_at, lane:lead->>lane, work:lead->>you_would, payment:lead->>you_get_paid, buyer:lead->>client_pays_for, acquisition:lead->>acquisition, growth:lead->>growth, advantage:lead->>advantage, actual_work:card->>you_would",
       )
       .order("created_at", { ascending: true })
       .limit(1000),
     "list opportunity briefs",
   );
-  type Row = Omit<OpportunityBrief, "lane" | "kept"> & { lane: unknown; kept_at: string | null };
-  return ((rows ?? []) as unknown as Row[]).map(({ kept_at, ...row }) => ({
+  type Row = Omit<OpportunityBrief, "lane" | "kept"> & { lane: unknown; kept_at: string | null; actual_work?: string };
+  return ((rows ?? []) as unknown as Row[]).map(({ kept_at, actual_work, ...row }) => ({
     ...row,
+    work: actual_work || row.work || "",
     kept: Boolean(kept_at),
     lane: (LANES as readonly unknown[]).includes(row.lane) ? (row.lane as Lane) : null,
   }));

@@ -11,6 +11,7 @@ import {
   LADDER_STATE_LABEL,
   LANE_LABEL,
   LANE_LINE,
+  OUTLOOK_LABELS,
   ROLE_TAG_LABEL,
   RULES,
   SCENARIO_FOOTER,
@@ -351,15 +352,50 @@ function Rows({ rows }: { rows: [string, string][] }) {
   );
 }
 
+function Outlook({ outlook }: { outlook: NonNullable<Dossier["work"]["outlook"]> }) {
+  const findings = ["advantage", "technology", "scale"] as const;
+  const stages = ["start", "month_6", "year_1", "year_3", "year_5"] as const;
+  return (
+    <Section title={OUTLOOK_LABELS.title}>
+      <dl className="m-0 flex flex-col gap-4">
+        {findings.map((key) => {
+          const item = outlook[key];
+          return (
+            <div key={key} className="flex flex-col gap-1.5">
+              <dt className="flex flex-wrap items-center justify-between gap-2">
+                <b className="text-[14px]">{OUTLOOK_LABELS[key]}</b>
+                <BackingPill backing={item.backing} />
+              </dt>
+              <dd className="sm m-0 break-words">
+                {item.text} <SourceLink source={item.source} />
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      <div className="flex flex-col gap-3 rounded-lg bg-s2 p-4">
+        <div>
+          <h3 className="m-0 text-[15px] font-semibold">{OUTLOOK_LABELS.path}</h3>
+          <p className="sm mt-0.5">{OUTLOOK_LABELS.scenario}</p>
+        </div>
+        <Rows rows={stages.map((key) => [OUTLOOK_LABELS[key], outlook.path[key]])} />
+      </div>
+    </Section>
+  );
+}
+
 export function Work({ work }: { work: Dossier["work"] }) {
   const keys = ["to_start", "normal_week", "when_it_breaks", "two_weeks_away", "to_grow"] as const;
   return (
-    <Section
-      title="Your work"
-      sub="What you would actually do, and what goes on without you."
-    >
-      <Rows rows={keys.map((key) => [WORK_LABELS[key], work[key]])} />
-    </Section>
+    <>
+      <Section
+        title="Your work"
+        sub="What you would actually do, and what goes on without you."
+      >
+        <Rows rows={keys.map((key) => [WORK_LABELS[key], work[key]])} />
+      </Section>
+      {work.outlook ? <Outlook outlook={work.outlook} /> : null}
+    </>
   );
 }
 

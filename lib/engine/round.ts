@@ -1,0 +1,64 @@
+import "server-only";
+import { LANES, type Lane } from "@/lib/types";
+import type { ScoutSlot } from "./queue";
+import type { OpportunityBrief, RoundJob } from "./store";
+
+export function asLane(value: unknown): Lane | null {
+  return LANES.find((key) => key === value) ?? null;
+}
+
+/**
+ * Count daily places, including pending dossiers. A member's own idea or a
+ * refresh never takes a place. If a dossier rules an idea out, its lane can
+ * use its one replacement. Earlier jobs did not label their lane.
+ */
+export function roundPlaces(jobs: RoundJob[], ideas: OpportunityBrief[], limit: number) {
+  const filled = new Set<Lane>();
+  const searched = new Set<Lane>();
+  const drafts = new Set<string>();
+  let taken = 0;
+  let building = 0;
+  for (const job of jobs) {
+    const lane = asLane(job.payload.lane);
+    if (job.kind === "scout") {
+      if (lane) searched.add(lane);
+      continue;
+    }
+    if (job.kind !== "dossier" || job.payload.own || job.payload.refresh) continue;
+    const idea = ideas.find((o) => o.id === job.opportunity_id);
+    if (idea?.origin === "member") continue;
+    // A failed handoff never reserves a place. Preserve a published idea
+    // if only the final bookkeeping (for example its event) failed.
+    if (job.status === "failed" && (!idea || idea.status === "researching")) continue;
+    if (job.result?.skipped && (!idea || idea.status === "researching")) continue;
+    const category = lane ?? idea?.lane;
+    if (job.result?.outcome === "reject" || idea?.status === "rejected") continue;
+    if (job.opportunity_id) {
+      if (drafts.has(job.opportunity_id)) continue;
+      drafts.add(job.opportunity_id);
+    }
+    if (category) filled.add(category);
+    taken++;
+    if (job.status === "queued" || job.status === "running") building++;
+  }
+  const left = Math.max(0, Math.min(LANES.length, Math.floor(limit)) - taken);
+  return { filled, searched, left, building };
+}
+
+/** With only one or two places free, favor the least represented lane. */
+export function nextLanes(jobs: RoundJob[], ideas: OpportunityBrief[], limit: number, room: number): Lane[] {
+  const { filled, searched, left, building } = roundPlaces(jobs, ideas, limit);
+  const pending = new Set(jobs.filter(j => j.kind === "scout" && ["running", "queued"].includes(j.status))
+    .map(j => asLane(j.payload.lane)).filter((l): l is Lane => l !== null && !filled.has(l)));
+  const slots = Math.min(left, room - building) - pending.size;
+  if (slots <= 0) return [];
+  const frequency = (lane: Lane) => ideas.filter(o =>
+    o.origin === "engine" && o.lane === lane && o.status !== "rejected").length;
+  return LANES.filter(lane => !filled.has(lane) && !searched.has(lane))
+    .sort((a, b) => frequency(a) - frequency(b)).slice(0, slots);
+}
+
+export function scoutSlot(payload: Record<string, unknown>): ScoutSlot | null {
+  const lane = asLane(payload.lane);
+  return lane ? { lane, pass: payload.pass === 2 ? 2 : 1 } : null;
+}

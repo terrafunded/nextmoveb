@@ -36,7 +36,8 @@ function setup() {
   const calls = [];
   const load = loader({
     "@/lib/db": {
-      getProfile: () => ({ profile }),
+      getProfile: () => ({ profile, completed_at: "2025-03-01" }),
+      monthCostUsd: () => 0,
       getSettings: () => ({ dossiers_per_night: 3, never_propose: ["Selling instruments"] }),
       getPortrait: () => PortraitSchema.parse({ text: "Previous reading", approved_at: "2025-05-01" }),
       getJourney: () => JourneySchema.parse({}),
@@ -47,7 +48,7 @@ function setup() {
     "@/lib/engine/images": {},
     "@/lib/engine/store": {
       listOpportunityBriefs: () => [{ id: "abc", title: "Concert booking", status: "ready" }],
-      countDossierBuilds: () => 0,
+      listRoundJobs: () => [],
     },
     "@/lib/engine/anthropic": {
       runSession: (input) => {
@@ -59,7 +60,9 @@ function setup() {
       },
     },
   });
-  const run = (kind) => load("@/lib/engine/jobs").runJob({ kind, payload: {}, night: "2026-01-01" }, 10000);
+  const run = (kind) => load("@/lib/engine/jobs").runJob({
+    kind, payload: kind === "scout" ? { lane: "known", pass: 2 } : {}, night: "2026-01-01",
+  }, 10000);
   return { run, calls, saved };
 }
 

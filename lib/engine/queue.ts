@@ -1,5 +1,8 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { enqueueJob } from "@/lib/db";
+import { db, must } from "@/lib/supabase";
+import type { Lane } from "@/lib/types";
 import { listActiveJobs } from "./store";
 
 /**
@@ -10,7 +13,7 @@ import { listActiveJobs } from "./store";
 /** First build of a dossier. Skipped while one is waiting or running. */
 export async function enqueueDossierBuild(
   opportunityId: string,
-  options: { night?: string | null; own?: boolean } = {},
+  options: { night?: string | null; own?: boolean; slot?: ScoutSlot } = {},
 ): Promise<boolean> {
   const active = await listActiveJobs();
   const duplicate = active.some(
@@ -21,7 +24,7 @@ export async function enqueueDossierBuild(
   await enqueueJob({
     kind: "dossier",
     opportunity_id: opportunityId,
-    payload: options.own ? { own: true } : {},
+    payload: options.own ? { own: true } : { ...options.slot },
     night: options.night ?? null,
   });
   return true;
@@ -71,11 +74,19 @@ export async function enqueueQuestion(
   return true;
 }
 
-export async function enqueueScout(count: number, night: string | null): Promise<boolean> {
-  const active = await listActiveJobs();
-  if (active.some((job) => job.kind === "scout")) return false;
-  await enqueueJob({ kind: "scout", payload: { count }, night });
-  return true;
+export type ScoutSlot = { lane: Lane; pass: 1 | 2 };
+
+/** Each slot has one stable UUID. A cron and a manual run can safely race.
+ * PostgreSQL ignores collisions on the existing PK, even after a job finishes. */
+export async function enqueueScout(night: string, slot: ScoutSlot, reason?: string): Promise<boolean> {
+  const id = createHash("sha256").update(`nm:scout:${night}:${slot.lane}:${slot.pass}`).digest("hex").slice(0, 32);
+  const payload = { ...slot, ...(reason ? { retryReason: reason.slice(0, 550) } : {}) };
+  const rows = must(
+    await db().from("nm_jobs").upsert({ id, kind: "scout", night, payload },
+      { onConflict: "id", ignoreDuplicates: true }).select("id"),
+    "schedule lane search",
+  );
+  return (rows ?? []).length > 0;
 }
 
 /** Jobs the member is waiting for go ahead of the night's research. */

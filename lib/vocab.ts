@@ -75,15 +75,15 @@ export const AWAY_LABEL: Record<AwayVerdict, string> = {
 };
 
 export const LANE_LABEL: Record<Lane, string> = {
-  known: "From what you know",
-  digital: "New and digital",
-  contrast: "Something different",
+  known: "Existing advantages",
+  digital: "Natural strengths",
+  contrast: "Unexpected opportunities",
 };
 
 export const LANE_LINE: Record<Lane, string> = {
-  known: "Problems and buyers you already understand, without the trucks or the crews.",
-  digital: "New to you, remote, and run by a small team or by software.",
-  contrast: "Unlike anything shown so far. Little capital, no equipment, nothing to do with your industry.",
+  known: "Start with a customer you can reach or a problem you already understand.",
+  digital: "Use work you enjoy and do well to solve a costly problem in another field.",
+  contrast: "Explore a different customer, industry and way to earn, with little capital and no equipment.",
 };
 
 export const HOW_REOPEN = "How this works";
@@ -104,7 +104,7 @@ export function howItWorks(input: { perNight: number; pile: number; finalists: n
       {
         key: "night",
         title: `Up to ${input.perNight} new ones a night`,
-        text: `The engine researches while you sleep. It stops when ${input.pile} are waiting for you, so nothing piles up.`,
+        text: `Three searches explore your advantages, strengths and unfamiliar opportunities. Each idea gets a separate review. Research pauses when ${input.pile} are waiting.`,
       },
       {
         key: "learn",
@@ -166,7 +166,7 @@ export const CANT_SAY_YET = "Can't say yet";
 export const SCENARIO_PREFIX = "What it would take:";
 export const SCENARIO_FOOTER = "A scenario is arithmetic with visible inputs. It is not a forecast.";
 export const SAME_MECHANISM_NOTE =
-  "Same mechanism as another one here. Shown anyway: it stands on its own.";
+  "Another idea here earns money in a similar way. Compare what you would do each week.";
 export const NEW_CATEGORY_PILL = "New category · found by the engine";
 
 export const WHO_DOES_WHAT = {
@@ -444,3 +444,17 @@ export const STARTING_MECHANISMS: { name: string; what: string }[] = [
   },
   { name: "Asset with income", what: "Owns something that pays, such as land, notes or small real estate." },
 ];
+
+export const OUTLOOK_LABELS = {
+  title: "What could keep this business growing?",
+  advantage: "Why customers might stay",
+  technology: "What AI could replace",
+  scale: "What could limit growth",
+  path: "How your role could change",
+  scenario: "One possible path. Each step depends on what you learn along the way.",
+  start: "At the start",
+  month_6: "6 months",
+  year_1: "Year 1",
+  year_3: "Year 3",
+  year_5: "Year 5",
+} as const;

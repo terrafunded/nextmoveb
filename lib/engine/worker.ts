@@ -4,7 +4,9 @@ import { claimNextJob, failJob, finishJob, getJourney, getSettings, monthCostUsd
 import { sendPendingEmails } from "@/lib/email/notify";
 import { SessionError } from "./anthropic";
 import { runJob } from "./jobs";
-import { countDueJobs, peekNextJob, workerIsBusy } from "./store";
+import { retryLane } from "./scout";
+import { scoutSlot } from "./round";
+import { countDueJobs, deferOverlappingScout, peekNextJob, workerIsBusy } from "./store";
 import { kickWorker } from "./kick";
 
 /**
@@ -86,6 +88,10 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
     }
 
     try {
+      if (job.kind === "scout" && await deferOverlappingScout(job)) {
+        summary.stopped = "Another search is running.";
+        break;
+      }
       const result = await runJob(job, Math.min(MAX_SESSION_MS, remaining - 10_000)).catch((error) => {
         if (error instanceof SessionError && error.failure === "closed") return { skipped: error.message };
         throw error;
@@ -95,17 +101,23 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const failure = error instanceof SessionError ? error.failure : "fatal";
-      const retry =
-        (failure === "transient" && job.attempts < MAX_ATTEMPTS) ||
-        ((failure === "not_ready" || failure === "timeout") && job.attempts < MAX_ATTEMPTS_COSTLY);
+      // A lane gets one replacement across both research and review errors.
+      // Keep the existing transport retries for long dossiers and other work.
+      const laneSearch = job.kind === "scout" && scoutSlot(job.payload);
+      const recoverable = failure === "transient" || failure === "not_ready" || failure === "timeout";
+      const retry = !laneSearch && recoverable &&
+        job.attempts < (failure === "transient" ? MAX_ATTEMPTS : MAX_ATTEMPTS_COSTLY);
       try {
         await failJob(
           job.id,
           message,
           retry ? new Date(Date.now() + RETRY_DELAY_MS).toISOString() : undefined,
         );
+        if (!retry && recoverable && (laneSearch || job.kind === "dossier")) {
+          await retryLane(job, "A previous attempt was interrupted. Check the evidence and the role again.");
+        }
       } catch (writeError) {
-        console.error("engine: could not record a failed job", writeError);
+        console.error("engine: could not record or reschedule a failed job", writeError);
       }
       console.error(`engine: job ${job.kind} ${job.id} failed: ${message}`);
       summary.ran.push({ id: job.id, kind: job.kind, ok: false, note: message.slice(0, 300) });

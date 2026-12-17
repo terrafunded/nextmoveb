@@ -12,6 +12,7 @@ import {
   LANES,
   LaunchPlanSchema,
   LeadSchema,
+  OUTLOOK_BACKINGS,
   PortraitSchema,
   ROLE_TAGS,
   ROUTES,
@@ -111,12 +112,12 @@ const lane: Json = {
 const leadItem = obj("One new niche.", {
   lane,
   title: str(
-    "Action phrase in the member's voice that names the niche, for example 'Refer sellers of used CNC machines from shops that are closing'. No company names.",
+    "Name the niche with a verb, customer and specific problem. No company names.",
   ),
   mechanism: str(
-    `How the money is made. Use one of these names when it fits: ${STARTING_MECHANISMS.map((m) => m.name).join(", ")}. Otherwise a short new name.`,
+    "Name how the business earns money in a few words.",
   ),
-  industry: str("The industry, two or three words, for example 'Used machinery'."),
+  industry: str("Name the industry in two or three words."),
   pitch: str("Two sentences: what the niche is and why it could suit this member and their rules."),
   you_would: str("What the member would do in a normal week. One sentence starting with a verb."),
   partner_would: str(
@@ -124,6 +125,9 @@ const leadItem = obj("One new niche.", {
   ),
   client_pays_for: str("What is bought, and who the money goes to."),
   you_get_paid: str("Who pays the member, when, and under which conditions, as far as it is known."),
+  acquisition: str("How the first buyers could be reached and who would sell. Flag unconfirmed access."),
+  growth: str("What can be reused or delegated to grow, and the main constraint on doing so."),
+  advantage: str("Why customers might keep choosing this business as tools improve. Label hypotheses."),
   why_it_pays: str("Who pays, why they pay it, and whether it is paid once per deal or comes back every month."),
   first_evidence: str("What you found that shows this business exists. One or two sentences."),
   unknown: str(
@@ -135,10 +139,10 @@ const leadItem = obj("One new niche.", {
 export const SCOUT_TOOL: SubmitTool = {
   name: "submit_leads",
   description:
-    "Hand in the new niches you found. Call it once, after searching. An empty list is a valid answer when nothing holds up.",
+    "Submit one supported niche for the assigned lane, or an empty list if none qualifies. Call once after searching.",
   input_schema: {
     type: "object",
-    properties: { leads: arr("The new niches, best first.", leadItem) },
+    properties: { leads: arr("At most one niche for the requested lane.", leadItem, { maxItems: 1 }) },
     required: ["leads"],
   },
 };
@@ -192,7 +196,7 @@ const cardSchema = obj("The lines the member reads first. Short: each line fits 
   }),
   main_difficulty: str("The one thing that makes this hard to get going or to keep going. One sentence."),
   next_step: obj("The one action that would reduce the decisive uncertainty.", {
-    text: str("A concrete action, for example 'Ask 2 dealers what they paid on recent referrals.'"),
+    text: str("One specific action to test the biggest uncertainty this week."),
     route,
   }),
   uncertain: obj("The decisive uncertainty.", {
@@ -210,6 +214,17 @@ const backed = (what: string): Json =>
   obj(what, {
     value: str("A number, a range, 'None needed' or 'Not known'."),
     backing,
+  });
+
+const outlookFinding = (question: string): Json =>
+  obj(question, {
+    text: str("One specific sentence. Ask a concrete question when the answer is unknown."),
+    backing: {
+      type: "string",
+      enum: [...OUTLOOK_BACKINGS],
+      description: "Use documented_deal or operator_statement only with a supporting page. Use assumption for reasoning and open_question for missing evidence.",
+    },
+    source: nullableSource,
   });
 
 const dossierSchema = obj("Everything behind the card.", {
@@ -235,8 +250,8 @@ const dossierSchema = obj("Everything behind the card.", {
     found: arr(
       "Every figure or payment term you found, each saying what it is and whose it is.",
       obj("One finding.", {
-        what: str("What the figure is, for example 'Referral fee' or 'Margin on one machine'."),
-        whose: str("Whose money it is: 'Yours', or the other party, for example \"The dealer's\"."),
+        what: str("What the figure measures, including its unit."),
+        whose: str("Whose money it is. Use 'Yours' or name the other party."),
         known: str("What is known, in a few words. 'Not published' when it is not known."),
         backing,
         role,
@@ -294,6 +309,18 @@ const dossierSchema = obj("Everything behind the card.", {
     when_it_breaks: str("Who answers when something goes wrong, and how often the owner is interrupted."),
     two_weeks_away: str("What keeps running and what stops if they step away for two weeks."),
     to_grow: str("What grows besides revenue when it grows: people, capital, support, complexity."),
+    outlook: obj("What could keep this business valuable as it grows.", {
+      advantage: outlookFinding("Why might customers choose this over a competitor, and how easily could others copy it?"),
+      technology: outlookFinding("What might cheaper AI or technology replace, and what would still be worth paying for?"),
+      scale: outlookFinding("What can grow without more owner hours, and where would capacity run out?"),
+      path: obj("One possible path for the owner. One short conditional action or open question per stage. Avoid forecasts.", {
+        start: str("What you would do yourself to test demand."),
+        month_6: str("What you could standardize if demand repeats."),
+        year_1: str("What could be handed off and to whom, if margins allow."),
+        year_3: str("What could expand and what might prevent it."),
+        year_5: str("What could operate without you, what would still need you and why."),
+      }),
+    }),
   }),
   try_cost: obj("What a first test costs and what stays behind if it fails. 'Not known' is a valid answer.", {
     to_test: str("The money a first, bounded test would take."),
@@ -820,6 +847,11 @@ export function dossierProblems(
 
   if (!dossier.work.normal_week) {
     problems.push("dossier.work.normal_week must say what the member does in a normal week.");
+  }
+  if (!dossier.work.outlook) {
+    problems.push(
+      "Complete dossier.work.outlook. Give advantage, technology and scale with text, backing and source, plus path.start, month_6, year_1, year_3 and year_5. Use specific open questions where evidence is missing.",
+    );
   }
   if (!card.away.text && card.away.verdict !== "unknown") {
     problems.push("card.away.text must say what keeps going and what stops after two weeks away.");

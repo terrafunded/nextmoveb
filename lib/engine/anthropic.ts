@@ -1,7 +1,7 @@
 import "server-only";
 import Anthropic, { APIError } from "@anthropic-ai/sdk";
 import { config } from "@/lib/config";
-import { getJourney, recordUsage } from "@/lib/db";
+import { getJourney, getSettings, monthCostUsd, recordUsage } from "@/lib/db";
 import { nightOf } from "./store";
 
 /**
@@ -16,7 +16,7 @@ export class SessionError extends Error {
   /**
    * transient: the API was busy, try again later. timeout: the session did not fit
    * in its time. not_ready: the answer was incomplete. fatal: do not retry.
-   * closed: the member finished while a job was running.
+   * closed: the journey or a research limit stopped a running session.
    */
   readonly failure: SessionFailure;
   constructor(message: string, failure: SessionFailure = "fatal") {
@@ -246,21 +246,14 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
     controller.abort();
   }, budgetMs);
 
-  const tools: Anthropic.ToolUnion[] = [];
-  if (input.maxSearches > 0) {
-    const blocked = cleanDomains(input.blockedDomains);
-    tools.push({
-      type: "web_search_20250305",
-      name: "web_search",
-      max_uses: input.maxSearches,
-      ...(blocked.length > 0 ? { blocked_domains: blocked } : {}),
-    });
-  }
-  tools.push({
+  const blocked = cleanDomains(input.blockedDomains);
+  const submitTool: Anthropic.Tool = {
     name: input.tool.name,
     description: input.tool.description,
     input_schema: input.tool.input_schema as Anthropic.Tool.InputSchema,
-  });
+  };
+  const checkResearchLimits = ["scout", "scout_review", "dossier"].includes(input.kind);
+  let requested = false;
 
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: input.user }];
   let continuations = 0;
@@ -280,7 +273,32 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
     const api = anthropic();
     for (;;) {
       await requireOpenJourney();
+      // The worker checks before the first request. The current session's
+      // consumption is not in the monthly ledger until the finally block.
+      if (requested && checkResearchLimits) {
+        const [settings, spent] = await Promise.all([getSettings(), monthCostUsd()]);
+        if (settings.engine_paused) throw new SessionError("Research is paused.", "closed");
+        const includingSession = Math.round((spent + costUsd(model, totals)) * 10000) / 10000;
+        if (includingSession >= config.monthlyCapUsd) {
+          throw new SessionError("The monthly budget is used up.", "closed");
+        }
+      }
       if (controller.signal.aborted) throw new Error("aborted");
+      // max_uses is per request. A scout shares one allowance across turns.
+      const remaining = input.kind === "scout"
+        ? Math.min(input.maxSearches, 4) - totals.searches
+        : input.maxSearches;
+      const tools: Anthropic.ToolUnion[] = [];
+      if (remaining > 0) {
+        tools.push({
+          type: "web_search_20250305",
+          name: "web_search",
+          max_uses: remaining,
+          ...(blocked.length > 0 ? { blocked_domains: blocked } : {}),
+        });
+      }
+      tools.push(submitTool);
+      requested = true;
       const stream = api.messages.stream(
         {
           model,
@@ -307,6 +325,11 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
       }
       inFlight = null;
       addUsage(totals, message.usage);
+      if (input.kind === "scout" && message.usage?.server_tool_use?.web_search_requests == null) {
+        totals.searches += message.content.filter(
+          (block) => block.type === "server_tool_use" && block.name === "web_search",
+        ).length;
+      }
       collectSearchUrls(message.content, known);
 
       const assistantContent = message.content as unknown as Anthropic.ContentBlockParam[];

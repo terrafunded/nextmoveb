@@ -176,6 +176,8 @@ function Queue({ jobs, titles }: { jobs: Job[]; titles: Map<string, string> }) {
       {jobs.map((job) => {
         const state = jobState(job);
         const title = job.opportunity_id ? titles.get(job.opportunity_id) : undefined;
+        const lane = LANES.find(key => job.payload.lane === key);
+        const reason = job.kind === "scout" && (job.result?.reason ?? job.result?.skipped);
         return (
           <li
             key={job.id}
@@ -185,8 +187,11 @@ function Queue({ jobs, titles }: { jobs: Job[]; titles: Map<string, string> }) {
               <div className="min-w-0 flex-1 basis-[220px]">
                 <div className="text-[14px] leading-5 font-semibold">
                   {JOB_KIND_LABEL[job.kind] ?? job.kind}
+                  {lane ? ` · ${LANE_LABEL[lane]}` : ""}
+                  {lane && job.payload.pass === 2 ? " · Second search" : ""}
                 </div>
                 {title ? <p className="sm break-words">{title}</p> : null}
+                {typeof reason === "string" ? <p className="sm break-words">{reason}</p> : null}
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Pill tone={state.tone}>{state.label}</Pill>
@@ -352,7 +357,7 @@ export default async function EnginePage() {
 
       <Section
         title="Where the leads come from"
-        sub="Each round looks in three places, so what you see is not all the same kind of thing."
+        sub="Each search starts from a different question. A separate review checks who pays and how your week would differ from earlier ideas."
       >
         <ul className="m-0 flex list-none flex-wrap items-stretch gap-2 p-0">
           {LANES.map((lane) => (

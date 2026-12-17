@@ -83,11 +83,15 @@ admin can ask for another picture on the Engine page.
 6. The profile separates deal-breakers from preferences. The engine drops what
    breaks a deal-breaker and says which; it shows what bends a preference. A
    limit the member has not set is never assumed: the engine asks.
-7. Each round brings leads from three lanes so they contrast: what the member
-   already knows without the heavy operation, new and digital, and a contrast
-   lane that is unlike anything shown so far, with little capital. Reactions
-   matter: when the same reason sets aside several opportunities, the platform
-   offers to turn it into a deal-breaker.
+7. Run three independent searches when the nightly limit and the waiting
+   pile allow. Explore existing advantages, natural strengths in another field
+   and an unexpected opportunity with a different buyer and way to earn.
+   A separate review checks the paying customer, profile, limits and viability.
+   It compares the industry, revenue model, owner's week, acquisition, scale
+   and competitive advantage with previous ideas. A change of sector alone
+   cannot justify repeating the same work. Each new dossier shows what could
+   protect its value, what technology could replace, where growth could stall
+   and how the owner's work might change through year five.
 8. Every open question has a route: Search the web, Ask the operator, You answer,
    Commercial check. Questions that could rule the opportunity out go first.
    After two nights with nothing new on the web the engine stops searching that
@@ -151,3 +155,13 @@ queue, because the member is waiting for them. The work route claims one at a ti
 with its tokens, searches and cost, and research stops for the month when the
 cap is reached. Sources shown in a dossier must be addresses that came back from
 the web search in that same session.
+
+
+The stored lanes remain `known`, `digital` and `contrast` for compatibility.
+`digital` now explores transferable strengths. One job per UTC date, lane and
+attempt protects against simultaneous manual and scheduled starts. A scout
+gets up to four web searches. The review uses the returned evidence without
+another web search and records its comparison on the job. If research rules
+out a candidate, only that lane gets one further attempt within the same limits.
+A round may finish with fewer than three ideas. A member submission or a dossier
+refresh does not use a nightly place.

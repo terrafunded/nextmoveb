@@ -1,0 +1,142 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { loader } = require("./load.cjs");
+
+const candidate = {
+  title: "Prepare spot color libraries for print shops",
+  industry: "Printing",
+  mechanism: "License",
+  new_mechanism: false,
+  lead: {
+    lane: "digital",
+    pitch: "Print shops reuse recipes to match colors on difficult substrates.",
+    you_would: "Test new inks and document the color settings.",
+    partner_would: "A distributor shows the library to buyers.",
+    client_pays_for: "A library of tested settings.",
+    you_get_paid: "The shop pays annually.",
+    why_it_pays: "Shops can spend less on test prints.",
+    first_evidence: "A supplier lists annual rates for its library.",
+    unknown: "Renewal rates are unclear.",
+    sources: [{ title: "Annual library plans", url: "https://example.org/plans" }],
+    acquisition: "Ink distributor referrals",
+    growth: "Reuse the same settings across shops",
+    advantage: "Bench tests across many substrates",
+  },
+};
+const prior = {
+  title: "License production schedules",
+  industry: "Printing", mechanism: "License", work: "Train managers on scheduling.",
+  payment: "Per site", buyer: "Plant manager", acquisition: "Trade events",
+  growth: "Train local instructors", advantage: "Exclusive territories",
+};
+const comparison = {
+  industry: "similar", revenue: "similar", owner_work: "different", acquisition: "different",
+  scalability: "different", competitive_advantage: "unknown",
+};
+const approval = {
+  paying_source: 1, closest: 1, viable: true, respects_limits: true, fits_profile: true,
+  fits_lane: true, distinct_from_all: true, comparison, reason: "Testing replaces training.",
+};
+
+function setup(output = approval) {
+  const calls = [];
+  const load = loader({
+    "@/lib/engine/anthropic": {
+      runSession: async (input) => {
+        calls.push(input);
+        return { output, cost_usd: 0.04 };
+      },
+    },
+  });
+  const { reviewCandidate } = load("@/lib/engine/review");
+  const run = (overrides = {}) => reviewCandidate({
+    candidate, existing: [prior], lane: "digital", jobId: "job", system: "Profile and constraints",
+    night: "2026-01-01", budgetMs: 65000, ...overrides,
+  });
+  return { calls, run };
+}
+
+test("wrong lane, missing data, unavailable budget and obvious duplicates cost nothing", async () => {
+  const { calls, run } = setup();
+  for (const overrides of [
+    { lane: "contrast" },
+    { budgetMs: 0 },
+    { existing: [{ ...prior, title: "PREPARE spot-color libraries for PRINT SHOPS!" }] },
+    { existing: [{ ...prior, work: "Test new inks AND document the color settings" }] },
+    ...["you_get_paid", "acquisition", "growth", "advantage", "first_evidence"].map((key) => ({
+      candidate: { ...candidate, lead: { ...candidate.lead, [key]: "" } },
+    })),
+    ...["", "not a link", "https://", "file:///plans", "https://x@y.org/plans"].map((url) => ({
+      candidate: { ...candidate, lead: { ...candidate.lead, sources: [{ title: "Catalog", url }] } },
+    })),
+  ]) {
+    const result = await run(overrides);
+    assert.equal(result.accepted, false);
+    assert.equal(result.cost_usd, 0);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("shared industry and revenue can still have distinct work, checked in a separate session", async () => {
+  const { run, calls } = setup();
+  assert.deepEqual(await run(), { accepted: true, reason: approval.reason, cost_usd: 0.04, comparison, closest_id: null });
+  assert.equal(calls.length, 1);
+  const [input] = calls;
+  assert.equal(input.kind, "scout_review");
+  assert.equal(input.maxSearches, 0);
+  assert.equal(input.system, "Profile and constraints");
+  assert.equal(input.jobId, "job");
+  assert.equal(input.night, "2026-01-01");
+  assert.equal(input.budgetMs, 65000);
+  for (const value of [...Object.values(prior), candidate.lead.advantage, candidate.lead.sources[0].url]) {
+    assert.ok(input.user.includes(value), value);
+  }
+  assert.deepEqual(input.tool.input_schema.properties.comparison.required, Object.keys(comparison));
+});
+
+test("missing evidence, invalid verdicts or similar weekly work cannot pass", async () => {
+  for (const change of [
+    { paying_source: 0 }, { paying_source: 2 }, { closest: 0 }, { closest: 2 },
+    { viable: false }, { respects_limits: false }, { fits_profile: false }, { fits_lane: false },
+    { distinct_from_all: false }, { reason: " " }, { fits_profile: "true" },
+    { comparison: { ...comparison, acquisition: "similar" } },
+    { comparison: { ...comparison, owner_work: "similar" } },
+    { comparison: { ...comparison, owner_work: "unknown" } },
+    { comparison: { ...comparison, scalability: undefined } },
+  ]) {
+    const result = await setup({ ...approval, ...change }).run();
+    assert.equal(result.accepted, false, JSON.stringify(change));
+    assert.equal(result.cost_usd, 0.04);
+  }
+});
+
+test("the first review has no comparison and still requires a source", async () => {
+  const unknown = Object.fromEntries(Object.keys(comparison).map((key) => [key, "unknown"]));
+  const first = { ...approval, closest: 0, comparison: unknown };
+  assert.equal((await setup(first).run({ existing: [] })).accepted, true);
+  assert.equal((await setup({ ...first, paying_source: 0 }).run({ existing: [] })).accepted, false);
+  assert.equal((await setup({ ...approval, closest: 0 }).run({ existing: [] })).accepted, false);
+});
+
+test("scout parsing preserves the comparison details and review only sees surviving sources", async () => {
+  const { parseLeads } = loader()("@/lib/engine/schemas");
+  const { lead, ...fields } = candidate;
+  const sources = [{ title: "Removed page", url: "" }, ...lead.sources];
+  const [parsed] = parseLeads({ leads: [{ ...fields, ...lead, sources }] });
+  const { run, calls } = setup();
+  assert.equal((await run({ candidate: parsed })).accepted, true);
+  assert.doesNotMatch(calls[0].user, /Removed page/);
+  assert.match(calls[0].user, /Annual library plans/);
+  assert.equal((await setup({ ...approval, paying_source: 2 }).run({ candidate: parsed })).accepted, false);
+});
+
+test("an unexpected opportunity cannot reuse the closest industry or revenue model", async () => {
+  for (const field of ["industry", "revenue"]) {
+    const fields = { ...comparison, industry: "different", revenue: "different", [field]: "similar" };
+    const { run } = setup({ ...approval, comparison: fields });
+    const result = await run({ lane: "contrast", candidate: { ...candidate, lead: { ...candidate.lead, lane: "contrast" } } });
+    assert.equal(result.accepted, false);
+    assert.match(result.reason, /different industry/);
+  }
+});

@@ -55,6 +55,8 @@ export type CheckKey = (typeof CHECK_KEYS)[number];
 
 /**
  * Where a lead comes from, so each round brings options that contrast.
+ * The stored "digital" key now targets transferable strengths. Keeping it
+ * preserves historical choices, map links and the order of the cards.
  * "contrast" is the wild card: unlike anything shown so far, with little capital.
  */
 export const LANES = ["known", "digital", "contrast"] as const;
@@ -125,6 +127,9 @@ export const LeadSchema = lenient({
   partner_would: str,
   client_pays_for: str,
   you_get_paid: str,
+  acquisition: str.optional(),
+  growth: str.optional(),
+  advantage: str.optional(),
   why_it_pays: str,
   first_evidence: str,
   unknown: str,
@@ -171,6 +176,46 @@ export type Card = z.infer<typeof CardSchema>;
 // ---------- dossier ----------
 
 const Backed = lenient({ value: str, backing });
+
+export const OUTLOOK_BACKINGS = [
+  "documented_deal",
+  "operator_statement",
+  "assumption",
+  "open_question",
+] as const;
+
+const outlookText = z.string().trim().min(1);
+
+function finding(question: string) {
+  return z.object({
+    text: outlookText,
+    backing: z.enum(OUTLOOK_BACKINGS),
+    source: SourceSchema.nullable().catch(null),
+  }).transform((item) => {
+    // The search guard can remove an unknown URL after the model submits.
+    // Do not present a claim as sourced once its evidence is gone.
+    if (item.backing === "documented_deal" || item.backing === "operator_statement") {
+      const url = item.source?.url;
+      if (!url || !URL.canParse(url) || !/^https?:\/\//i.test(url)) {
+        return { text: question, backing: "open_question" as const, source: null };
+      }
+    }
+    return item;
+  });
+}
+
+const OutlookSchema = z.object({
+  advantage: finding("What would keep a customer from switching to a cheaper provider?"),
+  technology: finding("What would customers still pay for if they could automate the work?"),
+  scale: finding("Which task would still need your time as demand grows?"),
+  path: z.object({
+    start: outlookText,
+    month_6: outlookText,
+    year_1: outlookText,
+    year_3: outlookText,
+    year_5: outlookText,
+  }),
+});
 
 export const DossierSchema = lenient({
   who_does_what: lenient({
@@ -220,6 +265,8 @@ export const DossierSchema = lenient({
     when_it_breaks: str,
     two_weeks_away: str,
     to_grow: str,
+    /** Legacy dossiers are readable before their first refresh. */
+    outlook: OutlookSchema.nullable().catch(null),
   }),
   /** What a first test costs and what stays behind if it does not work. */
   try_cost: lenient({

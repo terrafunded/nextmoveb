@@ -1,0 +1,106 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { loader } = require("./load.cjs");
+
+function turn(stop_reason, searches = 0, content = []) {
+  return {
+    stop_reason,
+    content,
+    usage: { output_tokens: 1000, server_tool_use: { web_search_requests: searches } },
+  };
+}
+
+const submit = (ok = true, searches = 0) => turn("tool_use", searches, [
+  { type: "tool_use", id: "submission", name: "submit", input: { ok } },
+]);
+
+function setup(turns, state = {}) {
+  const calls = [];
+  const ledger = [];
+  class FakeClient {
+    messages = {
+      stream(request) {
+        calls.push(request);
+        return { finalMessage: async () => {
+          assert.ok(turns.length, "unexpected paid request");
+          return turns.shift();
+        } };
+      },
+    };
+  }
+  const load = loader({
+    "@anthropic-ai/sdk": { default: FakeClient, APIError: class extends Error {} },
+    "@/lib/config": { config: { model: "claude-sonnet-5-5", anthropicKey: "test", monthlyCapUsd: 1 } },
+    "@/lib/db": {
+      getJourney: () => ({ done_at: null }),
+      getSettings: () => ({ engine_paused: state.paused ?? false }),
+      monthCostUsd: () => state.spent ?? 0,
+      recordUsage: (entry) => ledger.push(entry),
+    },
+    "@/lib/engine/store": { nightOf: () => "2026-01-01" },
+  });
+  const { runSession } = load("@/lib/engine/anthropic");
+  const run = (kind, maxSearches = 4) => runSession({
+    kind, jobId: "job", maxSearches, maxTokens: 3000,
+    system: "Instructions", user: "Task",
+    blockedDomains: ["https://example.org/blocked"],
+    tool: { name: "submit", description: "Submit", input_schema: { type: "object" } },
+    validate: (answer) => answer.ok ? [] : ["incomplete"],
+  });
+  return { run, calls, ledger };
+}
+
+function allowance(request) {
+  return request.tools.find((tool) => tool.name === "web_search")?.max_uses ?? 0;
+}
+
+test("one scout shares four searches across pauses, token retries and corrections", async () => {
+  const { run, calls, ledger } = setup([
+    turn("pause_turn", 2), turn("max_tokens", 1), submit(false, 1), submit(),
+  ]);
+  const result = await run("scout", 8);
+  assert.deepEqual(calls.map(allowance), [4, 2, 1, 0]);
+  assert.deepEqual(calls[2].tools[0].blocked_domains, ["example.org"]);
+  assert.deepEqual(calls[3].tools.map((t) => t.name), ["submit"]);
+  assert.equal(result.searches, 4);
+  assert.equal(ledger.length, 1);
+  assert.equal(ledger[0].searches, 4);
+  assert.equal(ledger[0].cost_usd, 0.08);
+});
+
+test("a smaller scout allowance survives a missing search counter", async () => {
+  const first = turn("pause_turn", 0, [{ type: "server_tool_use", name: "web_search" }]);
+  delete first.usage.server_tool_use;
+  const { run, calls } = setup([first, submit(true, 1)]);
+  assert.equal((await run("scout", 2)).searches, 2);
+  assert.deepEqual(calls.map(allowance), [2, 1]);
+});
+
+for (const kind of ["scout", "scout_review", "dossier"]) {
+  test(kind + " includes unrecorded cost before a second request", async () => {
+    const { run, calls, ledger } = setup([submit(false)], { spent: 0.99 });
+    await assert.rejects(run(kind, 0), { failure: "closed", message: /budget/ });
+    assert.equal(calls.length, 1);
+    assert.equal(ledger.length, 1);
+    assert.equal(ledger[0].ok, false);
+    assert.equal(ledger[0].cost_usd, 0.01);
+    assert.equal(ledger[0].kind, kind);
+  });
+
+  test(kind + " respects a pause before continuing", async () => {
+    const { run, calls, ledger } = setup([turn("pause_turn")], { paused: true });
+    await assert.rejects(run(kind, 0), { failure: "closed", message: /paused/ });
+    assert.equal(calls.length, 1);
+    assert.equal(ledger[0].ok, false);
+  });
+}
+
+test("dossiers retain their own allowance and reviews perform no web searches", async () => {
+  const dossier = setup([turn("pause_turn", 2), submit()]);
+  await dossier.run("dossier", 8);
+  assert.deepEqual(dossier.calls.map(allowance), [8, 8]);
+  const review = setup([submit(false), submit()]);
+  await review.run("scout_review", 0);
+  assert.deepEqual(review.calls.map(allowance), [0, 0]);
+});
