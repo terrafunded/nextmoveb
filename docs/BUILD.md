@@ -225,6 +225,10 @@ marker follows a retry. Regular scheduled work does not request this mode.
   public route is untested until the member has tried it. The dossier shows
   the proposed test and current access status. Nothing is sent. Older leads
   and member submissions without this field keep their previous behavior.
+- For these new leads the pending screen only describes the proposed work.
+  The dossier starts with the assignment and buyer route, without the
+  scout's spending summary or preapproved links. It has to find the sources
+  again. A related fee or an add-on does not price the requested service.
 - Each search considers up to two different buyer problems in its lane within
   the same four-query allowance. The alternative gets its own review only if
   the first fails. At most one proceeds. The single replacement job reserves

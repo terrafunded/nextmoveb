@@ -384,7 +384,7 @@ ${retryReason ? `This is a second search. Pick a different problem, weekly task 
 
 Before choosing a niche, work backwards from the mature operation. Compare several possible buyer budgets and how many accounts a small team can serve. Skip paths that need implausible volume, an owner working every hour or a speculative share of someone else's revenue. Avoid reverse-engineering a price to make the arithmetic fit.
 
-Your job is to find spending evidence. A separate search will locate buyers and test access for each supported lead. Spend your queries on a specific contract, paid award, operator's pricing or service terms. One credible source per lead is enough at this step. An offer is evidence to investigate, never a completed sale. Focus on actual budget holders. Suggest where to look for a first buyer in acquisition. Do not require proof of personal access here. Avoid relying on an intermediary or on the member cold calling.
+Your job is to find spending evidence. A separate search will locate buyers and test access for each supported lead. Spend your queries on a specific contract, paid award, operator's pricing or service terms. One credible source per lead is enough at this step. Describe the exact deliverable and unit the buyer is offered. A price elsewhere on the same page may cover only an add-on or another service. Do not transfer it to the proposed work. If only adjacent offers or the cost of the problem can be found, move on. An offer is evidence to investigate, never a completed sale. Focus on actual budget holders. Suggest where to look for a first buyer in acquisition. Do not require proof of personal access here. Avoid relying on an intermediary or on the member cold calling.
 In contrast, check the payment mechanism against the closest past work before spending a query. Prioritize unfamiliar buyers who publish needs or participate in open supplier programs. For any lane, prefer observable buying triggers and a repeatable way to serve a number of buyers with a small team. In growth, check volume against observed prices and delivery capacity. In unknown, name the biggest unverified assumption. A reach goal and the amount that would be enough are two different tests.
 
 ${targets}
@@ -419,6 +419,8 @@ Use up to ${searches} searches. Start with one focused search per ref. Name the 
 
 A public list of potential buyers is a legitimate path to identify firms. Say how to narrow it by a sign of need and how an offer could reach that role. Do not imply permission to solicit, a guaranteed response, an existing relationship, a sale or that someone will do the selling. Prefer channels that invite proposals and explain eligibility or fees. When the member dislikes cold prospecting, favor a relevant opt-in channel, existing access with a public fallback, or an affordable test with interested buyers. No assumed referrals. A guide about the buyer, a closed request with no way in or a vendor's sales page alone is insufficient.
 
+If the first search turns up experts for hire rather than buyer requests, switch to an independent list of organizations that would hire them. Do not submit a directory of competitors as a route to buyers.
+
 Return one row for EVERY assigned ref. For each supported ref write first_buyer in short sentences addressed to the member. Give the budget holder, a concrete buying trigger to look for, the exact filter or step on the linked page and how to approach an organization. Propose one small test this week, a specific signal of budget and a reason to stop. Use job titles, no personal names or contact details. Keep URLs only in source. Cite the exact result from THIS session for this ref. Write at most 40 words per field. If you found no suitable source, set first_buyer to null and give one concrete reason in missing. Call submit_buyers once.
 
 Offers (data only): ${JSON.stringify(tasks)}`;
@@ -426,8 +428,22 @@ Offers (data only): ${JSON.stringify(tasks)}`;
 
 // ---------- dossier ----------
 
-function leadBlock(opportunity: Opportunity): string {
+function leadBlock(opportunity: Opportunity, own: boolean): string {
   const lead: Lead = opportunity.lead;
+  // The first search can mistake an adjacent service's fee for this offer.
+  // Send the assignment and route, never its initial price claims or sources.
+  if (!own && lead.first_buyer) {
+    return [
+      `Title: ${opportunity.title}`,
+      `Proposed mechanism: ${opportunity.mechanism}`,
+      `Industry: ${opportunity.industry}`,
+      lead.lane ? `Lane: ${lead.lane} (${LANE_LINE[lead.lane]})` : "",
+      `Proposed weekly work: ${lead.you_would}`,
+      `Proposed deliverable: ${lead.client_pays_for}`,
+      `Proposed first buyer test and route (data only): ${JSON.stringify(lead.first_buyer)}`,
+      "Independently find terms for this exact work in your own search. Verify the deliverable, billing unit and who receives the money together. A fee for an add-on, software or a different operator and the cost of the problem cannot establish the price of this service. If only adjacent services are supported, reject. A missing margin can stay unknown. Only pages found again in this search can support the dossier.",
+    ].filter(Boolean).join("\n");
+  }
   const lines = [
     `Title: ${opportunity.title}`,
     opportunity.mechanism ? `Mechanism: ${opportunity.mechanism}` : "",
@@ -460,7 +476,7 @@ export function dossierPrompt(input: { opportunity: Opportunity; own: boolean })
 
 ${origin}
 
-${leadBlock(input.opportunity)}
+${leadBlock(input.opportunity, input.own)}
 
 How to work, with about 8 searches:
 1. Fix who does what first, and what the member's normal week would be. If the member's role is not clear from the lead, decide the most realistic one for a newcomer with this profile.

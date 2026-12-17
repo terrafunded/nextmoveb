@@ -65,7 +65,10 @@ function Value({ text }: { text: string }) {
 // ---------- lead (before the dossier is ready) ----------
 
 export function LeadBlock({ lead }: { lead: Lead }) {
-  const rows: [string, string][] = [
+  // Keep unverified pricing out of view while the dossier checks the work.
+  const rows: [string, string][] = lead.first_buyer ? [
+    [WHO_DOES_WHAT.you_would, lead.you_would],
+  ] : [
     ["The idea", lead.pitch],
     [WHO_DOES_WHAT.you_would, lead.you_would],
     ["Why it pays", lead.why_it_pays],
@@ -73,7 +76,7 @@ export function LeadBlock({ lead }: { lead: Lead }) {
     ["Still unknown", lead.unknown],
   ];
   const shown = rows.filter(([, text]) => text);
-  const sources = lead.sources.filter(isLink);
+  const sources = lead.first_buyer ? [] : lead.sources.filter(isLink);
   return (
     <section className="card flex flex-col gap-4 p-5 md:p-6">
       <p

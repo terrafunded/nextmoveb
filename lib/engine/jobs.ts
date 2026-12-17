@@ -126,6 +126,7 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
   }
   const [{ profile }, settings] = await Promise.all([getProfile(), getSettings()]);
   const own = opportunity.origin === "member" || job.payload.own === true;
+  const checkBuyer = !own && !!opportunity.lead.first_buyer;
 
   if (!own && scoutSlot(job.payload) && !viewJourney(await getJourney()).scouting) {
     return { skipped: "Exploration ended." };
@@ -140,7 +141,8 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     maxSearches: SEARCHES.dossier,
     maxTokens: 48000,
     blockedDomains: settings.blocked_domains,
-    knownUrls: urlsIn(opportunity.lead),
+    // A scout's price summary and links are leads, not dossier evidence.
+    knownUrls: checkBuyer ? [] : urlsIn(opportunity.lead),
     budgetMs,
     validate: (output) => {
       const parsed = parseDossier(output);
@@ -168,7 +170,6 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
   // A public listing can be checked by research, but the member has not
   // run the proposed test. Only a later update can establish that it worked.
   const access = parsed.card.uncertain.access;
-  const checkBuyer = !own && !!opportunity.lead.first_buyer;
   const lostRoute = checkBuyer && (access.state === "open" || !access.note.trim());
   if (checkBuyer && access.state === "backed") {
     parsed.card.uncertain.access = {

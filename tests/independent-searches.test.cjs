@@ -770,6 +770,31 @@ test("a first dossier cannot claim the public route already worked for the membe
   assert.equal(s.ideas.length, 0);
 });
 
+test("fresh buyer dossiers must rediscover prices for the exact service without inheriting scout claims", async () => {
+  const s = setup();
+  const job = { id: "fresh", night: date, kind: "scout", payload: { lane: "known", pass: 1, holdForReview: true } };
+  s.jobs.push(job);
+  await s.run(job);
+  const build = s.jobs.at(-1);
+  const { lead } = build.payload.candidate;
+  for (const key of ["first_evidence", "why_it_pays", "you_get_paid", "unknown", "growth", "advantage", "pitch"]) {
+    lead[key] = "The example add-on costs $87.";
+  }
+  s.respond = () => ({ outcome: "reject", reject_reason: "Only an unrelated fee was documented." });
+  const result = await s.run(build);
+  const call = s.calls.at(-1);
+  assert.equal(result.outcome, "reject");
+  assert.equal(result.retry, true);
+  assert.equal(s.ideas.length, 0);
+  assert.deepEqual(call.knownUrls, []);
+  assert.ok(call.user.includes(lead.you_would) && call.user.includes(lead.client_pays_for));
+  assert.ok(call.user.includes(lead.first_buyer.source.url));
+  assert.ok(!call.user.includes(lead.sources[0].url));
+  assert.doesNotMatch(call.user, /\$87/);
+  assert.match(call.user, /deliverable, billing unit/);
+  assert.equal(call.maxSearches, 8);
+});
+
 test("a private review round compares all drafts without showing them or changing an earlier card", async () => {
   const s = setup();
   s.ideas.push({ title: "Earlier idea", cover: { name: "Earlier", image: null }, status: "ready", lane: "known", id: "prior", origin: "engine" });
@@ -793,7 +818,8 @@ test("a private review round compares all drafts without showing them or changin
     assert.equal(result.draft.title, "Draft " + build.payload.lane);
     const call = s.calls.at(-1);
     assert.equal(call.kind, "dossier");
-    assert.deepEqual(new Set(call.knownUrls), new Set([expected.first_buyer.source.url, expected.sources[0].url]));
+    assert.deepEqual(call.knownUrls, []);
+    assert.ok(!call.user.includes(expected.sources[0].url));
     assert.ok(call.user.includes(expected.first_buyer.route));
     assert.ok(call.user.includes(expected.first_buyer.source.url));
     assert.ok(!discoveryBatch().possibilities.some(p => call.user.includes(p.access)));

@@ -53,6 +53,20 @@ test("the first buyer test shows the current access status without turning a dir
   assert.ok(!pending.includes(FIRST_BUYER.title) && !pending.includes(example.source.url));
 });
 
+test("the pending card shows the work without repeating an unverified add-on price or link", () => {
+  const claim = "Sample fee of $87";
+  const lead = LeadSchema.parse({ first_buyer: example, you_would: "Check schedules",
+    pitch: claim, why_it_pays: claim, first_evidence: claim, unknown: claim,
+    sources: [{ title: "Add-ons", url: "https://example.org/prices" }] });
+  const draw = data => renderToStaticMarkup(createElement(LeadBlock, { lead: data }));
+  const pending = draw(lead);
+  assert.match(pending, /Check schedules/);
+  assert.ok(!pending.includes(claim));
+  assert.ok(!pending.includes(lead.sources[0].url));
+  const older = draw({ ...lead, first_buyer: undefined });
+  assert.ok(older.includes(claim) && older.includes(lead.sources[0].url));
+});
+
 test("legacy leads, incomplete buyer tests and invalid sources leave no empty panel or link", () => {
   for (const buyer of [LeadSchema.parse({}).first_buyer, null, { ...example, signal: " " },
     { ...example, source: null }]) {
