@@ -366,7 +366,7 @@ export type LaunchPlan = z.infer<typeof LaunchPlanSchema>;
 export const ProfileSchema = lenient({
   /** What the member wants to clear in a year. */
   annual_income_goal: nnum,
-  /** What already covers the life they want. Above it, time and calm matter more. */
+  /** Annual amount that covers their needs, separate from their growth goal. */
   enough_income: nnum,
   goal_basis: z.enum(GOAL_BASES).catch("undecided"),
   location: str,

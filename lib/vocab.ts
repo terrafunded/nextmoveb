@@ -331,7 +331,7 @@ export const JOURNEY = {
   choose: "This is the one",
   done: "I am taking action",
   portrait_title: "What you want",
-  portrait_sub: "Written from what you kept and what you passed on. It changes as you react.",
+  portrait_sub: "Based on your profile and the reasons behind your choices. It changes as you react.",
   portrait_yes: "This sounds like me",
   portrait_no: "Not quite",
   list_title: "Your list",

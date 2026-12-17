@@ -47,7 +47,9 @@ admin can ask for another picture on the Engine page.
 - Every reaction is a row in `nm_reactions`: keep, pass, finalist, chosen, note,
   answer, correction, with the reasons tapped and a line in the member's words.
 - "What you want" (`nm_settings`, `portrait`) is a paragraph the engine writes
-  from the reactions and rewrites as they come. It asks one question at a time.
+  from the profile and reactions and rewrites as reactions come in. A single
+  keep indicates curiosity. Only reactions supply links for the map.
+  It asks one question at a time.
   The member says "This sounds like me" or corrects it in a line, and a
   correction outranks every pattern.
 - The map of threads at the top of the home page (`lib/threads.ts`,

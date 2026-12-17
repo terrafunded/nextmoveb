@@ -13,7 +13,7 @@ import { JOURNEY } from "@/lib/vocab";
 import { AutoRefresh } from "./auto-refresh";
 
 /**
- * "What you want": a paragraph the engine writes from the member's reactions
+ * "What you want": a paragraph the engine writes from the profile and reactions
  * and rewrites as they go. The member says whether it sounds like them, corrects
  * it in a line, and answers the one question it asks.
  */
@@ -61,7 +61,7 @@ export function PortraitBlock({
       {!has ? (
         <p className="m-0 rounded-lg bg-s2 px-4 py-3 text-[14px] leading-[21px] text-tx2">
           {writing
-            ? "The first version is being written from your reactions. It shows up here in a minute."
+            ? "The first version uses your profile and reactions. It shows up here in a minute."
             : total < 2
               ? "Keep or pass on two opportunities and the first version is written here, from your own reasons."
               : "It is written again after your next reaction."}

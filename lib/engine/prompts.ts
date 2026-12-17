@@ -74,7 +74,7 @@ export function profileBrief(profile: Profile): string {
     : NOT_SET;
   return [
     `Yearly goal: ${dollars(profile.annual_income_goal)}. What that figure means: ${GOAL_BASIS_LABEL[profile.goal_basis]}.`,
-    `"Enough" figure: ${dollars(profile.enough_income)}. This already covers the life they want. Above it, time and calm matter more to them than more income.`,
+    `"Enough" figure: ${dollars(profile.enough_income)}. This measures what covers their needs. Keep the yearly goal separate and leave the tradeoff between growth and free time to the member.`,
     `Where they live: ${profile.location || NOT_SET}`,
     "",
     `Limits. ${NOT_SET} means the member has not said. Never assume a value for a limit that is not set.`,
@@ -95,14 +95,22 @@ export function profileBrief(profile: Profile): string {
     `  - Their plan for it: ${BUSINESS_PLAN_LABEL[profile.business_plan]}`,
     `Who they can reach:\n${contacts}`,
     `Willing to learn a specialty: ${profile.learn_specialty ? "yes" : "no"}`,
-    `Willing to partner with someone who already does it: ${profile.partner_up ? "yes" : "no"}`,
-    `In their own words: ${profile.more || "nothing added"}`,
+    `Open to a partner with complementary skills: ${profile.partner_up ? "yes" : "no"}`,
+    `Additional profile context: ${profile.more || "nothing added"}`,
   ].join("\n");
 }
 
 const MECHANISMS = STARTING_MECHANISMS.map((m) => `- ${m.name}: ${m.what}`).join("\n");
 
 const LANE_LIST = LANES.map((lane) => `- ${lane}: ${LANE_LINE[lane]}`).join("\n");
+
+// Shared by research and portrait jobs, including when there is no prior portrait.
+const PROFILE_RULES = `# How to read the profile and reactions
+- Respect hard rules and stated limits throughout. An explicit correction overrides an inferred pattern. When two explicit preferences conflict, ask about the tradeoff. Never turn a soft preference into a hard rule.
+- A single keep shows curiosity. Use the reasons and the work involved to understand it. Separate the problem the member enjoys solving from the industry, the client and the way they get paid. Look for that work in other settings before inferring a sector preference.
+- Interpret a pass in light of the reason given. Distinguish finding cold prospects, speaking with interested buyers and earning a commission. A partner might handle sales or delivery. Check who would do each job and what it would cost.
+- Distinguish work to get started from the owner's ongoing week. Explain what could be repeated or delegated, what would still need the owner, and what could sustain demand as technology changes. Mark any untested assumptions.
+- A known contact is someone the member can reach. Demand, willingness to pay, referrals and available partners each require separate evidence.`;
 
 const RULES = `You are the research engine of Next Move B, a private workspace used by one person. These instructions call that person "the member".
 
@@ -125,7 +133,7 @@ The contrast lane is the wild card. Its job is to show the member a shape of bus
 # The member's role comes first
 Before you look for any figure, define who does what:
 - You would: what the member does.
-- Your partner would: what the specialist does and what kind of firm it is. Say "No partner needed." when there is none.
+- Your partner would: who the person or firm is and what they handle, including prospecting, sales or delivery when relevant. Say "No partner needed." when there is none.
 - The client pays for: what is bought, and who the money goes to.
 - You get paid: who pays the member, when, and under which conditions.
 On the card, "you would" describes the work of a normal week once the business is running, in plain terms, not only the idea.
@@ -138,7 +146,7 @@ On the card, "you would" describes the work of a normal week once the business i
 - If the profile has no yearly goal, use the "enough" figure. If neither is set, name no target: show what volume leaves each $100,000 a year, and add an open question on the "you" route that asks for the goal.
 - Two shapes are equally welcome: a few large deals a year ("once"), or income that comes back every month or every year from the same clients or assets ("recurring"). Say which one it is. Never compare a recurring figure with a per-deal figure, and never add them together.
 - The warning is one plain fact about the path, only when it matters, for example "Needs about 40 clients, which is a lot for a team of two." or "Three deals a year would have to carry the whole goal." Otherwise null.
-- The member's current business is the baseline. When the profile says what it leaves them a year, say how the path compares. When that figure is not set, do not guess it.
+- The member's current business is the baseline. When the profile says what it leaves them a year, say how the path compares. When that figure is not set, do not guess it. If their plan is undecided, evaluate the new income separately and leave both keeping and selling open. Never assume sale proceeds are available.
 
 # Running without the owner
 This is its own question, separate from the money. "Digital" or "remote" does not prove it: a remote business can need its owner every day.
@@ -244,6 +252,7 @@ This limit is about what you bring on your own. Do not mention it to the member.
 export function systemPrompt(profile: Profile, context: EngineContext = NO_CONTEXT): string {
   return [
     RULES,
+    PROFILE_RULES,
     `# The member's profile\n${profileBrief(profile)}`,
     context.journey,
     context.learned,
@@ -592,16 +601,16 @@ export function learnedBlock(input: {
 }): string {
   if (input.reactions.length === 0) return "";
   const portrait = input.portrait.text
-    ? `What they seem to want, written from their reactions${
+    ? `Previous reading of the profile and reactions${
         input.portrait.approved_at ? " and confirmed by the member" : ", not confirmed by the member yet"
       }:\n${input.portrait.text}\n\n`
     : "";
   return `# What the member's reactions show so far
-The member reacts to each opportunity: they keep it or pass on it, and say why. These reactions are the best evidence of what they want, better than the profile.
+Read the reasons alongside the current profile. A click or an earlier summary cannot override an explicit preference. Repeated independent reasons carry more weight than a single choice.
 ${portrait}Their reactions, newest first, in their own words:
 ${reactionLines(input.reactions, input.titles)}
 
-Use them. Bring more of what they keep and say why they kept it. Never bring a lead that repeats a reason they passed for. When two reactions pull against each other, the newer one counts more, and a correction counts most. Do not quote these lines back to the member and do not mention that you read them.`;
+Use the reasons to find a better fit. Do not quote these lines back to the member or mention that you read them.`;
 }
 
 /** What every session is told about the 90 days. Empty before the clock starts. */
@@ -644,14 +653,14 @@ export function portraitPrompt(input: {
 }): string {
   const few = input.reactions.length < 3;
   const current = input.current.text
-    ? `The portrait as it stands (written from ${input.current.reactions} reactions):\n${input.current.text}`
+    ? `Previous portrait (${input.current.reactions} reactions). Recheck each inference against the current profile:\n${input.current.text}`
     : "There is no portrait yet. This is the first one.";
   const asked = input.asked.length
     ? input.asked.map((q) => `- ${q}`).join("\n")
     : "None yet.";
-  return `# Task: write what the member wants, from their reactions
+  return `# Task: interpret the current profile and reactions together
 
-No searching. The member could not say what they want in their next business when asked directly. What they can do is react to a concrete opportunity. Below is everything they have said so far: what they kept, what they passed on, the reasons they tapped and the lines they wrote. Each opportunity is named by a reference (I1, I2 and so on) and its title.
+No searching. Use the profile supplied in the system message for context. Below are the member's reactions. Each opportunity has a reference (I1, I2 and so on) and a title.
 
 ${reactionLines(input.reactions, input.titles)}
 
@@ -663,7 +672,8 @@ ${Object.keys(REASON_SHORT)
 ${current}
 
 Write the portrait again from all of it:
-- text: one short paragraph, at most 90 words, addressed to the member as "you". Say what they seem to want and what they do not want, in terms of the shape of a business: how the money comes in, who the clients are and how many, how much it needs the owner, what the owner does in a normal week, what it costs to try. Do not describe industries and do not list the opportunities. Only what the reactions show: no guesses about their character and no advice. When two reactions pull against each other, say so in plain words instead of smoothing it over.
+- text: one short paragraph, at most 90 words, addressed to the member as "you". Combine their stated preferences with the reasons behind their choices. Describe the work they want, who would sell and deliver, and how they want the role to change over time. Leave uncertain tradeoffs open. Avoid industry lists, personality guesses and advice.
+- Use the profile to interpret choices. For the map, each signal must be supported by an actual reaction. Never invent a tap, quote or opportunity link from a profile detail.
 - signals: three to six patterns, strongest first, each with the reactions it comes from. Name an opportunity by a short label of two to four words, not its full title. Each signal also says what it is tied to, because the member sees a map that draws a thread from each opportunity to the reasons they tapped on it, and from those reasons to the pattern: "short" is the pattern in four to seven words, "reasons" are the tapped reasons it rests on, copied exactly from the list above and only if the member really tapped them, and "ideas" are the references of the opportunities it comes from. A thread that is not backed by a reaction above must not be there.
 - question: one question whose answer would settle the biggest thing the reactions leave unclear. Make it concrete and answerable in one line. The best questions put two things they reacted to side by side ("You kept X and passed on Y, and both need a small team. What made X different?"). Do not repeat or rephrase a question from the list below. Null when nothing important is unclear.
 

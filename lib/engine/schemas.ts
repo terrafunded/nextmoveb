@@ -120,7 +120,7 @@ const leadItem = obj("One new niche.", {
   pitch: str("Two sentences: what the niche is and why it could suit this member and their rules."),
   you_would: str("What the member would do in a normal week. One sentence starting with a verb."),
   partner_would: str(
-    "What the specialist or partner would do, and what kind of firm it is. 'No partner needed.' when there is none.",
+    "What the partner would do and what kind of person or firm could do it. 'No partner needed.' when there is none.",
   ),
   client_pays_for: str("What is bought, and who the money goes to."),
   you_get_paid: str("Who pays the member, when, and under which conditions, as far as it is known."),
@@ -215,8 +215,8 @@ const backed = (what: string): Json =>
 const dossierSchema = obj("Everything behind the card.", {
   who_does_what: obj("Defined before any figure.", {
     you_would: str("What the member does."),
-    partner_would: str("What the specialist does. 'No partner needed.' when there is none."),
-    partner_kind: str("What kind of firm the partner is, for example 'A used-machinery dealer.'"),
+    partner_would: str("What the partner would handle in sales, delivery or operations. 'No partner needed.' when there is none."),
+    partner_kind: str("What kind of person or firm would fill that role."),
     client_pays_for: str("What is bought, and who the money goes to."),
     you_get_paid: str("Who pays the member, when, and under which conditions."),
   }),
@@ -464,12 +464,12 @@ export const CONTACT_TOOL: SubmitTool = {
 
 export const PORTRAIT_TOOL: SubmitTool = {
   name: "submit_portrait",
-  description: "Hand in what the member's reactions show about what they want. Call it once.",
+  description: "Summarize the profile and reactions, linking each signal to real reactions. Call it once.",
   input_schema: {
     type: "object",
     properties: {
       text: str(
-        "One short paragraph, at most 90 words, addressed to the member as 'you'. What they seem to want and not want in their next business, in terms of its shape: how the money comes in, who the clients are, how much it needs them, what their week looks like. Only what the reactions show.",
+        "One short paragraph, at most 90 words, addressed to the member as 'you'. Use the current profile and reactions to describe the work they want and how much the business would need them over time. Keep inferences tentative.",
       ),
       signals: arr(
         "Three to six patterns, the strongest first. Fewer when there are few reactions.",

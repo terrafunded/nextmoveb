@@ -47,7 +47,7 @@ const LISTS: { key: ListKey; name: string }[] = [
 
 const SWITCHES: { key: "learn_specialty" | "partner_up"; name: string }[] = [
   { key: "learn_specialty", name: "Learn a specialty" },
-  { key: "partner_up", name: "Partner with someone who already does it" },
+  { key: "partner_up", name: "Work with a partner" },
 ];
 
 const lower = (s: string) => s.trim().toLowerCase();

@@ -491,7 +491,7 @@ export function ProfileForm({
                 name="enough_income"
                 value={profile.enough_income}
                 prefix="$"
-                hint="Above this, your time and calm matter more than growth."
+                hint="What covers your needs each year. Your growth goal can be higher."
               />
               <SelectField
                 label="That figure is"
@@ -711,8 +711,8 @@ export function ProfileForm({
             <SwitchRow
               id="way-partner"
               name="partner_up"
-              title="Partner with someone who already does it"
-              sub="You bring the client or the seller. They do the delivery."
+              title="Work with a partner"
+              sub="A partner could find customers, close sales or help deliver the work."
               defaultChecked={profile.partner_up}
             />
           </Box>
