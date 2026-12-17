@@ -61,7 +61,9 @@ function setup() {
   const settings = { dossiers_per_night: 3, blocked_domains: [], never_propose: [] };
   const journey = JourneySchema.parse({});
   const ideas = [], jobs = [], calls = [];
-  const state = { settings, journey, ideas, jobs, calls, discoveries: [], spend: 0, buyerChecks: { ...buyerChecks } };
+  const state = { settings, journey, ideas, jobs, calls, discoveries: [], spend: 0,
+    buyerChecks: { ...buyerChecks }, buyerCalls: [] };
+  const market = new Map();
   const service = {
     from(table) {
       assert.equal(table, "nm_jobs");
@@ -127,8 +129,29 @@ function setup() {
           const output = await state.onDiscovery?.(input, job) ?? discoveryBatch();
           return { output, searches: input.maxSearches, cost_usd: 0.1 };
         }
+        if (input.tool.name === "submit_buyers") {
+          assert.equal(input.kind, "scout");
+          const leads = market.get(input.jobId);
+          assert.ok(leads, "a buyer search must follow its own market session");
+          market.delete(input.jobId);
+          state.buyerCalls.push(input);
+          const output = state.onBuyers?.(input, job) ?? {
+            buyers: leads.slice(0, 2).flatMap(({ first_buyer, sources }, i) =>
+              first_buyer && sources.some(s => s.url) ? [{ ref: i + 1, first_buyer }] : []),
+          };
+          return { output, searches: input.maxSearches, cost_usd: 0.1 };
+        }
         calls.push(input);
         const output = state.respond?.(input, job) ?? defaults(input, job);
+        if (input.kind === "scout") {
+          assert.equal(input.tool.name, "submit_leads");
+          // The fixture pairs a market idea with the buyer result expected later.
+          // Only the dedicated session can supply the route, even for a retry.
+          market.set(input.jobId, output.leads);
+          const leads = structuredClone(output.leads);
+          if (!state.injectBuyer) for (const lead of leads) delete lead.first_buyer;
+          return { output: { leads }, searches: state.marketSearches ?? input.maxSearches, cost_usd: 0.1 };
+        }
         return { output, searches: input.maxSearches, cost_usd: 0.1 };
       },
     },
@@ -156,7 +179,7 @@ function setup() {
   return state;
 }
 
-test("simultaneous plans buy one search per lane and compare each lead to its predecessors", async () => {
+test("simultaneous plans share one market and buyer search per lane and compare each lead to its predecessors", async () => {
   const s = setup();
   await Promise.all([s.plan(), s.plan()]);
   assert.deepEqual(s.jobs.map(j => j.payload.lane), lanes);
@@ -164,11 +187,17 @@ test("simultaneous plans buy one search per lane and compare each lead to its pr
     const result = await s.run(job);
     assert.equal(result.accepted, true);
     assert.equal(result.dossiers_queued, 1);
+    assert.equal(result.searches, 4);
+    assert.equal(result.buyer_searches, 2);
+    assert.equal(Math.round(result.cost_usd * 100), job === s.jobs[0] ? 40 : 30);
   }
   assert.deepEqual(s.calls.map(c => c.kind), lanes.flatMap(() => ["scout","scout_review"]));
-  assert.equal(s.calls[0].maxSearches, 4);
-  assert.equal(s.calls[1].maxSearches, 0);
+  assert.equal(s.buyerCalls.length, lanes.length);
   for (const [i, lane] of lanes.entries()) {
+    assert.equal(s.buyerCalls[i].jobId, s.calls[i * 2].jobId);
+    assert.equal(s.calls[i * 2].maxSearches, 2);
+    assert.equal(s.buyerCalls[i].maxSearches, 2);
+    assert.equal(s.calls[i * 2 + 1].maxSearches, 0);
     assert.ok(s.calls[i * 2].user.includes('only lane "' + lane + '"'));
     assert.ok(s.calls[i * 2 + 1].user.includes("Original " + lane));
   }
@@ -241,10 +270,12 @@ test("with no viable lead, each lane sees eight different choices within its ori
     const jobs = s.jobs.filter(j => j.payload.lane === lane);
     const calls = s.calls.filter(c => jobs.some(j => j.id === c.jobId));
     const groups = calls.map(c => titles.filter(t => c.user.includes(t)));
-    assert.deepEqual(calls.map(c => c.maxSearches), [4, 2, 2]);
+    assert.deepEqual(calls.map(c => c.maxSearches), [2, 1, 1]);
+    assert.deepEqual(jobs.map(j => j.result.searches), [2, 2]);
     assert.deepEqual(groups.map(group => group.length), [4, 2, 2]);
     assert.deepEqual(groups.flat().sort(), titles.sort());
   }
+  assert.equal(s.buyerCalls.length, 0);
   const assigned = s.jobs.flatMap(j => j.result.discovery.assigned);
   assert.deepEqual(assigned.sort((a,b) => a - b), Array.from({ length: 24 }, (_, i) => i + 1));
 });
@@ -296,7 +327,7 @@ test("recoverable incomplete generation retains valid rows for the round", async
     throw error;
   };
   const result = await s.run(s.jobs[0]);
-  assert.equal(Math.round(result.cost_usd * 100), 53);
+  assert.equal(Math.round(result.cost_usd * 100), 63);
   const plan = s.jobs[0].payload.discovery;
   assert.equal(plan.status, "partial");
   assert.equal(plan.possibilities.length, 4);
@@ -432,17 +463,99 @@ test("rejection during the full dossier releases only that lane for a new search
   assert.equal((await s.run(retry)).accepted, true);
 });
 
-test("cap and stage changes stop paid work even between generation and review", async () => {
+test("a pause, cap or stage change stops paid work after market research or buyer lookup", async () => {
   for (const stop of [s => { s.spend = 10; }, s => { s.settings.engine_paused = true; },
     s => { s.journey.started_at = new Date().toISOString(); s.journey.finalists_at = s.journey.started_at; }]) {
+    for (const after of ["market", "buyer"]) {
+      const s = setup();
+      await s.plan();
+      if (after === "market") s.respond = () => { stop(s); };
+      else s.onBuyers = () => { stop(s); };
+      const result = await s.run(s.jobs[0]);
+      assert.ok(result.skipped);
+      assert.equal(result.searches, after === "market" ? 2 : 4);
+      assert.equal(result.buyer_searches, after === "market" ? 0 : 2);
+      assert.equal(Math.round(result.cost_usd * 100), after === "market" ? 20 : 30);
+      assert.ok((await s.run(s.jobs[1])).skipped);
+      assert.deepEqual(s.calls.map(c => c.kind), ["scout"]);
+      assert.equal(s.buyerCalls.length, after === "market" ? 0 : 1);
+      assert.equal(s.ideas.length, 0);
+      assert.equal(s.jobs.length, lanes.length);
+    }
+  }
+});
+
+test("an unused market query goes to buyer lookup without passing along market pages", async () => {
+  const s = setup();
+  s.settings.blocked_domains = ["blocked.example.org"];
+  s.marketSearches = 1;
+  await s.plan();
+  const result = await s.run(s.jobs[0]);
+  assert.equal(result.accepted, true);
+  assert.equal(result.searches, 4);
+  assert.equal(result.buyer_searches, 3);
+  assert.equal(Math.round(result.cost_usd * 100), 40);
+  assert.equal(s.calls[0].maxSearches, 2);
+  assert.equal(s.buyerCalls.length, 1);
+  const [buyer] = s.buyerCalls;
+  assert.equal(buyer.maxSearches, 3);
+  assert.deepEqual(buyer.blockedDomains, s.settings.blocked_domains);
+  assert.deepEqual(buyer.knownUrls ?? [], []);
+  assert.doesNotMatch(buyer.user, /example\.org|Posted subscription rates/);
+  assert.match(buyer.user, /Original known/);
+});
+
+test("an empty or stripped spending source cannot trigger a buyer search", async () => {
+  const s = setup();
+  await s.plan();
+  s.respond = () => ({ leads: [
+    { ...candidate("known"), sources: [] },
+    { ...candidate("known"), title: "Stripped page", sources: [{ title: "Offer", url: "" }] },
+  ] });
+  const result = await s.run(s.jobs[0]);
+  assert.equal(result.accepted, false);
+  assert.equal(result.retry, true);
+  assert.equal(result.searches, 2);
+  assert.equal(result.buyer_searches, 0);
+  assert.equal(Math.round(result.cost_usd * 100), 20);
+  assert.deepEqual(s.calls.map(c => c.kind), ["scout"]);
+  assert.equal(s.buyerCalls.length, 0);
+});
+
+test("a route supplied in the spending session cannot replace a missing or ambiguous buyer result", async () => {
+  for (const refs of [[], [2], [1, 1], ["1"]]) {
     const s = setup();
     await s.plan();
-    s.respond = () => { stop(s); };
-    assert.ok((await s.run(s.jobs[0])).skipped);
-    assert.ok((await s.run(s.jobs[1])).skipped);
-    assert.equal(s.calls.length, 1);
+    s.injectBuyer = true;
+    s.onBuyers = () => ({ buyers: refs.map(ref => ({ ref, first_buyer: candidate("known").first_buyer })) });
+    const result = await s.run(s.jobs[0]);
+    assert.equal(result.accepted, false);
+    assert.equal(result.retry, true);
+    assert.equal(result.searches, 4);
+    assert.equal(Math.round(result.cost_usd * 100), 30);
+    assert.equal(s.buyerCalls.length, 1);
+    assert.deepEqual(s.calls.map(c => c.kind), ["scout"]);
     assert.equal(s.ideas.length, 0);
   }
+});
+
+test("buyer results arriving in reverse order stay with the right leads", async () => {
+  const s = setup();
+  await s.plan();
+  const first = candidate("contrast");
+  const second = { ...candidate("contrast"), title: "Other offer" };
+  second.first_buyer.route = "Check the independent store list instead.";
+  second.first_buyer.source.url = "https://example.org/stores";
+  s.respond = input => input.kind === "scout" ? { leads: [first, second] } : undefined;
+  s.onBuyers = () => ({ buyers: [
+    { ref: 2, first_buyer: second.first_buyer }, { ref: 1, first_buyer: first.first_buyer },
+  ] });
+  const result = await s.run(s.jobs.find(j => j.payload.lane === "contrast"));
+  assert.equal(result.accepted, true);
+  assert.equal(s.buyerCalls.length, 1);
+  assert.equal(s.ideas[0].lead.acquisition, first.first_buyer.route);
+  assert.deepEqual(s.ideas[0].lead.first_buyer, first.first_buyer);
+  assert.doesNotMatch(s.calls.at(-1).user, /independent store list/);
 });
 
 test("historical jobs, member ideas, refreshes, smaller limits and backlog all count correctly", () => {
@@ -654,7 +767,7 @@ test("a private rejection or technical retry cannot leak into a normal search", 
   s.jobs.push(job);
   await s.run(job);
   const build = s.jobs.at(-1);
-  s.respond = () => ({ outcome: "reject", reject_reason: "New evidence" });
+  s.respond = input => input.kind === "dossier" ? { outcome: "reject", reject_reason: "New evidence" } : { leads: [] };
   assert.equal((await s.run(build)).retry, true);
   const retry = s.jobs.at(-1);
   assert.equal(retry.payload.holdForReview, true);
@@ -680,7 +793,7 @@ test("a separate pilot has its own duplicate check and never leaks observations 
   assert.equal(result.retry, true);
   assert.equal(s.ideas.length, 0);
   assert.equal(s.calls.length, 2);
-  for (const call of [...s.discoveries, ...s.calls]) {
+  for (const call of [...s.discoveries, ...s.calls, ...s.buyerCalls]) {
     assert.match(call.system, /Paint catalog pilot/);
     assert.match(call.system, /Match a shade/);
     assert.doesNotMatch(JSON.stringify(call), /Sensitive reply|Private notes|Private ask/);
@@ -766,6 +879,9 @@ test("a supported alternative gets its own review and shares the original four s
   assert.equal(result.accepted, true);
   assert.equal(result.searches, 4);
   assert.equal(result.dismissed.length, 1);
+  assert.equal(s.buyerCalls.length, 1);
+  assert.doesNotMatch(s.buyerCalls[0].user, /No evidence|Original digital/);
+  assert.match(s.buyerCalls[0].user, /"ref":2/);
   assert.equal(s.ideas.length, 1);
   assert.equal(s.ideas[0].title, "Original known");
   assert.equal(s.jobs.filter(j => j.kind === "dossier").length, 1);
@@ -846,6 +962,25 @@ test("a regression run cannot reuse another revision's results or change normal 
   }
 });
 
+test("a replacement can use two independent pairs of market and buyer checks", async () => {
+  const s = setup();
+  await s.plan();
+  s.onBuyers = () => ({ buyers: [] });
+  assert.equal((await s.run(s.jobs[0])).retry, true);
+  const retry = s.jobs.at(-1);
+  const result = await s.run(retry);
+  const market = s.calls.filter(c => c.jobId === retry.id);
+  const buyers = s.buyerCalls.filter(c => c.jobId === retry.id);
+  assert.deepEqual(market.map(c => c.maxSearches), [1, 1]);
+  assert.deepEqual(buyers.map(c => c.maxSearches), [1, 1]);
+  assert.equal(result.searches, 4);
+  assert.equal(result.buyer_searches, 2);
+  assert.equal(Math.round(result.cost_usd * 100), 40);
+  assert.equal(result.accepted, false);
+  assert.equal(result.retry, false);
+  assert.equal(s.ideas.length, 0);
+});
+
 test("a replacement reserves half its queries for a different task after a repeated or empty lead", async () => {
   for (const first of ["repeated", "empty", "good", "paused"]) {
     const s = setup();
@@ -864,8 +999,9 @@ test("a replacement reserves half its queries for a different task after a repea
     const result = await s.run(retry);
     const calls = s.calls.filter(c => c.kind === "scout" && c.jobId === retry.id);
     const one = first === "good" || first === "paused";
-    assert.deepEqual(calls.map(c => c.maxSearches), one ? [2] : [2, 2]);
-    assert.equal(result.searches, one ? 2 : 4);
+    assert.deepEqual(calls.map(c => c.maxSearches), one ? [1] : [1, 1]);
+    assert.deepEqual(s.buyerCalls.map(c => c.maxSearches), first === "paused" ? [] : [1]);
+    assert.equal(result.searches, first === "paused" ? 1 : one ? 2 : 3);
     const titles = discoveryBatch().possibilities.filter(p => p.lane === "digital").map(p => p.title);
     const original = s.calls.find(c => c.kind === "scout" && c.jobId === job.id);
     const groups = [original, ...calls].map(c => titles.filter(t => c.user.includes(t)));
@@ -889,7 +1025,8 @@ test("an empty discovery reuses rotating search tasks without buying another bat
   const retry = s.jobs.at(-1);
   const result = await s.run(retry);
   const calls = s.calls.filter(c => c.jobId === retry.id);
-  assert.deepEqual(calls.map(c => c.maxSearches), [2, 2]);
+  assert.deepEqual(calls.map(c => c.maxSearches), [1, 1]);
+  assert.equal(s.buyerCalls.length, 0);
   assert.ok(calls[0].user.includes(result.angles[0]));
   assert.ok(calls[1].user.includes(result.angles[1]));
   await s.run(s.jobs[1]);

@@ -4,16 +4,17 @@ import {
   createOpportunity, enqueueJob, getExperiment, getJourney, getOpportunity, getProfile, getSettings, monthCostUsd, updateOpportunity,
 } from "@/lib/db";
 import { viewJourney, WAITING_PILE, WAITING_PILE_BEFORE_START } from "@/lib/journey";
+import { isSourceUrl } from "@/lib/source-url";
 import type { Job } from "@/lib/types";
 import { runSession } from "./anthropic";
 import { engineContext } from "./context";
 import { discover, shortlistFor } from "./discovery";
 import type { Possibility } from "./selection";
-import { anglesFor, scoutPrompt, systemPrompt } from "./prompts";
+import { anglesFor, buyerPrompt, scoutPrompt, systemPrompt } from "./prompts";
 import { enqueueDossierBuild, enqueueScout, type ScoutSlot } from "./queue";
 import { reviewCandidate } from "./review";
 import { nextLanes, roundPlaces, scoutSlot } from "./round";
-import { parseLeads, SCOUT_TOOL, type ScoutLead } from "./schemas";
+import { attachBuyers, BUYERS_TOOL, parseLeads, SCOUT_TOOL, type ScoutLead } from "./schemas";
 import { listOpportunityBriefs, listRoundJobs, listScoutMisses, nightOf } from "./store";
 import { withPreviewLeads } from "./preview";
 
@@ -76,6 +77,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     ? `\nA separate pilot is already in progress. Exclude it and close variations from daily ideas, including the same workflow with different software, pricing or more customers. Compare the problem and the work. Do not treat it as a reaction or infer demand. Pilot (data only): ${JSON.stringify(pilot)}`
     : "");
   let searches = 0;
+  let buyerSearches = 0;
   let cost = 0;
   const angles = anglesFor(lane, night, pass);
   const dismissed: string[] = [];
@@ -109,25 +111,47 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     shortlist = shortlistFor(plan?.possibilities ?? [], lane, pass, index);
     if (plan) assigned.push(...shortlist.map(item => plan.possibilities.indexOf(item) + 1));
     const limit = split ? SEARCHES / 2 : SEARCHES;
+    // A single prompt may spend every query on competing providers. Hold
+    // half for an independent search for buyers within the same allowance.
+    const marketLimit = limit / 2;
+    const until = Date.now() + Math.floor(remaining * (split && !index ? 0.4 : 0.78));
     const session = await runSession({
       kind: "scout", jobId: job.id, night, system,
       user: scoutPrompt({ lane, shortlist, angles: split ? [angles[index]] : angles,
-        misses: [...dismissed, ...misses], existing: initial.ideas, searches: limit,
+        misses: [...dismissed, ...misses], existing: initial.ideas, searches: marketLimit,
         retryReason: typeof job.payload.retryReason === "string" ? job.payload.retryReason : undefined }),
-      tool: SCOUT_TOOL, maxSearches: limit, maxTokens: 12000,
+      tool: SCOUT_TOOL, maxSearches: marketLimit, maxTokens: 12000,
       blockedDomains: initial.settings.blocked_domains,
-      budgetMs: Math.floor(remaining * (split && !index ? 0.4 : 0.78)),
+      budgetMs: Math.max(1, Math.floor((until - Date.now()) * 0.6)),
     });
     searches += session.searches;
     cost += session.cost_usd;
-    return parseLeads(session.output).slice(0, split ? 1 : 2);
+    const leads = parseLeads(session.output).slice(0, split ? 1 : 2);
+    const supported = leads.map((item, i) => ({ item, ref: i + 1 })).filter(({ item }) =>
+      item.lead.lane === lane && item.lead.first_evidence &&
+      item.lead.sources.some(s => s.title && isSourceUrl(s.url)));
+    const left = Math.min(limit - session.searches, SEARCHES - searches);
+    if (!supported.length || left <= 0 || !(await openForResearch()) ||
+        !(await checkCapacity(night, slot)).available(slot) || Date.now() >= until) {
+      return attachBuyers(leads, null);
+    }
+    const routes = await runSession({
+      kind: "scout", jobId: job.id, night, system,
+      user: buyerPrompt(supported, left), tool: BUYERS_TOOL,
+      maxSearches: left, maxTokens: 6500, blockedDomains: initial.settings.blocked_domains,
+      budgetMs: Math.max(1, until - Date.now()),
+    });
+    searches += routes.searches;
+    buyerSearches += routes.searches;
+    cost += routes.cost_usd;
+    return attachBuyers(leads, routes.output);
   };
   const candidates = prior ? [{ title: prior.title, mechanism: prior.mechanism, industry: prior.industry,
     new_mechanism: prior.new_mechanism, lead: prior.lead }] : await find(0);
 
   let candidate: ScoutLead | undefined;
   let audit: Record<string, unknown> = {};
-  const report = () => ({ ...slot, ...summary, ...audit, searches, cost_usd: cost, angles,
+  const report = () => ({ ...slot, ...summary, ...audit, searches, buyer_searches: buyerSearches, cost_usd: cost, angles,
     ...(dismissed.length ? { dismissed } : {}) });
 
   async function decline(reason: string) {

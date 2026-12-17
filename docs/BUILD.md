@@ -209,7 +209,10 @@ marker follows a retry. Regular scheduled work does not request this mode.
   Vary the channel while preserving distinct weekly work. Unverified referrals
   stay in reserve. A hypothesis supplies no evidence.
 - New scouts use their existing search allowance to find evidence of spending
-  and a way to locate potential buyers. The search provides the actual titles
+  and a way to locate potential buyers. At least half the queries are reserved
+  for buyers. Only a lead with a spending source enters that separate session.
+  It has its own search results and joins by lead number. Missing or ambiguous
+  references fail the check. The search provides the actual titles
   and addresses. The lead stores the budget holder, trigger, route, proposed
   test, success or stop condition and public source under first_buyer. Review
   separately checks the buyer, the route and the test. A listing alone cannot

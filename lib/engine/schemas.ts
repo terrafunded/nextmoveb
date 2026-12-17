@@ -6,6 +6,7 @@ import {
   ContactKitSchema,
   CoverSchema,
   DossierSchema,
+  FirstBuyerSchema,
   INCOME_KINDS,
   INPUT_ORIGINS,
   LADDER_STATES,
@@ -127,14 +128,6 @@ const leadItem = obj("One new niche.", {
   client_pays_for: str("What is bought, and who the money goes to."),
   you_get_paid: str("Who pays the member, when, and under which conditions, as far as it is known."),
   acquisition: str("How the first buyers could be reached and who would sell. Flag unconfirmed access."),
-  first_buyer: obj("A public route to the first buyer, independent of any hoped-for partner. Plain English for the member.", {
-    role: str("Budget holder and precise kind of organization. No personal names."),
-    trigger: str("What observable event or pain makes this a buyer now? Phrase as a sign to look for."),
-    route: str("Where to find matching buyers on the cited page and how to approach one. Name a specific list, filter, request or application step. Flag access conditions."),
-    test: str("One small action this week to test willingness to pay. Specify a concrete offer or ask. Never imply it was sent."),
-    signal: str("What observable response would justify a next step, and when to stop. Interest alone is insufficient."),
-    source: { ...source, description: "A page from this search that actually locates these buyers or their buying process. Independent of the spending evidence in sources." },
-  }),
   growth: str("What can be reused or delegated to grow, and the main constraint on doing so."),
   advantage: str("Why customers might keep choosing this business as tools improve. Label hypotheses."),
   why_it_pays: str("Who pays, why they pay it, and whether it is paid once per deal or comes back every month."),
@@ -153,6 +146,28 @@ export const SCOUT_TOOL: SubmitTool = {
     type: "object",
     properties: { leads: arr("Up to two unrelated niches for the requested lane in order of evidence quality.", leadItem, { maxItems: 2 }) },
     required: ["leads"],
+  },
+};
+
+const buyerItem = obj("One route for the specified buyer problem.", {
+  ref: { type: "integer", minimum: 1, maximum: 2, description: "The original ref in the request." },
+  first_buyer: obj("A public route to the first buyer, independent of any hoped-for partner. Plain English for the member.", {
+    role: str("Budget holder and precise kind of organization. No personal names."),
+    trigger: str("What observable event or pain makes this a buyer now? Phrase as a sign to look for."),
+    route: str("Where to find matching buyers on the cited page and how to approach one. Name a specific list, filter, request or application step. Flag access conditions."),
+    test: str("One small action this week to test willingness to pay. Specify a concrete offer or ask. Never imply it was sent."),
+    signal: str("What observable response would justify a next step, and when to stop. Interest alone is insufficient."),
+    source: { ...source, description: "A page from this search that actually locates these buyers or their buying process. Independent of the spending evidence in sources." },
+  }),
+});
+
+export const BUYERS_TOOL: SubmitTool = {
+  name: "submit_buyers",
+  description: "Return at most one public route per ref. Omit unsupported entries. Call once.",
+  input_schema: {
+    type: "object",
+    properties: { buyers: arr("Only routes found in this search.", buyerItem, { maxItems: 2 }) },
+    required: ["buyers"],
   },
 };
 
@@ -673,6 +688,18 @@ export function parseLeads(output: unknown): ScoutLead[] {
       };
     })
     .filter((lead) => lead.title.length > 0 && lead.lead.you_would.length > 0);
+}
+
+/** Never take a route from the spending session. One exact reference
+ * connects a separate search to its original lead, regardless of order. */
+export function attachBuyers(leads: ScoutLead[], output: unknown): ScoutLead[] {
+  const rows = record(output).buyers;
+  return leads.map((item, i) => {
+    const matches = Array.isArray(rows) ? rows.filter(row => record(row).ref === i + 1) : [];
+    const parsed = matches.length === 1 && FirstBuyerSchema.safeParse(record(matches[0]).first_buyer);
+    const buyer = parsed && parsed.success ? parsed.data : undefined;
+    return { ...item, lead: { ...item.lead, first_buyer: buyer, acquisition: buyer?.route || item.lead.acquisition } };
+  });
 }
 
 export type ParsedQuestion = { text: string; route: Route; could_rule_out: boolean };

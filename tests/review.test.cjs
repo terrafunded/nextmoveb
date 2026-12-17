@@ -119,8 +119,8 @@ test("a directory does not replace spending evidence or an explicit commercial v
 
 test("an incomplete or unlinked first buyer never gets a paid review or erases an older lead", async () => {
   const { run, calls } = setup();
-  const { SCOUT_TOOL, parseLeads } = loader()("@/lib/engine/schemas");
-  const tool = SCOUT_TOOL.input_schema.properties.leads.items;
+  const { BUYERS_TOOL, parseLeads } = loader()("@/lib/engine/schemas");
+  const tool = BUYERS_TOOL.input_schema.properties.buyers.items;
   assert.ok(tool.required.includes("first_buyer"));
   const { lead, ...fields } = candidate;
   const buyer = lead.first_buyer;
@@ -136,6 +136,27 @@ test("an incomplete or unlinked first buyer never gets a paid review or erases a
     assert.equal((await run({ candidate: parsed })).accepted, false);
   }
   assert.equal(calls.length, 0);
+});
+
+test("the separate buyer search cannot mix, overwrite or invent the source of spending", () => {
+  const { attachBuyers, SCOUT_TOOL } = loader()("@/lib/engine/schemas");
+  const { buyerPrompt } = loader()("@/lib/engine/prompts");
+  const buyer = candidate.lead.first_buyer;
+  assert.equal(SCOUT_TOOL.input_schema.properties.leads.items.properties.first_buyer, undefined);
+  const second = { ...buyer, role: "Shop director", route: "Use buyer requests." };
+  const row = { ref: 2, first_buyer: second, sources: [] };
+  const prompt = buyerPrompt([{ item: candidate, ref: 2 }], 1);
+  assert.ok(prompt.includes('"ref":2'));
+  assert.ok(!prompt.includes(buyer.source.url) && !prompt.includes(candidate.lead.sources[0].url));
+  const [one, two] = attachBuyers([candidate, candidate], { buyers: [row, { ref: 1, first_buyer: buyer }] });
+  assert.deepEqual(one.lead.first_buyer, buyer);
+  assert.deepEqual(two.lead.first_buyer, second);
+  assert.deepEqual(two.lead.sources, candidate.lead.sources);
+  assert.equal(two.lead.acquisition, second.route);
+  for (const buyers of [[row, row], [], [{...row, ref: "2"}], [{ ...row, ref: 3 }], [null]]) {
+    assert.equal(attachBuyers([candidate, candidate], { buyers })[1].lead.first_buyer, undefined);
+  }
+  assert.equal(candidate.lead.first_buyer, buyer);
 });
 
 test("current assignments belong to the candidate and never become history or proof", async () => {
