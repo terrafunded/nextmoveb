@@ -140,3 +140,12 @@ test("an unexpected opportunity cannot reuse the closest industry or revenue mod
     assert.match(result.reason, /different industry/);
   }
 });
+
+test("when a pilot exists the check must be explicit and may still admit unrelated work", async () => {
+  const pilot = { title: "Fabric library", description: "Organize sample books." };
+  assert.equal((await setup().run({ pilot })).accepted, false);
+  assert.equal((await setup({ ...approval, distinct_from_pilot: true }).run({ pilot })).accepted, true);
+  const repeat = setup();
+  assert.equal((await repeat.run({ pilot: { ...pilot, title: candidate.title } })).accepted, false);
+  assert.equal(repeat.calls.length, 0);
+});

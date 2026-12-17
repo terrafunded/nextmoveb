@@ -36,6 +36,7 @@ function setup() {
   const calls = [];
   const load = loader({
     "@/lib/db": {
+      getExperiment: () => null,
       getProfile: () => ({ profile, completed_at: "2025-03-01" }),
       monthCostUsd: () => 0,
       getSettings: () => ({ dossiers_per_night: 3, never_propose: ["Selling instruments"] }),

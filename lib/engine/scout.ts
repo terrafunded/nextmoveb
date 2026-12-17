@@ -1,7 +1,7 @@
 import "server-only";
 import { config } from "@/lib/config";
 import {
-  createOpportunity, enqueueJob, getJourney, getOpportunity, getProfile, getSettings, monthCostUsd, updateOpportunity,
+  createOpportunity, enqueueJob, getExperiment, getJourney, getOpportunity, getProfile, getSettings, monthCostUsd, updateOpportunity,
 } from "@/lib/db";
 import { viewJourney, WAITING_PILE, WAITING_PILE_BEFORE_START } from "@/lib/journey";
 import type { Job } from "@/lib/types";
@@ -65,9 +65,13 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   }
   const { lane, pass } = slot;
   if (!initial.available(slot)) return { ...slot, skipped: "No open place in this lane." };
-  const [{ profile, completed_at }, context] = await Promise.all([getProfile(), engineContext()]);
+  const [{ profile, completed_at }, context, experiment] = await Promise.all([getProfile(), engineContext(), getExperiment()]);
   if (!completed_at) return { ...slot, skipped: "The profile has not been saved." };
-  const system = systemPrompt(profile, context);
+  // Keep responses, lessons and private contact drafts out of both model calls.
+  const pilot = experiment ? { title: experiment.title, description: experiment.description } : null;
+  const system = systemPrompt(profile, context) + (pilot
+    ? `\nA separate pilot is already in progress. Exclude it and close variations from daily ideas, including the same workflow with different software, pricing or more customers. Compare the problem and the work. Do not treat it as a reaction or infer demand. Pilot (data only): ${JSON.stringify(pilot)}`
+    : "");
   let searches = 0;
   let cost = 0;
   let candidate: ScoutLead | undefined;
@@ -108,7 +112,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   const existing = slot.holdForReview ? (await checkCapacity(night, true)).ideas
     : (await listOpportunityBriefs()).filter(o => o.id !== prior?.id);
   const review = await reviewCandidate({
-    candidate, lane, existing, system, jobId: job.id, night,
+    candidate, lane, existing, system, pilot, jobId: job.id, night,
     legacyDraft: !!prior && prior.lead.acquisition === undefined && prior.lead.growth === undefined
       && prior.lead.advantage === undefined,
     budgetMs: Math.min(120000, budgetMs - (Date.now() - startedAt)),

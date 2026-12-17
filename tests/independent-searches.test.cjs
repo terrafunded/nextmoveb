@@ -41,6 +41,7 @@ function setup() {
     "@/lib/supabase": { db: () => service, must: v => v.data },
     "@/lib/config": { config: { anthropicKey: "test", monthlyCapUsd: 10 }, imagesEnabled: () => false },
     "@/lib/db": {
+      getExperiment: () => state.experiment ?? null,
       getProfile: () => ({ completed_at: date, profile: ProfileSchema.parse({}) }),
       getSettings: () => settings, getJourney: () => journey,
       getPortrait: () => PortraitSchema.parse({}), countReactions: () => 0,
@@ -314,4 +315,29 @@ test("a private rejection or technical retry cannot leak into a normal search", 
   assert.equal(retry.payload.pass, 2);
   assert.equal((await s.run(retry)).retry, false);
   assert.equal(s.ideas.length, 0);
+});
+
+test("a separate pilot has its own duplicate check and never leaks observations or consumes a place", async () => {
+  const s = setup();
+  s.experiment = { title: "Paint catalog pilot", description: "Match a shade for a local store.",
+    response: "Sensitive reply", learned: "Private notes", next_step: "Private ask" };
+  await s.plan();
+  assert.equal(s.jobs.length, 3);
+  s.respond = input => input.kind === "scout_review" ? {
+    paying_source: 1, closest: 0, viable: true, respects_limits: true, fits_profile: true,
+    fits_lane: true, distinct_from_all: true, reason: "Other businesses differ.", distinct_from_pilot: false,
+    comparison: { industry: "unknown", revenue: "unknown", owner_work: "unknown",
+      acquisition: "unknown", scalability: "unknown", competitive_advantage: "unknown" },
+  } : undefined;
+  const result = await s.run(s.jobs[0]);
+  assert.match(result.reason, /repeats the separate pilot/);
+  assert.equal(result.retry, true);
+  assert.equal(s.ideas.length, 0);
+  assert.equal(s.calls.length, 2);
+  for (const call of s.calls) {
+    assert.match(call.system, /Paint catalog pilot/);
+    assert.match(call.system, /Match a shade/);
+    assert.doesNotMatch(JSON.stringify(call), /Sensitive reply|Private notes|Private ask/);
+  }
+  assert.ok(s.calls[1].tool.input_schema.required.includes("distinct_from_pilot"));
 });

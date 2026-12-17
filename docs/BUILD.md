@@ -72,6 +72,8 @@ admin can ask for another picture on the Engine page.
   pilot with an offer, a question, a conversation status, a reply and lessons.
   It does not start the clock, use an idea slot, trigger research or contact
   anyone. Edits check the last saved version before replacing observations.
+  Search and review use only the title and description to avoid repeating a
+  pilot. Review requires a separate verdict on overlap while a pilot exists.
 - Every research session reads the reactions and the stage (`lib/engine/context.ts`).
 - One email a day at most (`lib/email/daily.ts`): a card to react to, the next
   step on a finalist, or the week's actions on the one picked.
