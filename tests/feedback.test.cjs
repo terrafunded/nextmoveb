@@ -19,7 +19,7 @@ function form(verdict, options = {}) {
 
 function setup() {
   const captures = [], actions = [];
-  const state = { result: "ok", member: true, captures, actions };
+  const state = { result: "ok", member: true, captures, actions, refreshes: [] };
   const db = {
     getJourney: () => JourneySchema.parse({}),
     changeFinalists: (action, id, details) => {
@@ -38,7 +38,7 @@ function setup() {
     } },
     "@/lib/engine": { reactionsChanged: urgent => { actions.push(urgent ? "urgent" : "learn"); return false; } },
     "@/lib/db": db,
-    "next/cache": { revalidatePath: () => {} },
+    "next/cache": { revalidatePath: (...args) => state.refreshes.push(args) },
     "next/navigation": { redirect: () => { throw Error("Unexpected navigation"); } },
     "next/server": {},
     "next/headers": {},
@@ -82,6 +82,19 @@ test("invalid submissions, conflicts and write failures never teach the engine",
   s.member = false;
   await assert.rejects(s.save(form("pass")), /Sign in/);
   assert.deepEqual(s.actions, []);
+});
+
+test("a second tab can show a conflict without removing its draft from the queue or dossier", async () => {
+  const s = setup();
+  assert.equal(await s.save(form("interesting")), "saved");
+  assert.deepEqual(s.refreshes, [["/", "layout"]]);
+  s.result = "stale";
+  const draft = form("pass", { line: "I would like to keep my explanation." });
+  assert.equal(await s.save(draft), "stale");
+  draft.set("next", "/opportunities");
+  assert.equal(await s.save(draft), "stale");
+  assert.deepEqual(s.refreshes, [["/", "layout"]]);
+  assert.deepEqual(s.actions, ["learn"]);
 });
 
 test("every valid selection survives once and the explanation can stand alone", () => {

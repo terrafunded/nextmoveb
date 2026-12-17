@@ -683,6 +683,7 @@ export async function getEngineGlance(): Promise<EngineGlance> {
     db()
       .from("nm_jobs")
       .select("id", { count: "exact", head: true })
+      .is("payload->>holdForReview", null)
       .in("status", ["queued", "running"]),
   ]);
   const last_run_at = last.data?.created_at ?? null;

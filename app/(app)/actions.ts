@@ -90,10 +90,9 @@ export async function reactAction(formData: FormData): Promise<"invalid" | "stal
       day: await today(),
       member_id: member.id,
     });
-    if (result !== "ok") {
-      revalidatePath("/", "layout");
-      return "stale";
-    }
+    // Refreshing a stale card would unmount its form before it can show
+    // the conflict and preserve the member's unsaved explanation.
+    if (result !== "ok") return "stale";
   } catch {
     return "failed";
   }

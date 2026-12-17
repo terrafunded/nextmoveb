@@ -715,7 +715,7 @@ export function alignCard(card: Card, dossier: Dossier): Card {
   };
 }
 
-const SAME_ROLE_BACKINGS: Backing[] = ["documented_deal", "operator_statement"];
+const SOURCED_BACKINGS: Backing[] = ["documented_deal", "operator_statement"];
 
 function linked(source: Source | null): source is Source {
   if (!source?.url || !URL.canParse(source.url)) return false;
@@ -726,24 +726,50 @@ function linked(source: Source | null): source is Source {
 // A linked figure for another amount cannot establish a payout. Allow common
 // shorthand such as $2K for $2,000, but keep percentages separate.
 function figures(value: string): string[] {
-  return Array.from(value.replace(/(\d),(?=\d{3}\b)/g, "$1").matchAll(/\d+(?:\.\d+)?(?:\s*(%|[km]\b|million\b|thousand\b|percent\b))?/gi),
-    ([part, unit]) => {
-      const number = parseFloat(part);
-      const scale = unit?.toLowerCase();
-      if (scale === "%" || scale === "percent") return String(number) + "%";
-      if (scale === "m" || scale === "million") return String(number * 1_000_000);
-      return String(scale ? number * 1000 : number);
-    });
+  const normalized = value.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, "$1");
+  const tokens = normalized.matchAll(/\d+(?:\.\d+)?(?:\s*(%|[km]\b|million\b|thousand\b|percent\b))?/g);
+  return Array.from(tokens, ([part, unit]) => {
+    const number = parseFloat(part);
+    if (unit === "%" || unit === "percent") return String(number) + "%";
+    if (unit === "m" || unit === "million") return String(number * 1_000_000);
+    return String(unit ? number * 1000 : number);
+  });
+}
+
+function matchesFindings(value: string, backing: Backing, found: Dossier["money"]["found"]): boolean {
+  const amounts = figures(value);
+  const sourced = new Set(found
+    .filter(row => linked(row.source) && SOURCED_BACKINGS.includes(row.backing)
+      && (backing !== "documented_deal" || row.backing === "documented_deal"))
+    .flatMap(row => figures(row.known)));
+  return amounts.length > 0 && amounts.every(amount => sourced.has(amount));
+}
+
+// The same number can be an annual payment, a monthly fee or even a count.
+// Require the actual unit of the proposed payout to survive in the finding.
+function paymentUnits(text: string) {
+  const normalized = text.toLowerCase()
+    .replace(/\b(?:annually|annual|yearly|yr)\b/g, "per year")
+    .replace(/\b(hour|day|week|month|quarter)ly\b/g, "per $1")
+    .replace(/\bdaily\b/g, "per day")
+    .replace(/\bmo\b/g, "month");
+  return new Set(Array.from(normalized.matchAll(/(?:\b(?:a|an|each|per)\s+|\/\s*)([a-z]+)\b/g), m => m[1]));
 }
 
 function supportsAmount({ keep, found }: Dossier["money"]): boolean {
-  if (!keep.amount || keep.role !== "your_role" || !SAME_ROLE_BACKINGS.includes(keep.backing)) return false;
-  const amounts = figures(keep.amount);
-  const sourced = new Set(found.filter(row => row.role === "your_role" && linked(row.source)
-    && SAME_ROLE_BACKINGS.includes(row.backing)
-    && (keep.backing !== "documented_deal" || row.backing === "documented_deal"))
-    .flatMap(row => figures(row.known)));
-  return amounts.length > 0 && amounts.every(amount => sourced.has(amount));
+  if (!keep.amount || keep.role !== "your_role" || !SOURCED_BACKINGS.includes(keep.backing)) return false;
+  const amount = keep.amount;
+  const units = paymentUnits(amount);
+  const dollars = /\$|\b(?:USD|dollars?)\b/i;
+  if (!units.size || (!dollars.test(amount) && !/%|\bpercent\b/i.test(amount))) return false;
+  return matchesFindings(amount, keep.backing, found.filter(row => {
+    if (row.role !== "your_role") return false;
+    const finding = row.what + " " + row.known;
+    if (/\b(?:list price|asking price|posted price|retail price|gross (?:revenue|sales|billings))\b/i.test(finding)) return false;
+    if (dollars.test(amount) && !dollars.test(finding)) return false;
+    const sourceUnits = paymentUnits(finding);
+    return sourceUnits.size === units.size && [...units].every(unit => sourceUnits.has(unit));
+  }));
 }
 
 /** Use only surviving citations. This also applies to refreshes, which receive
@@ -763,7 +789,13 @@ function readEvidence(raw: Json) {
     if (linked(source) && !pages.has(source.url)) pages.set(source.url, source);
   }
   dossier.sources = [...pages.values()];
-  money.found = money.found.filter(row => !SAME_ROLE_BACKINGS.includes(row.backing) || linked(row.source));
+  money.found = money.found.filter(row => !SOURCED_BACKINGS.includes(row.backing) || linked(row.source));
+  for (const input of money.scenario.inputs) {
+    if ((input.origin === "operator_statement" || input.origin === "documented_deal")
+        && !matchesFindings(input.label, input.origin, money.found)) {
+      input.origin = "not_known";
+    }
+  }
   for (const rung of evidence_ladder) {
     if (rung.state !== "not_yet" && !linked(rung.source)) {
       rung.state = "not_yet";
@@ -773,7 +805,7 @@ function readEvidence(raw: Json) {
   }
   for (const answer of six_questions) {
     answer.sources = answer.sources.filter(linked);
-    if (!answer.sources.length && SAME_ROLE_BACKINGS.includes(answer.backing)) {
+    if (!answer.sources.length && SOURCED_BACKINGS.includes(answer.backing)) {
       answer.backing = "open_question";
       answer.answer = "This still needs a source.";
     }

@@ -46,7 +46,7 @@ function setup(turns, state = {}) {
     system: "Instructions", user: "Task",
     blockedDomains: ["https://example.org/blocked"],
     tool: { name: "submit", description: "Submit", input_schema: { type: "object" } },
-    validate: (answer) => answer.ok ? [] : ["incomplete"],
+    validate: state.validate ?? ((answer) => answer.ok ? [] : ["incomplete"]),
   });
   return { run, calls, ledger };
 }
@@ -77,7 +77,7 @@ test("a smaller scout allowance survives a missing search counter", async () => 
   assert.deepEqual(calls.map(allowance), [2, 1]);
 });
 
-for (const kind of ["scout", "scout_review", "dossier"]) {
+for (const kind of ["scout", "scout_review", "dossier", "question", "dossier_refresh"]) {
   test(kind + " includes unrecorded cost before a second request", async () => {
     const { run, calls, ledger } = setup([submit(false)], { spent: 0.99 });
     await assert.rejects(run(kind, 0), { failure: "closed", message: /budget/ });
@@ -103,4 +103,52 @@ test("dossiers retain their own allowance and reviews perform no web searches", 
   const review = setup([submit(false), submit()]);
   await review.run("scout_review", 0);
   assert.deepEqual(review.calls.map(allowance), [0, 0]);
+});
+
+for (const [kind, limit] of [["dossier", 8], ["question", 4]]) {
+  test(kind + " never renews its search allowance on pauses or correction", async () => {
+    const first = turn("pause_turn", 0, [{ type: "server_tool_use", name: "web_search" }]);
+    delete first.usage.server_tool_use;
+    const { run, calls, ledger } = setup([
+      first, turn("pause_turn", limit - 1), turn("pause_turn"), turn("pause_turn"),
+      submit(false), submit(),
+    ]);
+    assert.equal((await run(kind, limit)).searches, limit);
+    assert.deepEqual(calls.map(allowance), [limit, limit - 1, 0, 0, 0, 0]);
+    assert.equal(ledger[0].searches, limit);
+  });
+}
+
+test("only surviving URLs reach validation, while correction sees the original transcript", async () => {
+  const seen = [];
+  const real = "https://example.org/report";
+  const other = "https://example.org/other";
+  const offer = (url) => ({ type: "tool_use", name: "submit", id: "source", input: { url } });
+  const { run, calls } = setup([
+    turn("tool_use", 1, [
+      { type: "web_search_tool_result", content: [{ type: "web_search_result", url: real }] },
+      offer(other),
+    ]),
+    turn("tool_use", 0, [offer(real)]),
+  ], {
+    validate(answer) {
+      seen.push(answer.url);
+      return answer.url ? [] : ["Cite a page that the search found."];
+    },
+  });
+  assert.equal((await run("dossier", 1)).output.url, real);
+  assert.deepEqual(seen, ["", real]);
+  assert.equal(calls[1].messages[1].content[1].input.url, other);
+  assert.deepEqual(calls.map(allowance), [1, 0]);
+});
+
+test("a search result must be a usable web page to count as evidence", async () => {
+  const urls = ["ftp://example.org/a", "https://user@example.org/a", "not a page"];
+  const { run } = setup([turn("tool_use", 1, [
+    { type: "web_search_tool_result", content: urls.map(url => ({ type: "web_search_result", url })) },
+    { type: "tool_use", name: "submit", id: "bad", input: { ok: true, sources: urls.map(url => ({ url })) } },
+  ])]);
+  const result = await run("dossier");
+  assert.equal(result.blanked_urls, 3);
+  assert.deepEqual(result.output.sources.map(s => s.url), ["", "", ""]);
 });
