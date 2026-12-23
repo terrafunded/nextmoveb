@@ -157,3 +157,15 @@ test("the card and dossier show the same calculation with the same assumptions",
     assert.equal(result.card.keep.scenario, result.dossier.money.scenario.text);
   }
 });
+
+test("the dossier format and instructions separate feasibility from the stretch goal", () => {
+  const { DOSSIER_TOOL } = loader()("@/lib/engine/schemas");
+  const { dossierPrompt } = loader()("@/lib/engine/prompts");
+  const task = dossierPrompt({ opportunity: { lead: { sources: [] } }, own: false });
+  const decision = DOSSIER_TOOL.input_schema.properties.outcome.description;
+  assert.match(task, /rules out even the "enough" income/);
+  assert.match(task, /show both calculations/);
+  assert.match(decision, /enough figure/);
+  assert.match(decision, /only when no enough figure is set/);
+  assert.doesNotMatch(decision, /arithmetic shows the yearly goal is out of reach/);
+});

@@ -558,10 +558,12 @@ test("an empty or stripped spending source cannot trigger a buyer search", async
   const result = await s.run(s.jobs[0]);
   assert.equal(result.accepted, false);
   assert.equal(result.retry, true);
-  assert.equal(result.searches, 2);
+  assert.equal(result.searches, 3);
   assert.equal(result.buyer_searches, 0);
-  assert.equal(Math.round(result.cost_usd * 100), 20);
-  assert.deepEqual(s.calls.map(c => c.kind), ["scout"]);
+  assert.equal(Math.round(result.cost_usd * 100), 30);
+  assert.deepEqual(s.calls.map(c => c.kind), ["scout", "scout"]);
+  assert.match(s.calls[1].user, /Stripped page/);
+  assert.deepEqual(result.market_checks.map(c => c.supported), [0, 0]);
   assert.equal(s.buyerCalls.length, 0);
 });
 

@@ -173,8 +173,12 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   let candidates = prior ? [{ title: prior.title, mechanism: prior.mechanism, industry: prior.industry,
     new_mechanism: prior.new_mechanism, lead: prior.lead }] : await find(0);
 
-  if (!prior && !split && !candidates.length && searches <= SEARCHES - 2 &&
+  if (!prior && !split && marketChecks[0]?.supported === 0 && searches <= SEARCHES - 2 &&
       await openForResearch() && (await checkCapacity(night, slot)).available(slot)) {
+    for (const option of candidates) {
+      dismissed.push([option.title.slice(0, 90), option.lead.you_would.slice(0, 140),
+        "No usable spending evidence for this lane."].join(" / "));
+    }
     candidates = await find(1);
   }
 

@@ -297,7 +297,7 @@ const dossierSchema = obj("Everything behind the card.", {
       "The path to the member's yearly goal: arithmetic that shows the volume it would take. Always required. It is not a forecast.",
       {
         text: str(
-          "One or two sentences of arithmetic that end at the yearly goal: how many clients or deals a year, at what each leaves, less which costs.",
+          "Show the yearly goal calculation with required volume and costs. If only the enough figure looks plausible, also show that calculation and the shortfall to the goal.",
         ),
         inputs: arr(
           "Every number used in the arithmetic.",
@@ -431,7 +431,7 @@ export const DOSSIER_TOOL: SubmitTool = {
         type: "string",
         enum: ["ready", "reject"],
         description:
-          "ready: the dossier can be shown. reject: it breaks a deal-breaker, no real business was found, the role is not open to a newcomer, it plainly exceeds a limit the profile sets, or the arithmetic shows the yearly goal is out of reach. Bending a preference is not a reason to reject.",
+          "ready: the dossier can be shown. reject: it breaks a deal-breaker, no real business was found, the role is not open to a newcomer, it plainly exceeds a limit the profile sets, or evidence rules out reaching even the member's enough figure at a credible scale. Use the yearly goal for that test only when no enough figure is set. Treat missing evidence on margins or capacity as an open question. Bending a preference is not a reason to reject.",
       },
       reject_reason: str(
         "For reject: the reason in one sentence. When a deal-breaker is broken it starts 'Breaks a deal-breaker: ' and names the rule. Empty for ready.",
