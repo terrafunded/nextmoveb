@@ -73,7 +73,7 @@ export async function discover(input: Input) {
     const session = await runSession({
       kind: "discovery", jobId: job.id, night, system: input.system,
       user: discoveryPrompt(night, history, misses, recent), tool: DISCOVERY_TOOL,
-      maxSearches: 0, maxTokens: 24000, budgetMs: Math.max(1, Math.floor(input.budgetMs * 0.44)),
+      maxSearches: 0, maxTokens: 32000, budgetMs: Math.max(1, Math.floor(input.budgetMs * 0.5)),
       validate: consider,
     });
     cost = session.cost_usd;

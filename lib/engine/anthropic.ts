@@ -350,6 +350,12 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
       );
 
       if (message.stop_reason === "max_tokens") {
+        // A truncated plan cannot be resumed. Replaying the whole batch can
+        // exhaust its time window. Keep any earlier validated rows and let
+        // the scout use rotating tasks for missing choices.
+        if (input.kind === "discovery") {
+          throw new SessionError("The search plan exceeded its output allowance.", "not_ready");
+        }
         // The turn was cut by the output limit, with or without a half-written
         // submission. Run the same turn again with twice the room, once.
         if (grown || maxTokens >= MAX_TOKENS_CEILING) {

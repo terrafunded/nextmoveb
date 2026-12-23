@@ -215,3 +215,12 @@ test("a buyer citation can only be corrected to a URL returned by that search", 
   assert.ok(calls[1].messages[2].content[0].content.includes(shown));
   assert.deepEqual(result.output.buyers[0].first_buyer.source, { title: "School list", url: shown });
 });
+
+test("a truncated discovery falls back without buying an entire second plan", async () => {
+  const { run, calls, ledger } = setup([turn("max_tokens"), submit()]);
+  await assert.rejects(run("discovery"), { failure: "not_ready", cost_usd: 0.01 });
+  assert.equal(calls.length, 1);
+  assert.equal(allowance(calls[0]), 0);
+  assert.equal(ledger.length, 1);
+  assert.equal(ledger[0].ok, false);
+});
