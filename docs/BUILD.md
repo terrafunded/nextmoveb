@@ -219,7 +219,10 @@ marker follows a retry. Regular scheduled work does not request this mode.
   buyers. If the first search returns no leads, one unused query can look
   for an actual offer outside the plan. The replacement's last pair can use
   remaining queries the same way. Always reserve a separate buyer lookup.
-  Only a lead with a spending source enters that separate session.
+  When no pending card remains after previous decisions, the first search
+  in each lane can follow real offers outside the suggested list immediately.
+  A saved card does not prevent this. Only a lead with a spending source
+  enters the separate buyer session.
   It has its own search results and joins by lead number. Missing or ambiguous
   references fail the check. The search provides the actual titles
   and addresses. The lead stores the budget holder, trigger, route, proposed

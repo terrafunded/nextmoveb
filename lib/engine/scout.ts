@@ -106,27 +106,31 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     return { ...slot, ...summary, skipped: "Stopped after discovery.", cost_usd: cost };
   }
   let shortlist: Possibility[] = [];
+  // When the member has worked through the queue, look for offers beyond
+  // the predicted niches from the start. An old keep is not a pending idea.
+  const refill = initial.ideas.some(o => o.kept || o.status === "set_aside")
+    && !initial.ideas.some(o => o.status === "ready" && !o.kept);
   // A replacement gets two independent starting points. Reserve half its
   // allowance for the second one, and spend it only after a miss.
   const find = async (index: number): Promise<ScoutLead[]> => {
     const remaining = budgetMs - (Date.now() - startedAt);
-    const lastPair = split && index === 1;
+    const alternative = index === 1;
     // After a blank initial search, spend one otherwise unused query on
     // an offer outside the frozen plan. In pass two, roll unused queries
     // forward to the final pair. Always reserve a separate buyer lookup.
-    const marketFirst = index === 1;
-    const allowance = Math.min(SEARCHES - searches, split && !lastPair ? SEARCHES / 2 : SEARCHES);
+    const marketFirst = alternative || (refill && !split);
+    const allowance = Math.min(SEARCHES - searches, split && !alternative ? SEARCHES / 2 : SEARCHES);
     if (remaining <= 0 || allowance < 2) return [];
-    const options = !split && marketFirst ? [] : shortlistFor(plan?.possibilities ?? [], lane, pass, index);
+    const options = !split && alternative ? [] : shortlistFor(plan?.possibilities ?? [], lane, pass, index);
     if (plan) assigned.push(...options.map(item => plan.possibilities.indexOf(item) + 1));
     // A market-led search has no required assignment. The independent
     // reviewer still checks the lane, evidence, work, pilot and history.
     shortlist = marketFirst ? [] : options;
-    const marketLimit = marketFirst ? Math.min(2, allowance - 1) : allowance / 2;
+    const marketLimit = alternative ? Math.min(2, allowance - 1) : allowance / 2;
     const until = Date.now() + Math.floor(remaining * (split && !index ? 0.4 : 0.78));
     const session = await runSession({
       kind: "scout", jobId: job.id, night, system,
-      user: scoutPrompt({ lane, shortlist: options, marketFirst, angles: split || marketFirst ? [angles[index]] : angles,
+      user: scoutPrompt({ lane, shortlist: options, marketFirst, angles: split || alternative ? [angles[index]] : angles,
         misses: [...dismissed, ...misses], existing: initial.ideas, searches: marketLimit,
         retryReason: typeof job.payload.retryReason === "string" ? job.payload.retryReason : undefined }),
       tool: SCOUT_TOOL, maxSearches: marketLimit, maxTokens: 12000,
@@ -135,7 +139,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     });
     searches += session.searches;
     cost += session.cost_usd;
-    const leads = parseLeads(session.output).slice(0, split || marketFirst ? 1 : 2);
+    const leads = parseLeads(session.output).slice(0, split || alternative ? 1 : 2);
     const supported = leads.map((item, i) => ({ item, ref: i + 1 })).filter(({ item }) =>
       item.lead.lane === lane && item.lead.first_evidence &&
       item.lead.sources.some(s => s.title && isSourceUrl(s.url)));

@@ -1155,3 +1155,24 @@ test("the spare query cannot start if a blank search reaches a stop condition", 
     assert.equal(s.ideas.length, 0);
   }
 });
+
+test("refilling an empty queue starts with real offers and preserves the buyer and comparison checks", async () => {
+  for (const waiting of [false, true]) {
+    const s = setup();
+    s.ideas.push({ id: "saved", status: "ready", kept: true, kept_at: date, origin: "engine",
+      title: "Prior role", lane: "known", work: "Design packaging" });
+    if (waiting) s.ideas.push({ id: "waiting", status: "ready", kept: false, origin: "engine",
+      title: "To review", lane: "digital", work: "Grade samples" });
+    await s.plan();
+    const result = await s.run(s.jobs.find(j => j.payload.lane === "contrast"));
+    assert.equal(result.market_checks[0].marketFirst, !waiting);
+    assert.equal(result.searches, 4);
+    assert.equal(result.buyer_searches, 2);
+    assert.equal(result.discovery.assigned.length, 4);
+    assert.equal(s.calls[0].user.includes("Start from a real offer"), !waiting);
+    assert.equal(s.calls[1].user.includes("assigned_choices"), waiting);
+    assert.match(s.calls[1].user, /Prior role/);
+    assert.equal(result.accepted, true);
+    assert.equal(s.jobs.filter(j => j.kind === "dossier").length, 1);
+  }
+});
