@@ -242,3 +242,20 @@ test("early related work and recent ideas both reach a long-history review", asy
   assert.ok(history.some(item => item.title === "Old printing idea"));
   assert.equal(history.at(-1).title, "Other group 119");
 });
+
+test("an internal rejection can block a repeat without counting as a role the member saw", async () => {
+  const rejected = { ...prior, id: "failed", status: "rejected", origin: "engine",
+    title: "Prepare museum guides", rejected_reason: "Requires an unavailable license." };
+  const shown = { ...prior, id: "shown", status: "set_aside", origin: "engine" };
+  const { calls, run } = setup();
+  const result = await run({ existing: [rejected, shown] });
+  assert.equal(result.closest_id, "shown");
+  const [context, data] = calls[0].user.split("History: ");
+  assert.match(context, /Requires an unavailable license/);
+  assert.deepEqual(JSON.parse(data.split("\nCandidate: ")[0]).map(row => row.title), [shown.title]);
+  const repeat = await run({ existing: [{ ...rejected, title: candidate.title }] });
+  assert.equal(repeat.accepted, false);
+  assert.equal(calls.length, 1);
+  const next = setup({ ...approval, respects_limits: false });
+  assert.equal((await next.run({ existing: [rejected, shown] })).accepted, false);
+});

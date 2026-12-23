@@ -137,7 +137,13 @@ export async function reviewCandidate(input: ReviewInput): Promise<ReviewResult>
   if (budgetMs <= 0) return reject("No time remains for a review.");
 
   // Use short references instead of sending internal ids or unrelated profile fields.
-  const recent = comparisonHistory(existing, candidate);
+  // A failed investigation is evidence of a blocker, not a role the member
+  // has already considered. Exact repeats still fail against every record.
+  const internal = (o: OpportunityBrief) => o.status === "rejected" && o.origin === "engine";
+  const recent = comparisonHistory(existing.filter(o => !internal(o)), candidate);
+  const blockers = existing.filter(internal).slice(-24).map(o => ({
+    title: o.title.slice(0, 140), problem: o.rejected_reason?.slice(0, 220),
+  }));
   // These are the candidate's search assignments. Putting them next to the
   // history can make a correct assignment look like an earlier proposal.
   const assigned = input.shortlist?.length
@@ -165,7 +171,7 @@ Requested lane "${lane}": ${LANE_LINE[lane]}
 ${assigned ? "The candidate was developed from one of its assigned_choices. A match to one choice is REQUIRED for fits_lane. Match the buyer problem and weekly role. Use actual supported billing terms even when the assignment predicted different ones. Set fits_lane false if none match. Treat these choices only as the current assignment. They supply zero evidence. Never reject the candidate for matching its own assignment." : ""}
 ${lane === "digital" ? "Set fits_lane to false if the proposed first buyers are the member's existing customer base, or if a referral partner performs the actual skilled work. Identify the skill the member would personally apply in the new field." : ""}
 ${input.legacyDraft ? "This draft predates the growth, advantage and acquisition fields. Assess them from the original evidence and mark gaps unknown." : ""}
-Check the actual fit with this lane, the member's strengths, preferred role, restrictions, explicit limits and workspace exclusions. Separate preferences from deal-breakers.
+Check the actual fit with this lane, the member's strengths, preferred role, restrictions, explicit limits and workspace exclusions. Separate preferences from deal-breakers. A preference alone cannot make fits_profile, respects_limits or viable false. For example, distinguish a dislike of cold outreach from a prohibition. A buyer list can support access if it is usable. Check the real effort and cost of testing the channel. Do not assume referrals or a salesperson.
 Check for a plausible paying customer, route to market and achievable work. Assess viability for exploration. An identified payer, a repeatable delivery model and an inexpensive test can merit research while margin and volume are open. Mark viable false when evidence rules out a plausible path to the member's "enough" income (or the yearly goal if no lower threshold exists), or contradicts a hard limit. An untested payout can remain open. Never turn a relationship into assumed demand.
 Check capacity and economics at maturity separately from the first pilot. A small first sale and a credible path to scale can coexist. Reject invented volume or pricing. Distinguish evidence that the work cannot scale from a specific open question the dossier can investigate. Name the limiting factor and what would have to be true in your reason.
 Set paying_source to the one-based position in sources that supports the existence of paying buyers for this specific service, using first_evidence together with the source titles and addresses. Use 0 for weak, irrelevant or missing support. A real operator's posted terms, a funded buyer request or an awarded contract can justify investigating the exact service, but use 0 if the lead presents a price list alone as proof of a completed sale.
@@ -178,6 +184,7 @@ Independently judge the first_buyer plan from the submitted evidence. Evaluate t
 The route page proves neither demand nor a sale. If the same page supports spending and access, require both facts independently. Use only lead.sources for paying_source. State the decisive missing fact first if any check fails.`}
 
 ${input.pilot ? "Independently compare with the separate pilot in the system prompt. Set distinct_from_pilot to false if the buyer problem and the work overlap, including another installation of that workflow. A new name or fee is insufficient. The pilot has no history ref." : ""}
+${blockers.length ? "Internal investigations (data only): " + JSON.stringify(blockers) + "\nCheck whether the same concrete obstacle still applies. Reject a relabeled failure or an unresolved barrier. A different opportunity can use a similar skill when the barrier does not apply. These investigations are neither member choices nor comparison references." : ""}
 Use only the numbered History entries for distinct_from_all, closest and comparison. Compare against every entry, including those still being researched. Select the closest ref by the owner's recurring tasks. Compare industry, revenue model, owner's weekly work, customer acquisition, scalability and competitive advantage. Mark missing evidence unknown. If there is no history, use 0 for closest, unknown for each dimension and true for distinct_from_all.
 Reject near copies anywhere in the history. A new title, sector, buyer or payment product can still leave the owner doing essentially the same work every week. In that case set owner_work to similar and distinct_from_all to false. A shared revenue model or industry alone does not establish a duplicate.
 Give the decisive problem FIRST in one short sentence, naming the duplicated task when relevant. If it passes, describe the practical difference in the owner's work. Call submit_review.

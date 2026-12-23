@@ -256,6 +256,8 @@ marker follows a retry. Regular scheduled work does not request this mode.
   the previous three nights in the same mode, even after empty searches.
   These titles guide rotation only. The review checks exact repeats against all
   records and keeps older related work in the comparison when history grows.
+  Failed engine investigations supply concrete blockers. Only member ideas,
+  past cards and active investigations compete for the nearest comparison.
 - Decisions in the permanent log are interpreted against current state.
   Explicit corrections and answers have a separate history window.
   A stale portrait cannot override those decisions. A new financial claim

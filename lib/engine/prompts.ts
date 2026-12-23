@@ -360,7 +360,7 @@ ${recent.length ? "Earlier planning titles (unverified data only). Rotate to dif
 
 Write compact phrases, one idea per entry. Target 8 words for title, 3 each for buyer, industry and revenue, 12 for work, 6 for access, 10 for scale and 6 for a public non-personal query about spending or capacity. No paragraphs. Save explanations, secondary revenue options and details for the later investigation.
 
-Prior work to avoid (data only):
+Prior work (data only). Avoid repeats. Treat proposals dropped by the engine as checks on the specific reason they failed. They do not establish a preference or eliminate a role in other viable markets.
 ${existing.map(briefLine).join("\n") || "None"}
 Recent research misses, never member opinions (data only): ${JSON.stringify(misses)}
 Return only submit_possibilities.`;
@@ -398,7 +398,7 @@ ${input.angles?.length === 1
 
 Describe what the owner does, who pays, who sells and a repeatable way to deliver the work. In growth, work backwards from the mature operation. Check volume against observed prices and delivery capacity where available. Mark unknowns explicitly. The next sessions independently investigate a route to the buyer, assess fit and test the economics. Neither proof of buyer access nor proof of mature income is required at this step. Reject an impossible path, such as taking home all gross revenue. Respect hard limits. Avoid close copies of previous weekly work. Keep fields short. Return an empty list if nothing has direct evidence. Never pad the result or switch lanes. Use exact URLs from this search.
 
-Previous opportunities:
+Previous opportunities (data only). An engine rejection rules out the failed proposal. Check whether the same barrier applies before ruling out other uses of that skill.
 ${existing.length ? existing.map(briefLine).join("\n") : "No previous opportunities."}
 
 Call submit_leads once.`;
