@@ -1,6 +1,8 @@
 import "server-only";
 import { db, must } from "@/lib/supabase";
 import { LANES, type Job, type JobKind, type Lane, type Status } from "@/lib/types";
+import type { ScoutSlot } from "./queue";
+import { parsePossibilities } from "./selection";
 
 /**
  * Queries only the engine needs. Column names come from the files in sql/.
@@ -71,6 +73,35 @@ export async function listRoundJobs(night: string, auditOnly = false, auditRevis
   );
   return ((rows ?? []) as unknown as RoundJob[]).filter(j => (j.payload.auditOnly === true) === auditOnly
     && (!auditOnly || j.payload.auditRevision === auditRevision));
+}
+
+/** Rotation hints for discovery only. A plan can contain unsearched options,
+ * so these titles are neither search failures nor feedback from the member. */
+export async function listRecentDiscoveryTitles(night: string, slot: ScoutSlot): Promise<string[]> {
+  const since = nightOf(new Date(Date.parse(night) - 3 * 86_400_000));
+  const query = db().from("nm_jobs").select("possibilities:payload->discovery->possibilities")
+    .eq("kind", "scout").eq("status", "done").gte("night", since).lt("night", night)
+    .eq("payload->discovery->>version", "1").in("payload->discovery->>status", ["ready", "partial"]);
+
+  // Production, held previews and each audit revision own separate plans.
+  if (slot.holdForReview || slot.auditOnly) query.eq("payload->>holdForReview", "true");
+  else query.is("payload->>holdForReview", null);
+  if (slot.auditOnly) query.eq("payload->>auditOnly", "true");
+  else query.is("payload->>auditOnly", null);
+  if (slot.auditOnly && slot.auditRevision) query.eq("payload->>auditRevision", slot.auditRevision);
+  else query.is("payload->>auditRevision", null);
+
+  // At most three plans of 24 validated titles. Share no other fields.
+  const plans = must(await query.order("night", { ascending: false }).limit(3), "recent discovery titles");
+  const titles = new Map<string, string>();
+  for (const plan of plans ?? []) {
+    for (const item of parsePossibilities(plan)) {
+      const title = item.title.replace(/\s+/g, " ");
+      const key = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      if (!title.includes("@") && !titles.has(key)) titles.set(key, title);
+    }
+  }
+  return [...titles.values()];
 }
 
 // These are search dead ends, never preferences or member decisions. A short

@@ -4,7 +4,7 @@ import { runSession, SessionError } from "./anthropic";
 import { discoveryPrompt } from "./prompts";
 import type { ScoutSlot } from "./queue";
 import { DISCOVERY_TOOL, parsePossibilities, selectPossibilities, type Possibility } from "./selection";
-import { saveDiscovery, type OpportunityBrief, type RoundJob } from "./store";
+import { listRecentDiscoveryTitles, saveDiscovery, type OpportunityBrief, type RoundJob } from "./store";
 
 type Plan = {
   version: 1;
@@ -49,6 +49,7 @@ export async function discover(input: Input) {
   // Replacement of a legacy lead or an interrupted handoff before rollout.
   if (input.slot.pass !== 1) return null;
   const { job, night, history, misses, pilot } = input;
+  const recent = await listRecentDiscoveryTitles(night, input.slot);
   const plan: Plan = { version: 1, generated: 0, possibilities: [], status: "started" };
   await saveDiscovery(job, { ...plan });
   let cost = 0;
@@ -71,7 +72,7 @@ export async function discover(input: Input) {
   try {
     const session = await runSession({
       kind: "discovery", jobId: job.id, night, system: input.system,
-      user: discoveryPrompt(night, history, misses), tool: DISCOVERY_TOOL,
+      user: discoveryPrompt(night, history, misses, recent), tool: DISCOVERY_TOOL,
       maxSearches: 0, maxTokens: 24000, budgetMs: Math.max(1, Math.floor(input.budgetMs * 0.44)),
       validate: consider,
     });

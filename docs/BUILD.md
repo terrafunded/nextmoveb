@@ -215,8 +215,11 @@ marker follows a retry. Regular scheduled work does not request this mode.
   Vary the channel while preserving distinct weekly work. Unverified referrals
   stay in reserve. A hypothesis supplies no evidence.
 - New scouts use their existing search allowance to find evidence of spending
-  and a way to locate potential buyers. At least half the queries are reserved
-  for buyers. Only a lead with a spending source enters that separate session.
+  and a way to locate potential buyers. Half the queries initially go to
+  buyers. If the first search returns no leads, one unused query can look
+  for an actual offer outside the plan. The replacement's last pair can use
+  remaining queries the same way. Always reserve a separate buyer lookup.
+  Only a lead with a spending source enters that separate session.
   It has its own search results and joins by lead number. Missing or ambiguous
   references fail the check. The search provides the actual titles
   and addresses. The lead stores the budget holder, trigger, route, proposed
@@ -235,7 +238,12 @@ marker follows a retry. Regular scheduled work does not request this mode.
   The dossier starts with the assignment and buyer route, without the
   scout's spending summary or preapproved links. It has to find the sources
   again. A related fee or an add-on does not price the requested service.
-- Each search considers up to two different buyer problems in its lane within
+- Shortlisted problems keep their buyer need and role. Billing terms follow
+  the evidence. An outside offer still needs the same lane, independent
+  review, buyer and dossier checks. The goal and sufficient income are
+  evaluated separately. Unknown margins and capacity become questions.
+  Evidence against even the sufficient income still rules out a lead.
+- Each search considers different buyer problems in its lane within
   the same four-query allowance. The alternative gets its own review only if
   the first fails. At most one proceeds. The single replacement job reserves
   two queries for a fresh task when the first two lead nowhere. It stops
@@ -244,7 +252,9 @@ marker follows a retry. Regular scheduled work does not request this mode.
 - Search tasks rotate on a 13-day cycle. A short queue reserves a rotating
   lane. A card overtaken by a week of newer work in its lane moves ahead.
   Recent search misses guide the next attempt for up to 14 days and never
-  count as a member's feedback. The review checks exact repeats against all
+  count as a member's feedback. Planning also sees candidate titles from
+  the previous three nights in the same mode, even after empty searches.
+  These titles guide rotation only. The review checks exact repeats against all
   records and keeps older related work in the comparison when history grows.
 - Decisions in the permanent log are interpreted against current state.
   Explicit corrections and answers have a separate history window.

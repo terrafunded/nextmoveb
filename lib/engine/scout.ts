@@ -79,6 +79,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   const system = systemPrompt(profile, context, "discovery") + exclusion;
   let searches = 0;
   let buyerSearches = 0;
+  const marketChecks: Array<{ marketFirst: boolean; searches: number; submitted: number; supported: number }> = [];
   const accessChecks: Array<{ refs: ReturnType<typeof buyerChecks>; removed: number; corrected: boolean }> = [];
   let cost = 0;
   const angles = anglesFor(lane, night, pass);
@@ -109,17 +110,23 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   // allowance for the second one, and spend it only after a miss.
   const find = async (index: number): Promise<ScoutLead[]> => {
     const remaining = budgetMs - (Date.now() - startedAt);
-    if (remaining <= 0) return [];
-    shortlist = shortlistFor(plan?.possibilities ?? [], lane, pass, index);
-    if (plan) assigned.push(...shortlist.map(item => plan.possibilities.indexOf(item) + 1));
-    const limit = split ? SEARCHES / 2 : SEARCHES;
-    // A single prompt may spend every query on competing providers. Hold
-    // half for an independent search for buyers within the same allowance.
-    const marketLimit = limit / 2;
+    const lastPair = split && index === 1;
+    // After a blank initial search, spend one otherwise unused query on
+    // an offer outside the frozen plan. In pass two, roll unused queries
+    // forward to the final pair. Always reserve a separate buyer lookup.
+    const marketFirst = index === 1;
+    const allowance = Math.min(SEARCHES - searches, split && !lastPair ? SEARCHES / 2 : SEARCHES);
+    if (remaining <= 0 || allowance < 2) return [];
+    const options = !split && marketFirst ? [] : shortlistFor(plan?.possibilities ?? [], lane, pass, index);
+    if (plan) assigned.push(...options.map(item => plan.possibilities.indexOf(item) + 1));
+    // A market-led search has no required assignment. The independent
+    // reviewer still checks the lane, evidence, work, pilot and history.
+    shortlist = marketFirst ? [] : options;
+    const marketLimit = marketFirst ? Math.min(2, allowance - 1) : allowance / 2;
     const until = Date.now() + Math.floor(remaining * (split && !index ? 0.4 : 0.78));
     const session = await runSession({
       kind: "scout", jobId: job.id, night, system,
-      user: scoutPrompt({ lane, shortlist, angles: split ? [angles[index]] : angles,
+      user: scoutPrompt({ lane, shortlist: options, marketFirst, angles: split || marketFirst ? [angles[index]] : angles,
         misses: [...dismissed, ...misses], existing: initial.ideas, searches: marketLimit,
         retryReason: typeof job.payload.retryReason === "string" ? job.payload.retryReason : undefined }),
       tool: SCOUT_TOOL, maxSearches: marketLimit, maxTokens: 12000,
@@ -128,11 +135,12 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     });
     searches += session.searches;
     cost += session.cost_usd;
-    const leads = parseLeads(session.output).slice(0, split ? 1 : 2);
+    const leads = parseLeads(session.output).slice(0, split || marketFirst ? 1 : 2);
     const supported = leads.map((item, i) => ({ item, ref: i + 1 })).filter(({ item }) =>
       item.lead.lane === lane && item.lead.first_evidence &&
       item.lead.sources.some(s => s.title && isSourceUrl(s.url)));
-    const left = Math.min(limit - session.searches, SEARCHES - searches);
+    marketChecks.push({ marketFirst, searches: session.searches, submitted: leads.length, supported: supported.length });
+    const left = allowance - session.searches;
     if (!supported.length || left <= 0 || !(await openForResearch()) ||
         !(await checkCapacity(night, slot)).available(slot) || Date.now() >= until) {
       return attachBuyers(leads, null);
@@ -162,13 +170,18 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     accessChecks.push({ refs: buyerChecks(routes.output, refs), removed: routes.blanked_urls, corrected });
     return attachBuyers(leads, routes.output);
   };
-  const candidates = prior ? [{ title: prior.title, mechanism: prior.mechanism, industry: prior.industry,
+  let candidates = prior ? [{ title: prior.title, mechanism: prior.mechanism, industry: prior.industry,
     new_mechanism: prior.new_mechanism, lead: prior.lead }] : await find(0);
+
+  if (!prior && !split && !candidates.length && searches <= SEARCHES - 2 &&
+      await openForResearch() && (await checkCapacity(night, slot)).available(slot)) {
+    candidates = await find(1);
+  }
 
   let candidate: ScoutLead | undefined;
   let audit: Record<string, unknown> = {};
   const report = () => ({ ...slot, ...summary, ...audit, searches, buyer_searches: buyerSearches,
-    buyer_checks: accessChecks, cost_usd: cost, angles,
+    market_checks: marketChecks, buyer_checks: accessChecks, cost_usd: cost, angles,
     ...(dismissed.length ? { dismissed } : {}) });
 
   async function decline(reason: string) {
