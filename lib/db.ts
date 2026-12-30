@@ -557,6 +557,19 @@ export async function listJobs(options: { statuses?: Job["status"][]; limit?: nu
   return (rows ?? []) as unknown as Job[];
 }
 
+/** First dossier jobs in regular rounds. Do not load private drafts or prompts. */
+export async function listResearchBuilds(sinceIso: string) {
+  const rows = must(
+    await db().from("nm_jobs").select("night, opportunity_id, outcome:result->>outcome")
+      .eq("kind", "dossier").gte("night", sinceIso.slice(0, 10))
+      .is("payload->>holdForReview", null).is("payload->>auditOnly", null)
+      .is("payload->>own", null).is("payload->>refresh", null)
+      .not("opportunity_id", "is", null).order("night", { ascending: false }).limit(500),
+    "list research builds",
+  );
+  return (rows ?? []) as unknown as { night: string; opportunity_id: string; outcome: string | null }[];
+}
+
 /**
  * Takes the oldest job that is due. The conditional update makes the claim safe
  * when two workers run at once: only one of them gets a row back.

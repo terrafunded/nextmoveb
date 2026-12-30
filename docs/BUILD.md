@@ -185,6 +185,21 @@ out a candidate, only that lane gets one further attempt within the same limits.
 A round may finish with fewer than three ideas. A member submission or a dossier
 refresh does not use a nightly place.
 
+After a complete ordinary round with no cards, the worker can pool leftover
+scout searches for one final attempt that day. All three lanes must have
+finished both passes once, every accepted lead must have a rejected dossier,
+and at least four of the 24 web queries must remain. The worker checks the
+round again on claim. A single key per UTC date prevents duplicate recovery.
+The final attempt rotates lanes, starts with buyer spending and a fresh task,
+skips discovery and keeps the independent buyer, review and dossier checks.
+It cannot trigger another replacement. Model usage and any resulting dossier
+still count toward the monthly cap. Private rounds cannot trigger recovery.
+
+Weekly work must differ from prior ideas. In the first two lanes a shared
+sales channel and billing method can pass when both the work and the industry
+are explicitly different. The unexpected lane still requires a different
+industry and revenue model.
+
 A server-queued scout with `holdForReview: true` prepares a separate private
 round for the same date. It uses the normal profile, budget, search, review
 and dossier validation. Drafts stay in the job queue until a separate release.

@@ -201,6 +201,21 @@ test("the first review has no comparison and still requires a source", async () 
   assert.equal((await setup({ ...approval, closest: 0 }).run({ existing: [] })).accepted, false);
 });
 
+test("common sales and billing channels require clearly different work and industry", async () => {
+  const common = { ...comparison, acquisition: "similar", industry: "different" };
+  assert.equal((await setup({ ...approval, comparison: common }).run()).accepted, true);
+  for (const change of [
+    { comparison: { ...common, industry: "unknown" } }, { comparison: { ...common, industry: "similar" } },
+    { comparison: { ...common, owner_work: "similar" } }, { comparison: { ...common, owner_work: "unknown" } },
+    { distinct_from_all: false }, { route_supported: false }, { paying_source: 0 },
+    { respects_limits: false }, { viable: false }, { fits_lane: false }, { fits_profile: false },
+  ]) {
+    assert.equal((await setup({ ...approval, comparison: common, ...change }).run()).accepted, false);
+  }
+  const other = { ...candidate, lead: { ...candidate.lead, lane: "contrast" } };
+  assert.equal((await setup({ ...approval, comparison: common }).run({ lane: "contrast", candidate: other })).accepted, false);
+});
+
 test("scout parsing preserves the comparison details and review only sees surviving sources", async () => {
   const { parseLeads } = loader()("@/lib/engine/schemas");
   const { lead, ...fields } = candidate;

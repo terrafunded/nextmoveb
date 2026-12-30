@@ -1,6 +1,6 @@
 import "server-only";
 import { config } from "@/lib/config";
-import { getSettings, monthCostUsd } from "@/lib/db";
+import { getSettings, monthCostUsd, type listResearchBuilds } from "@/lib/db";
 import { engineBudget, type EngineBudget } from "@/lib/engine";
 import { db, must } from "@/lib/supabase";
 import {
@@ -211,29 +211,30 @@ export type RunRow = {
   /** UTC date of the night, YYYY-MM-DD. */
   night: string;
   searches: number;
-  leads: number;
-  dossiers: number;
+  leads: number | null;
+  published: number | null;
   cost: number;
 };
 
 export function lastRuns(
   usage: UsageRow[],
-  opportunities: EngineOpportunity[],
+  builds: Awaited<ReturnType<typeof listResearchBuilds>> | null,
   limit = 5,
 ): RunRow[] {
   const nights = new Map<string, RunRow>();
   for (const row of usage) {
     const night = row.night ?? row.created_at.slice(0, 10);
-    const run = nights.get(night) ?? { night, searches: 0, leads: 0, dossiers: 0, cost: 0 };
+    const run = nights.get(night) ?? { night, searches: 0, leads: null, published: null, cost: 0 };
     run.searches += row.searches;
     run.cost += row.cost_usd;
-    if (row.kind === "dossier" && row.ok) run.dossiers += 1;
     nights.set(night, run);
   }
-  for (const o of opportunities) {
-    if (o.origin !== "engine") continue;
-    const run = nights.get(o.created_at.slice(0, 10));
-    if (run) run.leads += 1;
+  // A successful API call can still rule out the lead. Count a publication
+  // only once, when the worker confirms it wrote the card.
+  if (builds) for (const run of nights.values()) {
+    const rows = builds.filter(b => b.night === run.night);
+    run.leads = new Set(rows.map(b => b.opportunity_id)).size;
+    run.published = new Set(rows.filter(b => b.outcome === "ready").map(b => b.opportunity_id)).size;
   }
   return [...nights.values()].sort((a, b) => b.night.localeCompare(a.night)).slice(0, limit);
 }

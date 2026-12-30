@@ -7,6 +7,38 @@ export function asLane(value: unknown): Lane | null {
   return LANES.find((key) => key === value) ?? null;
 }
 
+export const SEARCHES_PER_SCOUT = 4;
+
+/** Only pool unused searches after a complete, fruitless public round.
+ * An incomplete handoff, a retry with uncertain spend or any live job
+ * makes the count unreliable. Never guess that it is safe to spend. */
+export function recoveryLane(jobs: RoundJob[], night: string): Lane | null {
+  const day = Math.floor(Date.parse(night) / 86_400_000);
+  if (!Number.isFinite(day)) return null;
+  const round = jobs.filter(j => !j.payload.auditOnly && !j.payload.holdForReview &&
+    !j.payload.own && !j.payload.refresh);
+  const scouts = round.filter(j => j.kind === "scout");
+  const builds = round.filter(j => j.kind === "dossier");
+  if (scouts.length !== LANES.length * 2 ||
+      builds.some(j => j.status !== "done" || j.result?.outcome !== "reject")) return null;
+
+  let spare = 0;
+  for (const lane of LANES) {
+    for (const pass of [1, 2]) {
+      const scout = scouts.find(j => j.payload.lane === lane && j.payload.pass === pass);
+      if (!scout || scout.status !== "done" || scout.attempts !== 1) return null;
+      const result = scout.result;
+      const used = result?.searches;
+      if (typeof used !== "number" || !Number.isInteger(used) || used < 0 || used > SEARCHES_PER_SCOUT ||
+          typeof result?.accepted !== "boolean") return null;
+      if (result.accepted && (!result.opportunity_id ||
+          !builds.some(j => j.opportunity_id === result.opportunity_id))) return null;
+      spare += SEARCHES_PER_SCOUT - used;
+    }
+  }
+  return spare >= SEARCHES_PER_SCOUT ? LANES[day % LANES.length] : null;
+}
+
 /**
  * Count daily places, including pending dossiers. A member's own idea or a
  * refresh never takes a place. If a dossier rules an idea out, its lane can
@@ -70,7 +102,7 @@ export function nextLanes(
 export function scoutSlot(payload: Record<string, unknown>): ScoutSlot | null {
   const lane = asLane(payload.lane);
   return lane ? {
-    lane, pass: payload.pass === 2 ? 2 : 1,
+    lane, pass: payload.pass === 3 ? 3 : payload.pass === 2 ? 2 : 1,
     ...(payload.holdForReview === true ? { holdForReview: true } : {}),
     ...(payload.auditOnly === true ? { auditOnly: true, holdForReview: true } : {}),
     ...(payload.auditOnly === true && typeof payload.auditRevision === "string" &&

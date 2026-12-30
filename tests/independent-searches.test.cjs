@@ -171,6 +171,20 @@ function setup() {
   }
   state.plan = () => load("@/lib/engine/index").startResearch("nightly");
   state.retry = job => load("@/lib/engine/scout").retryLane(job, "Interrupted search");
+  state.recover = job => load("@/lib/engine/scout").recoverEmptyRound(job, job.result);
+  state.work = () => {
+    const peekNextJob = () => jobs.find(j => j.status === "queued" && j.kind === "scout");
+    Object.assign(load("@/lib/db"), {
+      releaseStuckJobs: () => {},
+      claimNextJob: () => Object.assign(peekNextJob(), { status: "running", attempts: 1 }),
+      finishJob: (id, result) => Object.assign(jobs.find(j => j.id === id), { status: "done", result }),
+    });
+    Object.assign(load("@/lib/engine/store"), {
+      workerIsBusy: () => false, countDueJobs: () => 0, deferOverlappingScout: () => false, peekNextJob,
+    });
+    Object.assign(load("@/lib/email/notify"), { sendPendingEmails: () => {} });
+    return load("@/lib/engine/worker").runWorker();
+  };
   state.run = async job => {
     job.status = "running";
     const result = await load("@/lib/engine/jobs").runJob(job, 540000);
@@ -1174,5 +1188,86 @@ test("refilling an empty queue starts with real offers and preserves the buyer a
     assert.match(s.calls[1].user, /Prior role/);
     assert.equal(result.accepted, true);
     assert.equal(s.jobs.filter(j => j.kind === "dossier").length, 1);
+  }
+});
+
+test("the worker uses leftover searches once after six misses without planning again", async () => {
+  for (const outcome of ["supported", "empty", "no buyer", "rejected"]) {
+    const s = setup();
+    await s.plan();
+    s.respond = (input, job) => {
+      if (input.kind === "scout" && (job.payload.pass !== 3 || outcome === "empty")) return { leads: [] };
+      if (input.kind === "scout_review" && outcome === "rejected") return {};
+    };
+    if (outcome === "no buyer") s.onBuyers = () => ({ buyers: [] });
+    const summary = await s.work();
+    assert.equal(summary.ran.length, 7);
+    assert.ok(summary.ran.every(j => j.ok));
+    const scouts = s.jobs.filter(j => j.kind === "scout");
+    const final = scouts.at(-1);
+    assert.equal(final.payload.pass, 3);
+    assert.ok(scouts.reduce((n,j) => n + j.result.searches, 0) <= 24);
+    assert.equal(s.discoveries.length, 1);
+    const previous = new Set(scouts.slice(0, 6).flatMap(j => j.result.angles));
+    assert.ok(final.result.angles.every(angle => !previous.has(angle)));
+    assert.match(s.calls.find(c => c.jobId === final.id).user, /funded request/);
+    assert.equal(s.buyerCalls.length, outcome === "empty" ? 0 : 1);
+    assert.equal(final.result.accepted, outcome === "supported");
+    assert.equal(s.jobs.filter(j => j.kind === "dossier").length, Number(outcome === "supported"));
+    assert.ok(s.ideas.every(o => o.status === "researching"));
+    assert.equal(await s.retry(final), false);
+    assert.equal((await s.work()).ran.length, 0);
+    assert.equal((await s.plan()).queued, 0);
+  }
+});
+
+function completeRound(s) {
+  for (const lane of lanes) for (const pass of [1, 2]) {
+    s.jobs.push({ id: lane + pass, night: date, kind: "scout", status: "done", attempts: 1,
+      payload: { lane, pass }, result: { accepted: false, searches: 3 } });
+  }
+  return s.jobs.at(-1);
+}
+
+test("a rejected replacement dossier can trigger one final search, even with simultaneous checks", async () => {
+  const s = setup();
+  const last = completeRound(s);
+  last.result = { accepted: true, opportunity_id: "x", searches: 4 };
+  assert.equal(await s.recover(last), false);
+  const dossier = { id: "build", kind: "dossier", night: date, payload: last.payload, opportunity_id: "x",
+    status: "done", result: { outcome: "reject" } };
+  s.jobs.push(dossier);
+  const races = await Promise.all([s.recover(dossier), s.recover(dossier)]);
+  assert.equal(races.filter(Boolean).length, 1);
+  const final = s.jobs.at(-1);
+  assert.equal(final.payload.pass, 3);
+  assert.equal(await s.recover(dossier), false);
+  dossier.result.outcome = "ready";
+  final.attempts = 1;
+  assert.ok((await s.run(final)).skipped);
+  assert.equal(s.calls.length, 0);
+});
+
+test("a final search cannot bypass a stop, use private work, or assume missing or spent allowance", async () => {
+  for (const stop of [
+    s => { s.settings.engine_paused = true; }, s => { s.spend = 10; },
+    s => { s.settings.dossiers_per_night = 0; }, s => { s.journey.started_at = s.journey.done_at = date; },
+    s => { s.journey.started_at = s.journey.finalists_at = date; },
+    s => { s.ideas.push(...Array.from({ length: 8 }, () => ({ status: "ready", kept: false }))); },
+    s => { s.jobs[0].payload.holdForReview = true; }, s => { s.jobs[0].payload.auditOnly = true; },
+    s => { s.jobs[0].status = "running"; }, s => { s.jobs[0].status = "failed"; },
+    s => { s.jobs[0].attempts = 2; }, s => { s.jobs[0].result = { skipped: "paused" }; },
+    s => { s.jobs[0].result.searches = null; }, s => { s.jobs[0].result.accepted = true; },
+    s => { s.jobs.slice(0, 3).forEach(j => { j.result.searches = 4; }); },
+    s => { s.jobs.push({ kind: "dossier", night: date, payload: { lane: "known" }, status: "queued" }); },
+    s => { s.jobs.push({ kind: "dossier", night: date, payload: { lane: "known" }, status: "done",
+      result: { outcome: "ready" } }); },
+    s => { s.jobs.at(-1).night = "2025-12-31"; },
+  ]) {
+    const s = setup();
+    const last = completeRound(s);
+    stop(s);
+    assert.equal(await s.recover(last), false, stop.toString());
+    assert.equal(s.jobs.filter(j => j.payload.pass === 3).length, 0);
   }
 });

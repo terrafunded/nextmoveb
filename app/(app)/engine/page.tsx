@@ -15,6 +15,7 @@ import {
   listJobs,
   listOpenQuestions,
   listOpportunities,
+  listResearchBuilds,
   listUsageSince,
 } from "@/lib/db";
 import { viewJourney } from "@/lib/journey";
@@ -27,7 +28,7 @@ import {
   type Opportunity,
   type Route,
 } from "@/lib/types";
-import { JOURNEY, LANE_LABEL, LANE_LINE, ROUTE_LABEL } from "@/lib/vocab";
+import { ENGINE_ACTIVITY, JOURNEY, LANE_LABEL, LANE_LINE, ROUTE_LABEL } from "@/lib/vocab";
 import { Access } from "./access";
 import { ClearRehearsal, EmailStatus, OutOfScope, Pictures } from "./admin-tools";
 import { Controls } from "./controls";
@@ -191,6 +192,7 @@ function Queue({ jobs, titles }: { jobs: Job[]; titles: Map<string, string> }) {
                   {JOB_KIND_LABEL[job.kind] ?? job.kind}
                   {lane ? ` · ${LANE_LABEL[lane]}` : ""}
                   {lane && job.payload.pass === 2 ? " · Second search" : ""}
+                  {lane && job.payload.pass === 3 ? ` · ${ENGINE_ACTIVITY.final}` : ""}
                 </div>
                 {title ? <p className="sm break-words">{title}</p> : null}
                 {discovery?.owner === job.id && typeof discovery.generated === "number" ? (
@@ -247,6 +249,7 @@ export default async function EnginePage() {
     opportunities,
     dropped,
     usage,
+    builds,
     openQuestions,
     moved,
     budget,
@@ -262,6 +265,7 @@ export default async function EnginePage() {
       total: 0,
     }),
     safe("usage", () => listUsageSince(daysAgoIso(30)), []),
+    safe("research builds", () => listResearchBuilds(daysAgoIso(30)), null),
     safe("open questions", listOpenQuestions, []),
     safe("moved questions", () => countMovedOffWeb(daysAgoIso(7)), 0),
     readBudget(),
@@ -287,7 +291,7 @@ export default async function EnginePage() {
   const foundByEngine = named.filter((m) => m.found_by_engine).length;
   const routes = questionsByRoute(openQuestions, opportunities);
   const openTotal = ROUTES.reduce((sum, r) => sum + routes[r], 0);
-  const runs = lastRuns(usage, opportunities);
+  const runs = lastRuns(usage, builds);
   const ownLeads = opportunities.filter((o) => o.origin === "member");
   const titles = new Map(opportunities.map((o) => [o.id, o.title]));
 
@@ -483,7 +487,7 @@ export default async function EnginePage() {
         className="grid items-start gap-6"
         style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))" }}
       >
-        <Section title="Last 5 runs">
+        <Section title="Last 5 runs" sub={ENGINE_ACTIVITY.coverage}>
           {runs.length === 0 ? (
             <p className="sm">No runs yet.</p>
           ) : (
@@ -492,7 +496,7 @@ export default async function EnginePage() {
                 <span className="lbl">Night</span>
                 <span className="lbl text-right">Searches</span>
                 <span className="lbl text-right">Leads</span>
-                <span className="lbl text-right">Dossiers advanced</span>
+                <span className="lbl text-right">{ENGINE_ACTIVITY.published}</span>
                 <span className="lbl text-right">Cost</span>
               </div>
               {runs.map((run) => (
@@ -502,8 +506,8 @@ export default async function EnginePage() {
                 >
                   <span>{nightLabel(run.night)}</span>
                   <span className="text-right">{run.searches}</span>
-                  <span className="text-right">{run.leads}</span>
-                  <span className="text-right">{run.dossiers}</span>
+                  <span className="text-right">{run.leads ?? ENGINE_ACTIVITY.unavailable}</span>
+                  <span className="text-right">{run.published ?? ENGINE_ACTIVITY.unavailable}</span>
                   <span className="text-right">{moneyCents(run.cost)}</span>
                 </div>
               ))}

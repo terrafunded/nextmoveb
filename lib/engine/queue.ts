@@ -74,15 +74,18 @@ export async function enqueueQuestion(
   return true;
 }
 
-export type ScoutSlot = { lane: Lane; pass: 1 | 2; holdForReview?: true; auditOnly?: true; auditRevision?: string };
+export type ScoutSlot = { lane: Lane; pass: 1 | 2 | 3; holdForReview?: true; auditOnly?: true; auditRevision?: string };
 
 /** Each slot has one stable UUID. A cron and a manual run can safely race.
  * PostgreSQL ignores collisions on the existing PK, even after a job finishes. */
 export async function enqueueScout(night: string, slot: ScoutSlot, reason?: string): Promise<boolean> {
   if (slot.auditOnly && !slot.holdForReview) return false;
+  if (slot.pass === 3 && slot.holdForReview) return false;
   const prefix = slot.auditOnly ? (slot.auditRevision ? "nm:audit:" + slot.auditRevision : "nm:audit")
     : slot.holdForReview ? "nm:preview" : "nm:scout";
-  const id = createHash("sha256").update(`${prefix}:${night}:${slot.lane}:${slot.pass}`).digest("hex").slice(0, 32);
+  // One final search for the entire date, even if two workers race.
+  const key = slot.pass === 3 ? `nm:recovery:${night}` : `${prefix}:${night}:${slot.lane}:${slot.pass}`;
+  const id = createHash("sha256").update(key).digest("hex").slice(0, 32);
   const payload = { ...slot, ...(reason ? { retryReason: reason.slice(0, 550) } : {}) };
   const rows = must(
     await db().from("nm_jobs").upsert({ id, kind: "scout", night, payload },

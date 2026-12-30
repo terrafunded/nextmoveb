@@ -5,7 +5,7 @@ import { signOutAction } from "@/app/actions";
 import type { EngineGlance, OpportunityCounts } from "@/lib/db";
 import { JOURNEY_DAYS, PHASE_LABEL, type JourneyView } from "@/lib/journey";
 import type { Member } from "@/lib/types";
-import { NAV } from "@/lib/vocab";
+import { ENGINE_ACTIVITY, NAV } from "@/lib/vocab";
 import { LocalTime } from "./local-time";
 import { NavLink } from "./nav-link";
 
@@ -64,7 +64,7 @@ function EngineLine({ glance }: { glance: EngineGlance }) {
       {glance.state === "never" ? "No research yet" : null}
       {glance.state === "idle" ? (
         <span>
-          Up to date · <LocalTime iso={glance.last_run_at} mode="relative" />
+          {ENGINE_ACTIVITY.last} · <LocalTime iso={glance.last_run_at} mode="relative" />
         </span>
       ) : null}
     </span>

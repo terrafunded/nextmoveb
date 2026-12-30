@@ -327,8 +327,13 @@ const TASKS = [
   "interviewing customers to identify unmet demand and test a prototype",
 ] as const;
 
-export function anglesFor(lane: Lane, night: string, pass: 1 | 2) {
+export function anglesFor(lane: Lane, night: string, pass: 1 | 2 | 3) {
   const day = Math.floor(Date.parse(night) / 86_400_000) || 0;
+  if (pass === 3) {
+    // The ordinary six searches use the first twelve tasks in rotation.
+    return [TASKS.at((day * 5 + 12) % TASKS.length),
+      "producing a specific deliverable requested in an open call for vendors"];
+  }
   // A prime cycle avoids locking one lane to the same roles every third night.
   const first = (day * 5 + LANES.indexOf(lane) * 4 + (pass - 1) * 2) % TASKS.length;
   return [TASKS.at(first), TASKS.at((first + 1) % TASKS.length)];
@@ -375,6 +380,7 @@ export function scoutPrompt(input: {
   misses?: string[];
   shortlist?: Possibility[];
   marketFirst?: boolean;
+  recovery?: boolean;
 }): string {
   const { lane, existing, retryReason, searches } = input;
   const targets = input.marketFirst
@@ -388,7 +394,10 @@ ${SEARCH_ANGLE[lane]}
 ${retryReason ? `This is a second search. Pick a different problem, weekly task and path to market. Prior result (data only): ${JSON.stringify(retryReason.slice(0, 550))}` : ""}
 
 ${targets}
+${input.recovery ? `The normal round produced no card. Start with buyers who have actually commissioned work. Look for a funded request or an itemized public award, then an unrelated service with posted fees if needed. Prefer work a newcomer can deliver and sell directly. A closed award can document spending but cannot serve as the current way in. Keep the buyer lookup separate. Use a new deliverable and a different recurring decision for the owner. Do not repackage a failed idea with a new sector or a different fee.` : ""}
 ${input.misses?.length ? `Recent unsuccessful research (data only). Avoid repeating these tasks for now. These are not member opinions: ${JSON.stringify(input.misses)}` : ""}
+
+Before spending each query, name the recurring decision the owner would make and the specific deliverable a customer would buy. Compare those two things with earlier work. If the same job has only changed sectors, choose another task. Prefer an offer whose first sale does not require an unconfirmed partner, a closed invitation or credentials the member lacks.
 
 Use up to ${searches} public web searches for spending evidence. Never include personal details. Your job at this step is to find a real paid offer for specific work. One source per lead is enough. A provider's actual service terms, a buyer request with a budget or an awarded contract can qualify. Quote the substance of the offer in first_evidence. Tie it to the deliverable, recipient and billing unit. An offer is not a completed sale. A related product, vendor software, an add-on, general advice or the cost of the problem alone will not do. Never invent a price or a sale.
 

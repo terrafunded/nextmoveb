@@ -20,6 +20,14 @@ import type {
 
 export const APP_NAME = "Next Move B";
 
+export const ENGINE_ACTIVITY = {
+  last: "Last activity",
+  final: "Final search",
+  published: "New cards",
+  coverage: "Leads and new cards come from regular searches. Searches and cost include all research that day.",
+  unavailable: "N/A",
+} as const;
+
 export const NAV = {
   opportunities: "Opportunities",
   working: "Finalists",
@@ -349,7 +357,7 @@ export const JOURNEY = {
   list_title: "Your list",
   review: (count: number) => `${count} ${count === 1 ? "idea" : "ideas"} to review`,
   caught_up: "You’re all caught up.",
-  tomorrow: "Come back tomorrow to see what’s new.",
+  tomorrow: "Check back tomorrow. The engine searches each night and shows only ideas that pass review.",
   researching: "More ideas are being researched. Check back later.",
   paused: "Research is paused.",
 } as const;

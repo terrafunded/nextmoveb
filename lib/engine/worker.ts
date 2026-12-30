@@ -4,7 +4,7 @@ import { claimNextJob, failJob, finishJob, getJourney, getSettings, monthCostUsd
 import { sendPendingEmails } from "@/lib/email/notify";
 import { SessionError } from "./anthropic";
 import { runJob } from "./jobs";
-import { retryLane } from "./scout";
+import { recoverEmptyRound, retryLane } from "./scout";
 import { scoutSlot } from "./round";
 import { countDueJobs, deferOverlappingScout, peekNextJob, workerIsBusy } from "./store";
 import { kickWorker } from "./kick";
@@ -98,6 +98,12 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
       });
       await finishJob(job.id, result);
       summary.ran.push({ id: job.id, kind: job.kind, ok: true });
+      // A scheduling error must never turn a finished job into a failed one.
+      try {
+        await recoverEmptyRound(job, result);
+      } catch (error) {
+        console.error("engine: could not check for an empty round", error);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const failure = error instanceof SessionError ? error.failure : "fatal";

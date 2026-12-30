@@ -13,14 +13,10 @@ import type { Possibility } from "./selection";
 import { anglesFor, buyerPrompt, scoutPrompt, systemPrompt } from "./prompts";
 import { enqueueDossierBuild, enqueueScout, type ScoutSlot } from "./queue";
 import { reviewCandidate } from "./review";
-import { nextLanes, roundPlaces, scoutSlot } from "./round";
+import { nextLanes, recoveryLane, roundPlaces, scoutSlot, SEARCHES_PER_SCOUT as SEARCHES } from "./round";
 import { attachBuyers, buyerChecks, BUYERS_TOOL, parseLeads, SCOUT_TOOL, type ScoutLead } from "./schemas";
 import { listOpportunityBriefs, listRoundJobs, listScoutMisses, nightOf } from "./store";
 import { withPreviewLeads } from "./preview";
-
-// A second search is a separate, idempotent job. Each search gets at most
-// four web queries. The reviewer never performs a web search.
-const SEARCHES = 4;
 
 async function openForResearch(): Promise<boolean> {
   const [journey, settings, spent] = await Promise.all([getJourney(), getSettings(), monthCostUsd()]);
@@ -31,6 +27,21 @@ export async function retryLane(job: Job, reason: string): Promise<boolean> {
   const slot = scoutSlot(job.payload);
   if (!slot || slot.pass !== 1 || !job.night || !(await openForResearch())) return false;
   return enqueueScout(job.night, { ...slot, pass: 2 }, reason);
+}
+
+/** Called after persisting the last public miss, including a rejected
+ * replacement dossier. No new plan or automatic retry of this final search. */
+export async function recoverEmptyRound(job: Job, result: Record<string, unknown>): Promise<boolean> {
+  const slot = scoutSlot(job.payload);
+  if (!slot || slot.pass !== 2 || slot.holdForReview || !job.night || job.night !== nightOf() ||
+      job.payload.own || job.payload.refresh ||
+      !((job.kind === "scout" && result.accepted === false) ||
+        (job.kind === "dossier" && result.outcome === "reject"))) return false;
+  const lane = recoveryLane(await listRoundJobs(job.night), job.night);
+  if (!lane || !(await openForResearch())) return false;
+  const final = { lane, pass: 3 } as const;
+  if (!(await checkCapacity(job.night)).available(final)) return false;
+  return enqueueScout(job.night, final);
 }
 
 async function checkCapacity(night: string, slot?: ScoutSlot | null) {
@@ -68,6 +79,11 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     return { converted_to_lane_searches: queued };
   }
   const { lane, pass } = slot;
+  const recovery = pass === 3;
+  if (recovery && (slot.holdForReview || night !== nightOf() || job.attempts !== 1 ||
+      recoveryLane(initial.jobs.filter(other => other.id !== job.id), night) !== lane)) {
+    return { ...slot, skipped: "No unused search allowance for this round." };
+  }
   if (!initial.available(slot)) return { ...slot, skipped: "No open place in this lane." };
   const [{ profile, completed_at }, context, experiment] = await Promise.all([getProfile(), engineContext(), getExperiment()]);
   if (!completed_at) return { ...slot, skipped: "The profile has not been saved." };
@@ -92,7 +108,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
   const prior = draft ? await getOpportunity(draft.id) : null;
   if (prior && prior.status !== "researching") return { ...slot, skipped: "Draft already processed." };
   const misses = prior ? [] : await listScoutMisses(night, slot.auditOnly, slot.auditRevision);
-  const plan = prior ? null : await discover({
+  const plan = prior || recovery ? null : await discover({
     job, night, slot, history: initial.ideas, jobs: initial.jobs, pilot, misses, system,
     budgetMs: budgetMs - (Date.now() - startedAt),
   });
@@ -118,10 +134,10 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     // After a blank initial search, spend one otherwise unused query on
     // an offer outside the frozen plan. In pass two, roll unused queries
     // forward to the final pair. Always reserve a separate buyer lookup.
-    const marketFirst = alternative || (refill && !split);
+    const marketFirst = recovery || alternative || (refill && !split);
     const allowance = Math.min(SEARCHES - searches, split && !alternative ? SEARCHES / 2 : SEARCHES);
     if (remaining <= 0 || allowance < 2) return [];
-    const options = !split && alternative ? [] : shortlistFor(plan?.possibilities ?? [], lane, pass, index);
+    const options = recovery || (!split && alternative) ? [] : shortlistFor(plan?.possibilities ?? [], lane, pass, index);
     if (plan) assigned.push(...options.map(item => plan.possibilities.indexOf(item) + 1));
     // A market-led search has no required assignment. The independent
     // reviewer still checks the lane, evidence, work, pilot and history.
@@ -130,7 +146,7 @@ export async function runScout(job: Job, budgetMs: number): Promise<Record<strin
     const until = Date.now() + Math.floor(remaining * (split && !index ? 0.4 : 0.78));
     const session = await runSession({
       kind: "scout", jobId: job.id, night, system,
-      user: scoutPrompt({ lane, shortlist: options, marketFirst, angles: split || alternative ? [angles[index]] : angles,
+      user: scoutPrompt({ lane, shortlist: options, marketFirst, recovery, angles: split || alternative ? [angles[index]] : angles,
         misses: [...dismissed, ...misses], existing: initial.ideas, searches: marketLimit,
         retryReason: typeof job.payload.retryReason === "string" ? job.payload.retryReason : undefined }),
       tool: SCOUT_TOOL, maxSearches: marketLimit, maxTokens: 12000,

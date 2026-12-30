@@ -187,6 +187,7 @@ ${input.pilot ? "Independently compare with the separate pilot in the system pro
 ${blockers.length ? "Internal investigations (data only): " + JSON.stringify(blockers) + "\nCheck whether the same concrete obstacle still applies. Reject a relabeled failure or an unresolved barrier. A different opportunity can use a similar skill when the barrier does not apply. These investigations are neither member choices nor comparison references." : ""}
 Use only the numbered History entries for distinct_from_all, closest and comparison. Compare against every entry, including those still being researched. Select the closest ref by the owner's recurring tasks. Compare industry, revenue model, owner's weekly work, customer acquisition, scalability and competitive advantage. Mark missing evidence unknown. If there is no history, use 0 for closest, unknown for each dimension and true for distinct_from_all.
 Reject near copies anywhere in the history. A new title, sector, buyer or payment product can still leave the owner doing essentially the same work every week. In that case set owner_work to similar and distinct_from_all to false. A shared revenue model or industry alone does not establish a duplicate.
+Compare the concrete decisions the owner makes and what the customer receives. Generic duties such as talking to clients or supervising a team are insufficient to show the same weekly work. If both roles repeat the same core task, name that task. If they differ, state the specific difference even if the sales channel and billing method are common to both.
 Give the decisive problem FIRST in one short sentence, naming the duplicated task when relevant. If it passes, describe the practical difference in the owner's work. Call submit_review.
 
 History: ${JSON.stringify(history)}
@@ -224,7 +225,10 @@ Candidate: ${JSON.stringify({ ...candidate, lead: { ...lead, sources }, assigned
   if (history.length && v.comparison.owner_work !== "different") {
     return { ...reject("The review could not distinguish the owner's week from earlier ideas.", cost), ...audit };
   }
-  if (history.length && v.comparison.revenue === "similar" && v.comparison.acquisition === "similar") {
+  // A common pricing and sales channel can serve a different job in
+  // another industry. Require positive evidence of both differences.
+  if (history.length && v.comparison.industry !== "different" &&
+      v.comparison.revenue === "similar" && v.comparison.acquisition === "similar") {
     return { ...reject("The way to reach buyers and earn money repeats an earlier idea.", cost), ...audit };
   }
   if (history.length && lane === "contrast" &&

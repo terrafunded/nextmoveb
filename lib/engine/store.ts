@@ -50,7 +50,7 @@ export async function deferOverlappingScout(job: Job): Promise<boolean> {
   return true;
 }
 
-export type RoundJob = Pick<Job, "id" | "kind" | "payload" | "opportunity_id" | "status" | "result">;
+export type RoundJob = Pick<Job, "id" | "kind" | "payload" | "opportunity_id" | "status" | "result" | "attempts">;
 
 /** The worker replaces result on completion. Keep the shared plan on the
  * owning scout, guarded against writes from a previous claim. */
@@ -67,7 +67,7 @@ export async function saveDiscovery(job: Job, discovery: unknown): Promise<void>
 /** Include closed jobs so a second planner cannot buy a second batch on the same UTC date. */
 export async function listRoundJobs(night: string, auditOnly = false, auditRevision?: string): Promise<RoundJob[]> {
   const rows = must(
-    await db().from("nm_jobs").select("id, kind, payload, opportunity_id, status, result")
+    await db().from("nm_jobs").select("id, kind, payload, opportunity_id, status, result, attempts")
       .in("kind", ["scout", "dossier"]).eq("night", night).limit(500),
     "list research round",
   );
