@@ -60,6 +60,12 @@ export function IdeaBrief({
             {market.observation} <SourceLink source={lead.sources[0]} label={BRIEFS.terms} />
             <p className="mt-1 mb-0 text-[13px] text-tx2">{market.note}</p>
           </div>
+          {lead.test_plan && lead.why_it_pays ? (
+            <div className="@2xl:col-span-2">
+              <p className="cap mb-1">{BRIEFS.outside}</p>
+              {lead.why_it_pays}
+            </div>
+          ) : null}
           <div>
             <p className="cap mb-1">{BRIEFS.risk}</p>
             {lead.unknown}

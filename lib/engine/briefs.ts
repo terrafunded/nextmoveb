@@ -127,6 +127,10 @@ export function rankBriefs(rows: StoredBrief[], history: OpportunityBrief[], rea
           overlap(terms((r.concerns ?? []).join(" ")), skills)) /
         (1 + i / 10);
     }
+    // A buyer selecting or seeking outside help is stronger evidence
+    // than an advertised service. A listing alone never proves a sale.
+    if (lead.market_kind === "award") relevance += 0.44;
+    if (lead.market_kind === "request") relevance += 0.3;
     // Better evidence breaks near ties. A missing directory or a provider
     // who quotes privately can never disqualify a workable test.
     if (lead.first_buyer) relevance += 0.12;

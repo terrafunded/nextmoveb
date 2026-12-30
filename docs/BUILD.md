@@ -19,7 +19,10 @@ A provider that quotes privately can qualify. A forecast, proven access,
 a first sale or a particular lane is optional. Explicit limits and
 exclusions, pilot conflicts, false claims and duplicate work stay out.
 Compare the actual purchase and operating decision, allowing different
-offers that use some of the same skills.
+offers that use some of the same skills. One of the existing lookups
+starts with the buyer. A documented award or request moves an idea up in
+the ranking. A provider's offer can still qualify. The brief explains
+why hiring an outsider might make sense with an existing team.
 
 The first search returns a qualitative observation and a proposed
 `test_plan`. The page reader checks any separate `published_terms` and

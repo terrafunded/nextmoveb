@@ -158,6 +158,7 @@ const briefItem = obj("A specific business the member could test.", {
   pitch: str("Why the work could be enjoyable for this member and any important preference it bends."),
   client_pays_for: str("The specific output a buyer would order. Describe the proposed offer in one sentence."),
   you_get_paid: str("Proposed billing unit and when to charge. Leave the price open."),
+  why_it_pays: str("One plausible reason the buyer might hire an outsider even with internal staff and automation. Give a specific circumstance. Mark it as a possibility."),
   first_evidence: str("One fact the linked operator, purchasing notice or award actually shows. No amounts, conjecture or claims about personal earnings."),
   sources: { ...sources, minItems: 1, maxItems: 1, description: "The single best commercial page for that observation. Copy the exact URL from this search." },
   published_terms: nullableStr("Optional. One price with currency and billing unit shown for this exact work on that page. Otherwise null. All figures belong here only."),

@@ -487,6 +487,17 @@ test("a category, an unpriced offer or an unproven directory cannot veto a test 
   }
 });
 
+test("an independent buyer signal breaks ties without excluding direct commercial offers", () => {
+  const offer = sample("1", "Design an insert");
+  const notice = sample("2", "Sell placements");
+  const award = sample("3", "Print a catalog");
+  offer.candidate.lead.market_kind = "offer";
+  notice.candidate.lead.market_kind = "request";
+  award.candidate.lead.market_kind = "award";
+  assert.deepEqual(rankBriefs([offer, notice, award], [], []), ["3", "2", "1"]);
+  assert.ok(briefCard(offer.candidate));
+});
+
 function commercialExample() {
   const { candidate } = sample("1", "Sequence print runs");
   return {
@@ -497,6 +508,7 @@ function commercialExample() {
     published_terms: "$150 per catalog",
     price_check: "matched",
     source_checked_at: "pretend",
+    market_kind: "award",
   };
 }
 
@@ -505,7 +517,7 @@ test("search observations survive missing prices but cannot supply their own buy
   const original = commercialExample();
   const [idea] = marketIdeas({ leads: [original] });
   assert.ok(idea.lead.test_plan);
-  for (const key of ["price_check", "first_buyer", "source_checked_at"])
+  for (const key of ["price_check", "first_buyer", "source_checked_at", "market_kind"])
     assert.equal(idea.lead[key], undefined);
   assert.equal(idea.lead.test_plan.source, undefined);
   assert.equal(marketIdeas({ leads: [{ ...original, published_terms: null }] }).length, 1);
@@ -643,6 +655,7 @@ test("the next automatic job recovers after misses with real parsers, URL checks
           const allowed = ++reviews === 2;
           input = {
             source_matches: true,
+            market_kind: "offer",
             terms_match: false,
             public_path: false,
             buyer_identified: true,
@@ -727,6 +740,7 @@ test("the next automatic job recovers after misses with real parsers, URL checks
   assert.equal(writes.length, 1);
   const { candidate, card } = writes[0];
   assert.equal(candidate.lead.sources[0].title, "Actual page 2");
+  assert.equal(candidate.lead.market_kind, "offer");
   assert.equal(candidate.lead.lane, "contrast");
   assert.equal(candidate.lead.first_buyer, undefined);
   assert.equal(card.uncertain.access.state, "open");

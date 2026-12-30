@@ -158,6 +158,7 @@ function marketAssignment(
   turn: number,
   history: OpportunityBrief[],
   prior: Attempt[],
+  buyerFirst: boolean,
   target?: object,
 ) {
   const previous = prior
@@ -178,7 +179,11 @@ function marketAssignment(
       " You may choose a different category, customer or activity.",
     "Unverified starting points only. Follow the actual service in the results. " +
       JSON.stringify(target ?? anglesFor(lane, day, ((turn % 3) + 1) as 1 | 2 | 3)),
+    buyerFirst
+      ? "Start one search from a buyer's actual purchase, award or call for an outside provider. Look for a specific output that organizations already outsource. Use historical awards only to show purchases. Never present them as open work. If a buyer record is unavailable, a real commercial service page still qualifies."
+      : "Start with a provider selling the complete deliverable. Look for work buyers choose to outsource.",
     "Use short generic public search terms for services or products. Choose an actual provider's offer, funded buyer request or award. Prefer meaningful purchases a small operator could serve. A service with private pricing qualifies. Use an exact result URL. Skip stale or closing requests. Never send personal details.",
+    "Explain why a buyer might hire outside help even with their own staff or automation. Focus on the outcome sold. Do not carve an unpriced advisory step out of a larger service and imply it is a separate purchase.",
     "Keep the actual purchase in the linked example. Separate that observation from the role, test and billing you propose. Write first_evidence as one fact with NO figures. Only published_terms may include money or percentages. Use null if terms are not explicitly shown. No URLs outside sources.",
     "Name the buying role, the concrete deliverable, what you would decide weekly, a specific connection to an interest and the main uncertainty. For test_plan suggest where to look for one buyer and how to ask for a small paid trial with a concrete signal and stopping rule. Access will be investigated separately. Never assume a contact or an existing directory. Do not require known prices, lists of buyers, or proof of personal earnings.",
     "Avoid rewording a previous service. You may reuse skills for a different purchase. Keep each field short, at most 25 words. Call submit_briefs. Omit unsupported claims.",
@@ -259,14 +264,14 @@ export async function buildSupply(job: Job, budgetMs: number) {
     ? operationPair(job.night, turn).map((operation, i) => targets[i] ?? { operation })
     : [undefined];
 
-  const lookup = async (limit: number, target?: object) => {
+  const lookup = async (limit: number, target?: object, buyerFirst = false) => {
     if (!(await available()) || searches + limit > 4) return;
     const market = await runSession({
       ...shared,
       kind: "scout",
       economySearch: true,
       system,
-      user: marketAssignment(lane, shared.night, turn, existing, prior, target),
+      user: marketAssignment(lane, shared.night, turn, existing, prior, buyerFirst, target),
       tool: BRIEF_TOOL,
       maxSearches: limit,
       maxTokens: 12000,
@@ -301,7 +306,7 @@ export async function buildSupply(job: Job, budgetMs: number) {
       found.push(item);
     }
   };
-  for (const target of lookups) await lookup(target ? 1 : 2, target);
+  for (const [index, target] of lookups.entries()) await lookup(target ? 1 : 2, target, index === 0);
   if (!found.length && searches <= 2) {
     await lookup(1, { operation: operationPair(job.night, turn + 1)[0] });
   }
@@ -403,6 +408,7 @@ export async function buildSupply(job: Job, budgetMs: number) {
       continue;
     }
     candidate.lead.lane = review.lane;
+    candidate.lead.market_kind = review.marketKind;
     keepSupportedDetails(candidate, review.useRoute, review.useTerms);
     const card = briefCard(candidate);
     if (!card) continue;

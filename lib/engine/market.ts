@@ -20,6 +20,7 @@ export function marketIdeas(output: unknown) {
       // matches only from the public page reader.
       delete lead.first_buyer;
       delete lead.price_check;
+      delete lead.market_kind;
       delete lead.source_checked_at;
       const [page] = lead.sources;
       if (!page?.title || !isSourceUrl(page.url) || !lead.first_evidence || !lead.lane) return false;

@@ -117,6 +117,7 @@ test("daily briefs show the actual market observation and label both unverified 
       first_evidence: "A provider describes this work.",
       sources: [{ title: "Provider", url: "https://example.org/services" }],
       you_get_paid: "Bill for each job.",
+      why_it_pays: "A short peak could exceed team capacity.",
       published_terms: "$250 per job",
       price_check: "search",
     }),
@@ -135,6 +136,7 @@ test("daily briefs show the actual market observation and label both unverified 
   }
   for (const field of ["role", "test", "route", "signal"]) assert.ok(card.includes(example[field]));
   assert.ok(card.includes(o.lead.sources[0].url) && card.includes(o.lead.you_get_paid));
+  assert.ok(card.includes(BRIEFS.outside) && card.includes(o.lead.why_it_pays));
   o.lead.first_buyer = example;
   o.lead.price_check = "matched";
   const [updated, digest] = draw();

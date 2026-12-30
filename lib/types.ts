@@ -153,6 +153,8 @@ export const LeadSchema = lenient({
   acquisition: str.optional(),
   first_buyer: FirstBuyerSchema.optional().catch(undefined),
   test_plan: TestPlanSchema.optional().catch(undefined),
+  /** Independent classification of the public market signal. Used for ordering only. */
+  market_kind: z.enum(["award", "request", "offer"]).optional().catch(undefined),
   /** A price is separate from the qualitative market signal and can be removed independently. */
   published_terms: buyerLine.optional().catch(undefined),
   growth: str.optional(),
