@@ -147,7 +147,9 @@ function Feedback({
           maxLength={400}
           value={line}
           onChange={(event) => setLine(event.target.value)}
-          placeholder={pass ? "What would need to change?" : "What would you keep or change?"}
+          placeholder={pass ? picked.includes("Doesn't excite me")
+            ? "Which part of the work would you rather avoid?"
+            : "What would need to change?" : "Which part would you enjoy doing each week?"}
         />
       </label>
       <p className="sm">{copy.foot}</p>

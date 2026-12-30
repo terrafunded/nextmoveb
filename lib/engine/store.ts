@@ -71,7 +71,7 @@ export async function listRoundJobs(night: string, auditOnly = false, auditRevis
       .in("kind", ["scout", "dossier"]).eq("night", night).limit(500),
     "list research round",
   );
-  return ((rows ?? []) as unknown as RoundJob[]).filter(j => (j.payload.auditOnly === true) === auditOnly
+  return ((rows ?? []) as unknown as RoundJob[]).filter(j => !j.payload.supply && !j.payload.expand && (j.payload.auditOnly === true) === auditOnly
     && (!auditOnly || j.payload.auditRevision === auditRevision));
 }
 

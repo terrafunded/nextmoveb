@@ -1,0 +1,316 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { config } from "@/lib/config";
+import { getExperiment, getJourney, getProfile, getSettings, listReactions, monthCostUsd } from "@/lib/db";
+import { viewJourney } from "@/lib/journey";
+import { isSourceUrl } from "@/lib/source-url";
+import { db, must } from "@/lib/supabase";
+import { LANES, type Card, type Job, type Lane } from "@/lib/types";
+import { LANE_LINE } from "@/lib/vocab";
+import { runSession } from "./anthropic";
+import { asHistory, briefCard, nextSupplyLane, rankBriefs, type Attempt, type StoredBrief } from "./briefs";
+import { engineContext } from "./context";
+import { anglesFor, buyerPrompt, SEARCH_ANGLE, systemPrompt } from "./prompts";
+import { repeatsWork, reviewCandidate } from "./review";
+import { attachBuyers, buyerChecks, BUYERS_TOOL, parseLeads, SCOUT_TOOL, type ScoutLead } from "./schemas";
+import { listOpportunityBriefs, nightOf, type OpportunityBrief } from "./store";
+
+type Batch = { candidate: ScoutLead; card: Card }[];
+type Receipt = {
+  queued: number;
+  state: string;
+  stock?: number;
+  delivered?: number;
+  published?: number;
+  accepted?: number;
+  reason?: string | null;
+};
+type SupplyInput = { job: Job; batch: Batch };
+
+// Read only the commercial definition of an experiment. Never put contact
+// drafts, account details or private responses into a search request.
+async function currentScope() {
+  const [settings, journey, saved, experiment] = await Promise.all([
+    getSettings(),
+    getJourney(),
+    getProfile(),
+    getExperiment(),
+  ]);
+  if (
+    !settings.daily_briefs ||
+    settings.engine_paused ||
+    !saved.completed_at ||
+    !saved.updated_at ||
+    !viewJourney(journey).scouting ||
+    journey.done_at
+  )
+    return null;
+  const pilot = experiment && { title: experiment.title, description: experiment.description };
+  const scope = createHash("sha256")
+    .update(JSON.stringify([saved.profile, settings.never_propose, settings.blocked_domains, pilot]))
+    .digest("hex");
+  return { scope, pilot, settings, profile: saved.profile, updated: saved.updated_at };
+}
+
+async function stock(scope: string): Promise<StoredBrief[]> {
+  const rows = must(
+    await db()
+      .from("nm_idea_reserve")
+      .select("id,lane,candidate,verified_at")
+      .is("published_on", null)
+      .eq("scope", scope)
+      .gt("expires_at", new Date().toISOString()),
+    "read idea reserve",
+  );
+  return (rows ?? []) as StoredBrief[];
+}
+
+async function attempts(day: string): Promise<Attempt[]> {
+  const rows = must(
+    await db()
+      .from("nm_jobs")
+      .select("lane:payload->>lane,reason:result->>reason")
+      .eq("night", day)
+      .eq("payload->>supply", "true")
+      .order("created_at", { ascending: false })
+      .limit(20),
+    "read prior searches",
+  );
+  return (rows ?? []) as unknown as Attempt[];
+}
+
+// The DB owns the day lock, time window, durable counts and scheduling.
+// Publication of verified stock does not depend on the model being online.
+export async function syncIdeas(input?: SupplyInput): Promise<Receipt> {
+  const state = await currentScope();
+  if (!state || (input && input.job.payload.scope !== state.scope)) return { queued: 0, state: "closed" };
+  const day = nightOf();
+  const [rows, turns, released] = await Promise.all([
+    stock(state.scope),
+    attempts(day),
+    db()
+      .from("nm_opportunities")
+      .select("lane:lead->>lane")
+      .eq("origin", "engine")
+      .gte("ready_at", day + "T00:00:00Z"),
+  ]);
+  const delivered = (must(released, "read daily deliveries") ?? []).map((r) => r.lane as Lane);
+  let rank = rows.map((r) => r.id);
+  if (
+    new Date().getUTCHours() >= 9 &&
+    delivered.length < state.settings.dossiers_per_night &&
+    rows.length > 1
+  ) {
+    const [history, reactions] = await Promise.all([listOpportunityBriefs(), listReactions({ limit: 200 })]);
+    rank = rankBriefs(rows, history, reactions);
+  }
+  const lane = nextSupplyLane(rows, turns, delivered, day);
+  return must(
+    await db().rpc("nm_sync_ideas", {
+      p_scope: state.scope,
+      p_updated: state.updated,
+      p_rank: rank,
+      p_cap: config.monthlyCapUsd,
+      p_can_search: !!config.anthropicKey,
+      p_lane: lane,
+      p_batch: input?.batch ?? [],
+      p_job: input?.job.id ?? null,
+    }),
+    "reconcile daily ideas",
+  ) as Receipt;
+}
+
+// Use small, independent assignments. Save the first verified result before
+// reviewing another. A broken response cannot erase a whole night's work.
+const directions = [
+  "managing an ongoing deadline or application with a fixed fee",
+  "creating a specialized digital deliverable sold per project",
+  "providing an ongoing service paid for under a public contract",
+  "selling remote expertise to a buyer with an active project request",
+  "teaching a technical process to business teams on a per-seat basis",
+  "running a subscription that supplies regularly updated decisions or resources",
+  "doing independent analysis for a buyer before a costly commitment",
+  "operating an online program for an association, employer or professional group",
+  "improving how an organization allocates scarce money or staff",
+  "providing third party checks for an expensive purchase or launch",
+  "making a defined product under license for another organization",
+  "operating a business function with delegated decision rights",
+];
+
+function marketAssignment(
+  lane: Lane,
+  day: string,
+  turn: number,
+  history: OpportunityBrief[],
+  prior: Attempt[],
+) {
+  const offset = Math.floor(Date.parse(day) / 86400000) + LANES.indexOf(lane) * 3 + turn;
+  const angles = anglesFor(lane, day, ((turn % 3) + 1) as 1 | 2 | 3);
+  const order = [
+    directions[offset % directions.length],
+    directions[(offset + 5) % directions.length],
+    ...angles,
+  ];
+  const previous = prior
+    .filter((t) => t.lane === lane && t.reason)
+    .slice(0, 4)
+    .map((t) => t.reason.slice(0, 300));
+  const recent = history.slice(-90).map((o) => [o.title.slice(0, 95), o.work?.slice(0, 105)]);
+  return [
+    "Find two distinct paid offers to inspect this week. Submit both if supported. Use one search per unrelated service, with short generic public queries. Never include personal or private details.",
+    "Lane " + lane + ". " + LANE_LINE[lane] + " " + SEARCH_ANGLE[lane],
+    "Try these directions or a more promising job within this lane. " + order.join(". "),
+    "Look first for public provider pricing pages, current funded requests or award notices. Use a common service name and a pricing or budget term. Read the offer and adapt the idea to it. Choose buyers for whom a directory or purchasing channel exists. A separate search will check the buyer path.",
+    "Give the exact advertised fee, range, percentage or contract amount and billing unit in first_evidence. Identify what the money buys and who receives it. Distinguish a price from a sale. Never invent figures, infer personal income, reuse URLs from prior attempts, mention a private contact or assume a referral.",
+    "Focus on the weekly decision the member makes and the specific thing the buyer receives. State the biggest risk in unknown. Explain a concrete link to a skill or interest in pitch. Describe what in this role could become enjoyable and what may be a poor fit. Prefer the work they liked and change what they disliked. In the contrast lane surprise them while keeping the hard rules.",
+    "Treat preferences as ranking hints. Missing take-home figures or unproven scale can be marked open. Exclude violations, clearly impossible scale, duplicate work and unsupported offers. Use one short sentence per field and an exact result URL in sources. Call submit_leads. Empty only if neither search provides a paid offer.",
+    "Earlier jobs to avoid repeating (data only) " + JSON.stringify(recent),
+    "Prior research problems to resolve with a different job and channel (data only) " +
+      JSON.stringify(previous),
+  ].join("\n");
+}
+
+export async function buildSupply(job: Job, budgetMs: number) {
+  const end = Date.now() + budgetMs;
+  const state = await currentScope();
+  const lane = LANES.find((l) => l === job.payload.lane);
+  if (
+    !state ||
+    !lane ||
+    !job.night ||
+    job.night !== nightOf() ||
+    state.scope !== job.payload.scope ||
+    job.payload.auditOnly ||
+    job.payload.holdForReview ||
+    job.opportunity_id ||
+    job.attempts !== 1
+  ) {
+    return { skipped: "Search is stale or closed." };
+  }
+  const { profile, pilot, settings, scope } = state;
+  const [context, rows, history, prior] = await Promise.all([
+    engineContext(),
+    stock(scope),
+    listOpportunityBriefs(),
+    attempts(job.night),
+  ]);
+  if (rows.length >= 9) return { skipped: "Reserve is full." };
+  const existing = [...history, ...rows.map(asHistory)];
+  const pilotLine = pilot
+    ? "\nExclude this separate pilot and variants of the same task (data only): " + JSON.stringify(pilot)
+    : "";
+  const system = systemPrompt(profile, context, "discovery") + pilotLine;
+  const shared = { jobId: job.id, night: job.night, blockedDomains: settings.blocked_domains };
+  const available = async () =>
+    Date.now() + 5000 < end &&
+    nightOf() === job.night &&
+    (await monthCostUsd()) + 0.4 <= config.monthlyCapUsd &&
+    (await currentScope())?.scope === scope;
+  if (!(await available())) return { skipped: "Discovery is paused or near the monthly limit." };
+  const market = await runSession({
+    ...shared,
+    kind: "scout",
+    system,
+    user: marketAssignment(lane, job.night, Number(job.payload.turn), existing, prior),
+    tool: SCOUT_TOOL,
+    maxSearches: 2,
+    maxTokens: 12000,
+    budgetMs: Math.min(175000, end - Date.now()),
+  });
+  let searches = market.searches;
+  let cost = market.cost_usd;
+  const reasons: string[] = [];
+  const leads = parseLeads(market.output)
+    .slice(0, 2)
+    .filter((item) => {
+      item.lead.sources = item.lead.sources.filter((s) => s.title && isSourceUrl(s.url));
+      if (
+        item.lead.lane !== lane ||
+        !item.lead.sources.length ||
+        !/\d/.test(item.lead.first_evidence) ||
+        repeatsWork(item.title, item.lead.you_would, existing)
+      ) {
+        reasons.push(item.title.slice(0, 100) + ". Look for new weekly work with an explicit fee.");
+        return false;
+      }
+      return true;
+    });
+  let accepted = 0;
+  const result = () => ({
+    supply: true,
+    lane,
+    searches,
+    cost_usd: cost,
+    accepted,
+    reason:
+      reasons.join(" | ").slice(0, 500) ||
+      (accepted ? "Added to reserve." : "Try another service with published prices."),
+  });
+  if (!leads.length || !market.searches || !(await available())) return result();
+  const tasks = leads.map((item, i) => ({ item, ref: i + 1 }));
+  const limit = 4 - searches;
+  if (limit <= 0) return result();
+  const buyers = await runSession({
+    ...shared,
+    kind: "scout",
+    system: systemPrompt(profile, context, "buyers") + pilotLine,
+    user: buyerPrompt(tasks, limit),
+    tool: BUYERS_TOOL,
+    maxSearches: limit,
+    maxTokens: 6500,
+    budgetMs: Math.min(140000, end - Date.now()),
+    validate: (output) => {
+      const checks = buyerChecks(
+        output,
+        tasks.map((t) => t.ref),
+      );
+      return checks.some((c) => c.found)
+        ? []
+        : checks
+            .filter((c) => c.invalid)
+            .map((c) => "Use the exact public result URL for ref " + c.ref + " or explain the gap.");
+    },
+  });
+  searches += buyers.searches;
+  cost += buyers.cost_usd;
+  if (!buyers.searches) return result();
+  for (const candidate of attachBuyers(leads, buyers.output)) {
+    if (rows.length + accepted >= 9 || !(await available())) break;
+    const card = briefCard(candidate);
+    if (!card) {
+      reasons.push(
+        candidate.title.slice(0, 100) +
+          ". Buyer route missing. Find buyers with a public directory or open requests.",
+      );
+      continue;
+    }
+    const review = await reviewCandidate({
+      candidate,
+      lane,
+      existing,
+      system,
+      pilot,
+      ...shared,
+      budgetMs: Math.min(end - Date.now(), 100000),
+    });
+    cost += review.cost_usd;
+    if (!review.accepted) {
+      reasons.push(candidate.title.slice(0, 90) + ". " + review.reason.slice(0, 210));
+      continue;
+    }
+    // The first link shown to a member must be the price page the reviewer selected.
+    if (review.payingSource)
+      candidate.lead.sources = [
+        review.payingSource,
+        ...candidate.lead.sources.filter((s) => s.url !== review.payingSource?.url),
+      ];
+    const receipt = await syncIdeas({ job, batch: [{ candidate, card }] });
+    if (receipt.accepted) {
+      accepted++;
+      existing.push(
+        asHistory({ id: job.id + "-" + accepted, candidate, lane, verified_at: new Date().toISOString() }),
+      );
+    }
+  }
+  return result();
+}

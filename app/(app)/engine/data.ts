@@ -137,7 +137,7 @@ export function funnelOf(opportunities: EngineOpportunity[]): Funnel {
   const shown = opportunities.filter((o) => o.status !== "rejected");
   return {
     leads: shown.length,
-    dossiers: shown.filter((o) => o.ready_at).length,
+    dossiers: shown.filter((o) => o.ready_at && o.stage !== "lead").length,
     worked: shown.filter((o) => o.working_since).length,
     checks: shown.filter((o) => o.check_finished).length,
     market: shown.filter((o) => o.stage === "in_market" || o.stage === "paid").length,
@@ -231,6 +231,10 @@ export function lastRuns(
   }
   // A successful API call can still rule out the lead. Count a publication
   // only once, when the worker confirms it wrote the card.
+  for (const build of builds ?? []) {
+    if ("publishedFromReserve" in build && !nights.has(build.night)) nights.set(build.night,
+      {night:build.night,searches:0,leads:null,published:null,cost:0});
+  }
   if (builds) for (const run of nights.values()) {
     const rows = builds.filter(b => b.night === run.night);
     run.leads = new Set(rows.map(b => b.opportunity_id)).size;

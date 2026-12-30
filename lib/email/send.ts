@@ -6,6 +6,7 @@ export type OutgoingEmail = {
   subject: string;
   html: string;
   text: string;
+  idempotencyKey?: string;
 };
 
 /** Sends through Resend. Returns false, without throwing, when email is off or fails. */
@@ -17,6 +18,7 @@ export async function sendEmail(email: OutgoingEmail): Promise<boolean> {
       headers: {
         authorization: `Bearer ${config.resendKey}`,
         "content-type": "application/json",
+        ...(email.idempotencyKey ? { "Idempotency-Key": email.idempotencyKey } : {}),
       },
       body: JSON.stringify({
         from: config.emailFrom,

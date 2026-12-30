@@ -100,6 +100,7 @@ export function nextLanes(
 }
 
 export function scoutSlot(payload: Record<string, unknown>): ScoutSlot | null {
+  if (payload.supply === true) return null;
   const lane = asLane(payload.lane);
   return lane ? {
     lane, pass: payload.pass === 3 ? 3 : payload.pass === 2 ? 2 : 1,

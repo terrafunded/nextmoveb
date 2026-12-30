@@ -5,6 +5,7 @@ import {
   getJourney,
   getPortrait,
   getProfile,
+  getSettings,
   listOpenQuestions,
   listOpportunities,
   listReactions,
@@ -15,7 +16,7 @@ import { nextStepOf, type NextStep } from "@/lib/next-step";
 import { orderForReacting } from "@/lib/reacting-order";
 import { WORKING_LIMIT, type Journey, type Opportunity } from "@/lib/types";
 import { deliver, recipients } from "./notify";
-import { renderDailyEmail, type DailyThing } from "./templates";
+import { renderDailyEmail, renderIdeasEmail, type DailyThing } from "./templates";
 
 /**
  * The daily email: one thing, and the day of the 90. A card to react to while
@@ -163,11 +164,12 @@ export async function sendDailyEmail(options: { previewTo?: string } = {}): Prom
   try {
     if (!emailEnabled()) return { sent: 0, note: "Email is not connected." };
     const preview = Boolean(options.previewTo);
-    const [stored, { profile }, mark] = await Promise.all([getJourney(), getProfile(), getDailyMark()]);
+    const [stored, { profile }, mark, settings] = await Promise.all([getJourney(), getProfile(), getDailyMark(), getSettings()]);
     const journey =
       preview && !stored.started_at ? { ...stored, started_at: new Date().toISOString() } : stored;
     const view = viewJourney(journey);
-    if (!view.started) return { sent: 0, note: "The clock has not started." };
+    const digest = settings.daily_briefs && view.scouting;
+    if (!view.started && !digest) return { sent: 0, note: "The clock has not started." };
     if (view.phase === "done") return { sent: 0, note: "The 90 days are closed." };
     const today = new Date().toISOString().slice(0, 10);
     if (!preview) {
@@ -180,6 +182,17 @@ export async function sendDailyEmail(options: { previewTo?: string } = {}): Prom
     const to = options.previewTo ? [options.previewTo] : await recipients();
     if (to.length === 0) return { sent: 0, note: "Nobody is set to get email." };
 
+    if (digest && !settings.engine_paused) {
+      const ideas = (await listOpportunities(["ready"])).filter(o =>
+        o.origin === "engine" && !o.kept_at && o.ready_at?.startsWith(today)).slice(0,3);
+      if (ideas.length) {
+        const email = renderIdeasEmail(config.appUrl,ideas);
+        const sent = await deliver(to,email,preview ? undefined : today);
+        if (sent === to.length && !preview) await saveDailyMark({date:today,opportunity_id:ideas[0].id});
+        return {sent,note:sent === to.length ? email.subject : "Some deliveries failed."};
+      }
+    }
+    if (digest && !preview) return {sent:0,note:"No new ideas to review."};
     const picked = await pickThing(journey, view);
     if (!picked) return { sent: 0, note: "Nothing to send today." };
 
@@ -194,7 +207,7 @@ export async function sendDailyEmail(options: { previewTo?: string } = {}): Prom
       question: picked.question,
       thing: picked.thing,
     });
-    const sent = await deliver(to, email);
+    const sent = await deliver(to, email, preview ? undefined : today);
     if (sent > 0 && !preview) {
       await saveDailyMark({ date: today, opportunity_id: picked.opportunity_id });
     }

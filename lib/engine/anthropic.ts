@@ -286,13 +286,18 @@ export async function runSession(input: SessionInput): Promise<SessionResult> {
     const api = anthropic();
     for (;;) {
       await requireOpenJourney();
-      // The worker checks before the first request. The current session's
-      // consumption is not in the monthly ledger until the finally block.
-      if (requested) {
-        const [settings, spent] = await Promise.all([getSettings(), monthCostUsd()]);
+      // Reserve room for the next call, including search results and output.
+      // The current session hits the monthly ledger only in the finally block.
+      const settings = await getSettings();
+      if (requested || settings.daily_briefs) {
+        const spent = await monthCostUsd();
         if (settings.engine_paused) throw new SessionError("Research is paused.", "closed");
         const includingSession = Math.round((spent + costUsd(model, totals)) * 10000) / 10000;
-        if (includingSession >= config.monthlyCapUsd) {
+        const margin = settings.daily_briefs ? Math.max(0.40, costUsd(model, {
+          input: 80000, cacheRead: 0, cacheWrite: 0, output: maxTokens,
+          searches: Math.max(0, searchLimit - totals.searches),
+        })) : 0;
+        if (includingSession >= config.monthlyCapUsd || includingSession + margin > config.monthlyCapUsd) {
           throw new SessionError("The monthly budget is used up.", "closed");
         }
       }

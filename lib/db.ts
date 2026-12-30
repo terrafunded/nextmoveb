@@ -558,23 +558,33 @@ export async function listJobs(options: { statuses?: Job["status"][]; limit?: nu
 }
 
 /** First dossier jobs in regular rounds. Do not load private drafts or prompts. */
-export async function listResearchBuilds(sinceIso: string) {
+export async function listResearchBuilds(sinceIso: string, includeBriefs = false) {
   const rows = must(
     await db().from("nm_jobs").select("night, opportunity_id, outcome:result->>outcome")
       .eq("kind", "dossier").gte("night", sinceIso.slice(0, 10))
       .is("payload->>holdForReview", null).is("payload->>auditOnly", null)
-      .is("payload->>own", null).is("payload->>refresh", null)
+      .is("payload->>own", null).is("payload->>refresh", null).is("payload->>expand", null)
       .not("opportunity_id", "is", null).order("night", { ascending: false }).limit(500),
     "list research builds",
   );
-  return (rows ?? []) as unknown as { night: string; opportunity_id: string; outcome: string | null }[];
+  const builds = (rows ?? []) as unknown as { night: string; opportunity_id: string; outcome: string | null }[];
+  if (!includeBriefs) return builds;
+  const released = must(await db().from("nm_idea_reserve").select("published_on, opportunity_id")
+    .gte("published_on", sinceIso.slice(0, 10)), "list brief publications");
+  return [...builds, ...(released ?? []).map(row => ({
+    night: row.published_on as string, opportunity_id: row.opportunity_id as string, outcome: "ready", publishedFromReserve:true,
+  }))];
 }
 
 /**
  * Takes the oldest job that is due. The conditional update makes the claim safe
  * when two workers run at once: only one of them gets a row back.
  */
-export async function claimNextJob(): Promise<Job | null> {
+export async function claimNextJob(serial = false): Promise<Job | null> {
+  if (serial) {
+    const rows = must(await db().rpc("nm_claim_worker_job"), "claim single worker job");
+    return (rows?.[0] as Job | undefined) ?? null;
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     const candidate = must(
       await db()
@@ -831,6 +841,7 @@ export async function removeCoverImage(address: string): Promise<void> {
 // ---------- settings ----------
 
 export type Settings = {
+  daily_briefs: boolean;
   /** True stops all research until someone turns it back on. */
   engine_paused: boolean;
   /** Domains the engine never searches. */
@@ -941,6 +952,7 @@ export async function saveDailyMark(mark: DailyMark): Promise<void> {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  daily_briefs: false,
   engine_paused: false,
   blocked_domains: [],
   dossiers_per_night: 3,
@@ -980,4 +992,33 @@ export async function changeFinalists(
     await db().rpc("nm_change_finalists", { p_action: action, p_id: id, p_details: details }),
     "change finalists",
   );
+}
+
+export type DeliveryDay = {
+  day: string; target: number; delivered: number; stock: number; refilling: boolean;
+  state: string; reason: string | null; checked_at: string; attempts: number;
+};
+
+export async function getLastDelivery(): Promise<DeliveryDay | null> {
+  return must(await db().from("nm_delivery_days")
+    .select("day,target,delivered,stock,refilling,state,reason,checked_at,attempts")
+    .order("day",{ ascending:false }).limit(1).maybeSingle(), "read delivery receipt");
+}
+
+export async function requestExpansion(id: string) {
+  return must(await db().rpc("nm_expand_idea",{ p_id:id }),"request a full report") === true;
+}
+
+export async function finishExpansion(id: string, report: unknown) {
+  return must(await db().rpc("nm_finish_expansion",{ p_id:id,p_report:report }),"finish full report") === true;
+}
+
+export async function expansionState(id: string) {
+  const row = must(await db().from("nm_jobs").select("status, result, created_at")
+    .eq("kind","dossier").eq("opportunity_id",id).eq("payload->>expand","true")
+    .order("created_at",{ascending:false}).limit(1).maybeSingle(),"check full report");
+  if (row?.result?.outcome === "reject") return {status:"reject",reason:String(row.result.reason)};
+  if (row?.status === "running" || row?.status === "queued") return {status:"processing"};
+  if (row?.status === "failed" && Date.now()-Date.parse(row.created_at)<6*3600000) return {status:"failed"};
+  return {status:"available"};
 }

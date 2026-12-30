@@ -27,6 +27,7 @@ import {
 import { nextLanes } from "./round";
 import { listOpportunityBriefs, listRoundJobs, failedDossierBuilds, hasEngineNoteToday, nightOf } from "./store";
 import { kickWorker } from "./kick";
+import { syncIdeas } from "./supply";
 
 /**
  * Public surface of the research engine. Screens and server actions import
@@ -90,6 +91,8 @@ export async function startResearch(
   if (!stored.completed_at) {
     return { queued: 0, note: "Research starts when the profile is saved. Nothing was started." };
   }
+  // Publishing already verified ideas is free, even at the monthly limit.
+  const receipt = settings.daily_briefs && viewJourney(journeyData).scouting ? await syncIdeas() : null;
   if (!config.anthropicKey) {
     return { queued: 0, note: "The research key is not set. Nothing was started." };
   }
@@ -105,7 +108,7 @@ export async function startResearch(
   const journey = viewJourney(journeyData);
   let dossiers = 0;
   let questions = 0;
-  let scouts = 0;
+  let scouts = receipt?.queued ?? 0;
   let other = 0;
 
   // 0. The portrait, when the member reacted since it was written. And the plan
@@ -142,7 +145,7 @@ export async function startResearch(
 
   // 2. Each lane gets its own job, web search and independent review. The
   // queue key also protects against an overlapping manual run of this plan.
-  if (journey.scouting && waitingForMember < buffer) {
+  if (!settings.daily_briefs && journey.scouting && waitingForMember < buffer) {
     const [jobs, ideas] = await Promise.all([listRoundJobs(night), listOpportunityBriefs()]);
     for (const lane of nextLanes(jobs, ideas, settings.dossiers_per_night, buffer - waitingForMember, night)) {
       if (await enqueueScout(night, { lane, pass: 1 })) scouts++;
@@ -151,7 +154,7 @@ export async function startResearch(
 
   // 3. Open questions the web could answer, not searched today. With finalists,
   //    only theirs. With one picked, only that one's.
-  const active = shown.filter((o) =>
+  const active = shown.filter((o) => o.stage !== "lead").filter((o) =>
     journey.phase === "commit"
       ? o.id === journeyData.chosen_id
       : journey.phase === "test"
@@ -199,6 +202,10 @@ export async function startResearch(
     if (!journey.scouting && journey.started) {
       return { queued, note: "The search for new ideas is over. Nothing else to research right now." };
     }
+    if (receipt) {
+      return { queued, note: (receipt.delivered ?? 0) + " delivered today. " +
+        (receipt.reason ?? ((receipt.stock ?? 0) + " verified ideas in reserve.")) };
+    }
     if (journey.scouting && waitingForMember >= buffer) {
       return {
         queued,
@@ -244,7 +251,8 @@ export async function reactionsChanged(urgent = false): Promise<boolean> {
 }
 
 /** True while an opportunity has no name, or has no photograph and one can be made. */
-function needsCover(opportunity: { cover: { name: string; image: string | null } | null }): boolean {
+function needsCover(opportunity: { stage?: string; cover: { name: string; image: string | null } | null }): boolean {
+  if (opportunity.stage === "lead") return false;
   return !opportunity.cover?.name || (!opportunity.cover.image && imagesEnabled());
 }
 

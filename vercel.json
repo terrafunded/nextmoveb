@@ -15,7 +15,7 @@
     },
     {
       "path": "/api/cron/daily",
-      "schedule": "0 14 * * *"
+      "schedule": "0 14,15 * * *"
     }
   ]
 }

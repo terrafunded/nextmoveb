@@ -99,22 +99,22 @@ export const LANE_LINE: Record<Lane, string> = {
 export const HOW_REOPEN = "How this works";
 
 /** How the 90 days work, in four short points. The numbers come from the engine's own settings. */
-export function howItWorks(input: { perNight: number; pile: number; finalists: number; exploreDays: number }) {
+export function howItWorks(input: { daily?: boolean; perNight: number; pile: number; finalists: number; exploreDays: number }) {
   return {
     title: "How this works",
     dismiss: "Got it",
     reopen: "How this works",
-    email: "One email a day, with the one thing to look at.",
+    email: input.daily ? "With email enabled, you can also get a daily summary." : "One email a day, with the one thing to look at.",
     points: [
       {
         key: "one",
-        title: "One at a time",
-        text: "Tell us how you feel about each idea. You can like one part and still have doubts about the rest.",
+        title: input.daily ? "Compare the ideas" : "One at a time",
+        text: input.daily ? "Save an idea to get a full report. Tell us which part you liked or what put you off." : "Tell us how you feel about each idea. You can like one part and still have doubts about the rest.",
       },
       {
         key: "night",
-        title: `Up to ${input.perNight} new ones a night`,
-        text: `Three searches explore your advantages, strengths and unfamiliar opportunities. Each idea gets a separate review. Research pauses when ${input.pile} are waiting.`,
+        title: input.daily ? "Fresh ideas each morning" : `Up to ${input.perNight} new ones a night`,
+        text: input.daily ? `We aim for ${Math.min(3,input.perNight)} verified ideas a day across three kinds of work. Unread ideas stay on the list without stopping new ones.` : `Three searches explore your advantages, strengths and unfamiliar opportunities. Each idea gets a separate review. Research pauses when ${input.pile} are waiting.`,
       },
       {
         key: "learn",
@@ -509,4 +509,19 @@ export const OUTLOOK_LABELS = {
   year_1: "Year 1",
   year_3: "Year 3",
   year_5: "Year 5",
+} as const;
+
+export const BRIEFS = {
+  title: "Daily ideas",
+  intro: "Save an idea to start its full report, or open the brief to investigate first.",
+  work: "Your part", fit: "Why it might suit you", evidence: "Market evidence",
+  risk: "Biggest unknown", test: "A first test", buyer: "Who could pay",
+  more: "Open brief", request: "Research this idea", route: "Find a buyer", terms: "Check the source",
+  newDay: "Today’s ideas", archive: "Earlier ideas",
+  checking: "Research is queued or in progress. Your brief stays available here.",
+  failed: "Research could not finish. You can try again in six hours.",
+  limits: "A published price is not a sale or a take-home estimate.",
+  saved: "Full report requested",
+  declined: "The full review found a problem",
+  preview: "First look",
 } as const;

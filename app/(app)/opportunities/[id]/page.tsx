@@ -10,6 +10,8 @@ import {
   NotesPanel,
   QuestionsPanel,
 } from "@/components/dossier/panels";
+import { IdeaBrief } from "@/components/opportunity/brief";
+import { SetAsideControl } from "@/components/dossier/controls";
 import { SaidPanel } from "@/components/journey/said";
 import { LocalTime } from "@/components/local-time";
 import {
@@ -33,6 +35,7 @@ import { requireMember } from "@/lib/auth";
 import { hasOwnName, nameOf } from "@/lib/cover";
 import {
   countOpportunities,
+  expansionState,
   getJourney,
   getOpportunity,
   getProfile,
@@ -78,6 +81,19 @@ export default async function DossierPage({ params }: { params: Promise<{ id: st
 
   const backToWorking = opportunity.status === "working";
   const setAside = opportunity.status === "set_aside";
+  if (opportunity.stage === "lead" && opportunity.origin === "engine" && opportunity.ready_at) {
+    const research = await expansionState(id);
+    return (
+      <div className="page">
+        <Link href="/opportunities#next" className="flex items-center gap-2 text-sm font-semibold">
+          <ArrowLeft size={16} aria-hidden /> Back to Opportunities
+        </Link>
+        <IdeaBrief o={opportunity} detail={view.phase==="done" ? {status:"closed"} : research} />
+        {opportunity.kept_at ? <SetAsideControl id={id} label="Set aside" /> : null}
+        <SaidPanel opportunity={opportunity} reactions={reactions} />
+      </div>
+    );
+  }
   const { dossier, card } = opportunity;
   const goal = stored.completed_at ? stored.profile.annual_income_goal : null;
 

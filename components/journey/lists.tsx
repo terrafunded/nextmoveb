@@ -136,7 +136,7 @@ export function KeptList({
                 <Why reactions={reactions} id={o.id} />
               </div>
               <div className="flex flex-wrap items-start gap-2">
-                <form action={workOnAction}>
+                {o.stage === "lead" ? <Link href={"/opportunities/"+o.id} className="btn bs">View research</Link> : <form action={workOnAction}>
                   <input type="hidden" name="id" value={o.id} />
                   <input type="hidden" name="next" value="/opportunities" />
                   <SubmitButton
@@ -147,7 +147,7 @@ export function KeptList({
                   >
                     {ACTIONS.work}
                   </SubmitButton>
-                </form>
+                </form>}
                 <SetAsideControl id={o.id} label="Drop it" />
               </div>
             </li>

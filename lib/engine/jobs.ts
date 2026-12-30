@@ -1,6 +1,7 @@
 import "server-only";
 import {
   addEvent,
+  finishExpansion,
   applyWebResult,
   countReactions,
   getJourney,
@@ -32,6 +33,7 @@ import { STOP_RULE_NIGHTS, stopRuleText } from "@/lib/vocab";
 import { runSession, urlsIn } from "./anthropic";
 import { engineContext, learningSnapshot } from "./context";
 import { runScout, retryLane } from "./scout";
+import { buildSupply } from "./supply";
 import { scoutSlot } from "./round";
 import { repeatsWork } from "./review";
 import { previewLead, withPreviewLeads } from "./preview";
@@ -121,7 +123,9 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     ? toOpportunity({ ...staged, id: job.id, status: "researching", origin: "engine" })
     : job.opportunity_id ? await getOpportunity(job.opportunity_id) : null;
   if (!opportunity) return { skipped: "The opportunity no longer exists." };
-  if (opportunity.status !== "researching") {
+  const expanding = job.payload.expand === true && !staged && opportunity.origin === "engine"
+    && opportunity.status === "ready" && opportunity.stage === "lead" && !!opportunity.ready_at;
+  if (!expanding && opportunity.status !== "researching") {
     return { skipped: `Its dossier is already built (status ${opportunity.status}).` };
   }
   const [{ profile }, settings] = await Promise.all([getProfile(), getSettings()]);
@@ -152,6 +156,7 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
         return parsed.reject_reason ? [] : ["reject_reason is empty. Say why in one sentence."];
       }
       const problems = dossierProblems(parsed, { needsQuestions: true, profile });
+      if (expanding && parsed.questions.length < 3) problems.push("Include at least three open questions.");
       if (own && (!parsed.title || !parsed.mechanism)) {
         problems.push("title and mechanism are required for a lead the member typed in.");
       }
@@ -193,6 +198,10 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
       parsed.reject_reason ||
       (lostRoute ? "The dossier did not establish a usable route to a first buyer." : "") ||
       "The research did not hold up.";
+    if (expanding) {
+      await finishExpansion(opportunity.id, {outcome:"reject",reason});
+      return {outcome:"reject",reason,...usage};
+    }
     if (!staged) await updateOpportunity(opportunity.id, {
       status: "rejected",
       rejected_reason: reason,
@@ -203,6 +212,13 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
     return { outcome: "reject", reason, retry, broke_rule: breaks.length > 0, ...usage };
   }
 
+  if (expanding) {
+    if (parsed.questions.length < 3) throw new Error("Incomplete investigation questions.");
+    const saved = await finishExpansion(opportunity.id, parsed);
+    if (!saved) return {skipped:"The member moved this idea during research.",...usage};
+    try { await enqueueCover(opportunity.id); } catch { /* The nightly cover check will retry. */ }
+    return {outcome:"expanded",questions:parsed.questions.length,...usage};
+  }
   // Reviewed batches stay in the private job queue, including questions and
   // contact drafts. Do not publish or notify while the set is incomplete.
   if (staged) return { outcome: "review", draft: parsed, removed_urls: session.blanked_urls, ...usage };
@@ -739,7 +755,7 @@ export async function runJob(job: Job, budgetMs: number): Promise<JobResult> {
   if ((await getJourney()).done_at) return { skipped: "The 90 days are closed." };
   switch (job.kind) {
     case "scout":
-      return runScout(job, budgetMs);
+      return job.payload.supply === true ? buildSupply(job, budgetMs) : runScout(job, budgetMs);
     case "dossier":
       return job.payload.refresh === true
         ? runDossierRefresh(job, budgetMs)

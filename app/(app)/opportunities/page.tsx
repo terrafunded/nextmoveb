@@ -38,7 +38,7 @@ import { EXTEND_BY_DAYS, WAITING_PILE, viewJourney } from "@/lib/journey";
 import { orderForReacting } from "@/lib/reacting-order";
 import { buildThreads } from "@/lib/threads";
 import { WORKING_LIMIT } from "@/lib/types";
-import { HOW_REOPEN, JOURNEY, LANE_LABEL, NAV } from "@/lib/vocab";
+import { BRIEFS, HOW_REOPEN, JOURNEY, LANE_LABEL, NAV } from "@/lib/vocab";
 
 export const metadata = { title: "Opportunities" };
 
@@ -114,9 +114,17 @@ export default async function OpportunitiesPage({
   // An email opens the matching form. The member still has to submit it.
   const asked = params.card ? waiting.find((o) => o.id === params.card) : undefined;
   const say = reactionChoice(params.say);
-  const queue = asked ? [asked, ...waiting.filter((o) => o.id !== asked.id)] : waiting;
+  const daily = settings.daily_briefs && view.scouting;
+  const today = new Date().toISOString().slice(0, 10);
+  const fresh = daily ? waiting.filter(o => o.origin === "engine" && o.ready_at?.startsWith(today)) : [];
+  const ordered = daily ? [...fresh, ...waiting.filter(o => !fresh.includes(o))
+    .sort((a,b) => time(b.ready_at) - time(a.ready_at))] : waiting;
+  const queue = asked ? [asked, ...ordered.filter((o) => o.id !== asked.id)] : ordered;
   const showAll = params.all === "1";
-  const shown = showAll ? queue : queue.slice(0, 1);
+  const batch = daily && fresh.length > 0 && (!asked || fresh.includes(asked));
+  const size = batch ? fresh.length : daily ? 3 : 1;
+  const shown = showAll ? queue : queue.slice(0, size);
+  const compact = daily && shown.length > 1 && shown.every(o => o.stage === "lead" && o.origin === "engine");
 
   // The note goes on every card after the first one with the same mechanism.
   const seenMechanisms = new Set<string>();
@@ -194,17 +202,18 @@ export default async function OpportunitiesPage({
           ) : cards.length > 0 ? (
             <>
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <h1 className="h3 num">{JOURNEY.review(queue.length)}</h1>
-                {queue.length > 1 ? (
+                <h1 className="h3 num">{!showAll && batch ? BRIEFS.newDay : JOURNEY.review(queue.length)}</h1>
+                {queue.length > size ? (
                   <Link
                     href={showAll ? "/opportunities#next" : "/opportunities?all=1#next"}
                     className="text-[13px] font-semibold"
                   >
-                    {showAll ? "One at a time" : `See all ${queue.length}`}
+                    {showAll ? daily ? BRIEFS.title : "One at a time" : `See all ${queue.length}`}
                   </Link>
                 ) : null}
               </div>
-              <div className="flex flex-col gap-6">
+              {daily && shown.some(o => o.stage === "lead") ? <p className="sm">{BRIEFS.intro}</p> : null}
+              <div className={compact ? "grid gap-4 lg:grid-cols-2 xl:grid-cols-3" : "flex flex-col gap-6"}>
                 {cards.map(({ opportunity, sameMechanism }, i) => (
                   <OpportunityCard
                     key={opportunity.id}
@@ -242,8 +251,7 @@ export default async function OpportunitiesPage({
             </Empty>
           ) : searching ? (
             <Empty title="The engine is looking now">
-              The first leads appear in a few minutes. Each one shows up here when its dossier is
-              ready. You can close this page and come back later.
+              Ideas appear here once they pass the review. You can close this page and come back later.
             </Empty>
           ) : (
             <Empty title="Nothing ready yet">
@@ -320,8 +328,7 @@ export default async function OpportunitiesPage({
             ))}
           </ul>
           <p className="sm">
-            Each one shows up when its dossier is ready. The engine keeps a few waiting for you and
-            looks for more as you react.
+            Each one shows up when its dossier is ready.
           </p>
         </section>
       ) : null}
@@ -379,6 +386,7 @@ export default async function OpportunitiesPage({
       {exploring && profileSaved ? (
         showHow ? (
           <HowItWorks
+            daily={daily}
             perNight={settings.dossiers_per_night}
             pile={WAITING_PILE}
             exploreDays={view.exploreDays}

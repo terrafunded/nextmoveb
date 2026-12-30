@@ -1,5 +1,28 @@
 # Next Move B · how it is built
 
+## Daily ideas (migration 009)
+
+When `daily_briefs` is enabled the publication and waiting rules here
+supersede the older scout and waiting-pile rules below. While exploration
+is open, including before day one, the worker and planner reconcile the
+actual UTC releases every five minutes. The three slots open at 09:00 UTC,
+one per lane. At noon a different verified lane may fill a gap. Earlier
+unread ideas stay on the list. Explicit pauses and the journey gates still
+apply. The Engine page shows the last check, published count and reserve.
+A missing delivery after noon creates one engine note for that day.
+
+Discovery searches for prices and a buyer route separately, then reviews
+each candidate. A seven-day private reserve refills from below six towards
+nine, within the existing monthly cap and a paced discovery allowance.
+Profile and exclusion changes invalidate private drafts. Reactions affect
+ranking. Saving a brief or requesting research queues a single full report
+that upgrades the same opportunity in place. A rejected report keeps the
+brief and explains why. A daily summary is opt-in. The second cron call is
+a retry for missing mail and uses the same per-recipient idempotency key.
+
+Run `tests/daily.sql` in a disposable database after all migrations. It
+simulates three mornings and a worker interruption without any paid calls.
+
 ## What it does
 
 The member wants to clear a yearly figure consistently, with a business that

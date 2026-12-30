@@ -880,3 +880,24 @@ export function renderDailyEmail(input: DailyInput): RenderedEmail {
   text.push("", "----------", "", footerText(appUrl));
   return { subject, html: shell({ title: subject, preheader, rows }), text: text.join("\n") };
 }
+
+
+/** Verified releases only. Works before the 90 day clock starts. */
+export function renderIdeasEmail(appUrl: string, ideas: Opportunity[]): RenderedEmail {
+  const subject = ideas.length === 1 ? "One new idea today" : ideas.length + " new ideas today";
+  const preheader = "Compare the work and who pays. Save an idea to request its full report.";
+  const url = appUrl + "/opportunities#next";
+  const rows = [wordmark(appUrl), heading(subject, preheader)];
+  const text = [subject, preheader];
+  for (const o of ideas) {
+    const href = appUrl + "/opportunities/" + o.id;
+    const work = o.lead.you_would || o.card?.you_would || "";
+    const price = o.lead.first_evidence || o.lead.you_get_paid || "";
+    rows.push(box({bg:C.soft,border:C.line,html:link(o.title,href) +
+      '<p style="line-height:1.5;">' + esc(work) + '</p><p>' + esc(price) + '</p>'}));
+    text.push("",o.title,work,price,href);
+  }
+  rows.push(button("Compare ideas",url),footer(appUrl));
+  text.push("",url,"",footerText(appUrl));
+  return {subject, html:shell({title:subject,preheader,rows}), text:text.join("\n")};
+}

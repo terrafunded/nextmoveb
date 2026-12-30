@@ -40,7 +40,7 @@ function setup() {
     "@/lib/db": db,
     "next/cache": { revalidatePath: (...args) => state.refreshes.push(args) },
     "next/navigation": { redirect: () => { throw Error("Unexpected navigation"); } },
-    "next/server": {},
+    "next/server": {after: () => { state.woken = true; }},
     "next/headers": {},
   });
   state.save = local("@/app/(app)/actions").reactAction;
@@ -51,10 +51,12 @@ function setup() {
 test("a rating stores its exact meaning and both sides in a single transition", async () => {
   const s = setup();
   for (const kind of INTERESTS) {
+    s.woken = false;
     const reasons = kind === "pass" ? ["Hard to stand out"] : ["Building systems"];
     const concerns = kind === "pass" ? [] : ["Too much cold outreach"];
     const value = await s.save(form(kind, { reasons, concerns, line: "  Try another setting  " }));
     assert.equal(value, "saved");
+    assert.equal(s.woken,kind !== "pass");
     const item = s.captures.at(-1);
     assert.equal(item.action, kind === "pass" ? "pass" : "keep");
     assert.equal(item.details.interest, kind);

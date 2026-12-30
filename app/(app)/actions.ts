@@ -14,6 +14,7 @@ import {
   getOpportunity,
   getQuestion,
   invalidatePortrait,
+  requestExpansion,
   updateNote,
   updateOpportunity,
 } from "@/lib/db";
@@ -72,8 +73,8 @@ function reasonsOf(formData: FormData): string[] {
  * before the page renders, so the page can say it is being written; starting the
  * worker waits until the response is out.
  */
-async function learnFromIt(urgent = false): Promise<void> {
-  if (await reactionsChanged(urgent)) after(() => kickWorker());
+async function learnFromIt(urgent = false, wake = false): Promise<void> {
+  if ((await reactionsChanged(urgent)) || wake) after(() => kickWorker());
 }
 
 /** Keep the list decision separate from how strongly the member feels about it. */
@@ -96,17 +97,28 @@ export async function reactAction(formData: FormData): Promise<"invalid" | "stal
   } catch {
     return "failed";
   }
-  await learnFromIt();
+  await learnFromIt(false, interest !== "pass");
   // Only a dossier redirects. A reaction on the home page stays in the queue.
   revalidatePath("/", "layout");
   if (formData.has("next")) redirect(interest === "pass" ? "/opportunities" : `/opportunities/${id}`);
   return "saved";
 }
 
+/** The normal keep transition queues this atomically. This also allows
+ * asking for research before a decision about the idea. */
+export async function expandIdeaAction(formData: FormData): Promise<void> {
+  await requireMember();
+  const id = text(formData,"id");
+  if (await requestExpansion(id)) after(() => kickWorker());
+  revalidatePath("/", "layout");
+  redirect("/opportunities/" + id);
+}
+
 /** "Make it a finalist". Up to three at a time. Fields: line (optional, why this one). */
 export async function workOnAction(formData: FormData): Promise<void> {
   const member = await requireMember();
   const opportunity = await load(formData);
+  if (opportunity.stage === "lead") return redirect("/opportunities/" + opportunity.id);
   const result = await changeFinalists("finalist", opportunity.id, {
     line: text(formData, "line").slice(0, 400),
     day: await today(),
@@ -171,6 +183,7 @@ export async function noteOnAction(formData: FormData): Promise<void> {
 /** "Start a commercial check". Starts working on it first when needed. */
 export async function startCheckAction(formData: FormData): Promise<void> {
   const opportunity = await load(formData);
+  if (opportunity.stage === "lead") return redirect("/opportunities/" + opportunity.id);
   const result = await changeFinalists("check", opportunity.id);
   if (result === "full") redirect("/working?limit=1");
   if (result !== "ok") return done(formData, "/opportunities");
@@ -261,6 +274,7 @@ export async function markContactSentAction(formData: FormData): Promise<void> {
 /** The member answers an open question. Fields: question_id, answer. */
 export async function answerQuestionAction(formData: FormData): Promise<void> {
   const opportunity = await load(formData);
+  if (opportunity.stage === "lead") return done(formData);
   const question = await getQuestion(text(formData, "question_id"));
   const answer = text(formData, "answer").slice(0, 2000);
   if (!question || question.opportunity_id !== opportunity.id || !answer) return done(formData);
@@ -275,7 +289,7 @@ export async function iKnowThisAction(formData: FormData): Promise<void> {
   const member = await requireMember();
   const opportunity = await load(formData);
   const body = text(formData, "body").slice(0, 4000);
-  if (!body) return done(formData);
+  if (!body || opportunity.stage === "lead") return done(formData);
   await addNote({ opportunity_id: opportunity.id, body, kind: "knowledge", author_id: member.id });
   await requestDossier(opportunity.id, { refresh: true });
   await kickWorker();

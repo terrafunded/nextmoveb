@@ -11,12 +11,14 @@ const ICON = { one: Layers, night: Moon, learn: Lightbulb, clock: Flag } as cons
  * told how it works. It folds away with "Got it" and a link brings it back.
  */
 export function HowItWorks({
+  daily,
   perNight,
   pile,
   exploreDays,
   emailOn,
 }: {
   /** New opportunities the engine may research in one night. */
+  daily?: boolean;
   perNight: number;
   /** How many may wait for a reaction before the engine stops. */
   pile: number;
@@ -24,7 +26,7 @@ export function HowItWorks({
   exploreDays: number;
   emailOn: boolean;
 }) {
-  const how = howItWorks({ perNight, pile, finalists: WORKING_LIMIT, exploreDays });
+  const how = howItWorks({ daily, perNight, pile, finalists: WORKING_LIMIT, exploreDays });
   return (
     <section id="how" className="@container scroll-mt-20 rounded-[20px] border border-line bg-s1 px-5 py-5 @3xl:px-9" aria-label={how.title}>
       <div className="flex items-center justify-between gap-4">

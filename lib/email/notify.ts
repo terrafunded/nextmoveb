@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { listMembers } from "@/lib/auth";
 import { config, emailEnabled } from "@/lib/config";
 import {
@@ -45,10 +46,12 @@ export async function recipients(): Promise<string[]> {
 }
 
 /** One message per person, so nobody sees the other addresses. Returns how many went out. */
-export async function deliver(to: string[], email: RenderedEmail): Promise<number> {
+export async function deliver(to: string[], email: RenderedEmail, day?: string): Promise<number> {
   const results = await Promise.all(
     to.map((address) =>
-      sendEmail({ to: address, subject: email.subject, html: email.html, text: email.text }),
+      sendEmail({ to: address, subject: email.subject, html: email.html, text: email.text,
+        idempotencyKey: day ? "daily-" + day + "-" + createHash("sha256").update(address.toLowerCase()).digest("hex") : undefined,
+      }),
     ),
   );
   return results.filter(Boolean).length;

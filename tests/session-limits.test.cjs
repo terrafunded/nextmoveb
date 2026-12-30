@@ -34,7 +34,7 @@ function setup(turns, state = {}) {
     "@/lib/config": { config: { model: "claude-sonnet-5-5", anthropicKey: "test", monthlyCapUsd: 1 } },
     "@/lib/db": {
       getJourney: () => ({ done_at: null }),
-      getSettings: () => ({ engine_paused: state.paused ?? false }),
+      getSettings: () => ({ daily_briefs: state.daily, engine_paused: state.paused ?? false }),
       monthCostUsd: () => state.spent ?? 0,
       recordUsage: (entry) => ledger.push(entry),
     },
@@ -223,4 +223,11 @@ test("a truncated discovery falls back without buying an entire second plan", as
   assert.equal(allowance(calls[0]), 0);
   assert.equal(ledger.length, 1);
   assert.equal(ledger[0].ok, false);
+});
+
+
+test("daily mode checks monthly headroom before buying the first request",async()=>{
+  const {run,calls}=setup([submit()],{daily:true,spent:0.90});
+  await assert.rejects(run("scout"),{failure:"closed",message:/budget/});
+  assert.equal(calls.length,0);
 });

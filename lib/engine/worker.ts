@@ -8,6 +8,7 @@ import { recoverEmptyRound, retryLane } from "./scout";
 import { scoutSlot } from "./round";
 import { countDueJobs, deferOverlappingScout, peekNextJob, workerIsBusy } from "./store";
 import { kickWorker } from "./kick";
+import { syncIdeas } from "./supply";
 
 /**
  * Takes jobs from the queue, one at a time, for as long as one invocation allows.
@@ -39,7 +40,7 @@ async function stopReason(): Promise<string | null> {
   if (journey.done_at) return "The 90 days are closed.";
   if (settings.engine_paused) return "Research is paused.";
   const spent = await monthCostUsd();
-  if (spent >= config.monthlyCapUsd) return "The monthly budget is used up.";
+  if (spent >= config.monthlyCapUsd || (settings.daily_briefs && spent + 0.40 > config.monthlyCapUsd)) return "The monthly budget is used up.";
   return null;
 }
 
@@ -49,6 +50,15 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
 
   // Both windows are longer than the longest session, so a slow job is not mistaken for a dead one.
   await releaseStuckJobs(14);
+  const daily = (await getSettings()).daily_briefs;
+  // A separate recurring heartbeat repairs a missed planner, including
+  // when paid research is blocked or an investigation is still running.
+  async function checkDelivery() {
+    if (!daily) return;
+    try { await syncIdeas(); }
+    catch (error) { console.error("engine: daily delivery check failed",error instanceof Error ? error.message : error); }
+  }
+  await checkDelivery();
   if (await workerIsBusy(10)) {
     summary.stopped = "Another worker is running a job.";
     return summary;
@@ -81,7 +91,7 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
       summary.stopped = "Out of time for another job in this run.";
       break;
     }
-    const job = await claimNextJob();
+    const job = await claimNextJob(daily);
     if (!job) {
       summary.stopped = "The queue is empty.";
       break;
@@ -109,7 +119,7 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
       const failure = error instanceof SessionError ? error.failure : "fatal";
       // A lane gets one replacement across both research and review errors.
       // Keep the existing transport retries for long dossiers and other work.
-      const laneSearch = job.kind === "scout" && scoutSlot(job.payload);
+      const laneSearch = job.kind === "scout" && (job.payload.supply === true || scoutSlot(job.payload));
       const recoverable = failure === "transient" || failure === "not_ready" || failure === "timeout";
       const retry = !laneSearch && recoverable &&
         job.attempts < (failure === "transient" ? MAX_ATTEMPTS : MAX_ATTEMPTS_COSTLY);
@@ -129,8 +139,9 @@ export async function runWorker(startedAt = Date.now()): Promise<WorkerSummary> 
       summary.ran.push({ id: job.id, kind: job.kind, ok: false, note: message.slice(0, 300) });
     }
 
+    if (job.payload?.supply === true) await checkDelivery();
     try {
-      if (job.payload?.holdForReview !== true && job.payload?.auditOnly !== true) await sendPendingEmails();
+      if (job.payload?.supply !== true && job.payload?.holdForReview !== true && job.payload?.auditOnly !== true) await sendPendingEmails();
     } catch (error) {
       console.error("engine: email failed", error instanceof Error ? error.message : error);
     }

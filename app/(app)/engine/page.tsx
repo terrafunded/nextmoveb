@@ -10,6 +10,7 @@ import {
   countReactions,
   getEngineGlance,
   getJourney,
+  getLastDelivery,
   getProfile,
   getSettings,
   listJobs,
@@ -265,7 +266,7 @@ export default async function EnginePage() {
       total: 0,
     }),
     safe("usage", () => listUsageSince(daysAgoIso(30)), []),
-    safe("research builds", () => listResearchBuilds(daysAgoIso(30)), null),
+    safe("research builds", () => listResearchBuilds(daysAgoIso(30), true), null),
     safe("open questions", listOpenQuestions, []),
     safe("moved questions", () => countMovedOffWeb(daysAgoIso(7)), 0),
     readBudget(),
@@ -284,6 +285,8 @@ export default async function EnginePage() {
       ])
     : [[] as Job[], [] as Member[], [] as Opportunity[]];
 
+  const delivery = settings.daily_briefs ? await safe("delivery",getLastDelivery,null) : null;
+  const daily = settings.daily_briefs && view.scouting;
   const funnel = funnelOf(opportunities);
   const lanes = lanesOf(opportunities);
   const mechanisms = mechanismsOf(opportunities);
@@ -310,7 +313,7 @@ export default async function EnginePage() {
   ) : paused ? (
     "Research is paused. Nothing runs until you resume it."
   ) : capReached ? (
-    "This month's budget is used up. Research starts again next month."
+    daily ? "Paid research is on hold. Verified ideas in reserve can still be delivered." : "This month's budget is used up. Research starts again next month."
   ) : glance.state === "working" ? (
     "A round is running now."
   ) : view.phase === "test" ? (
@@ -320,6 +323,7 @@ export default async function EnginePage() {
   ) : view.phase === "explore" && !view.scouting ? (
     `The search for new ideas ended on day ${view.exploreDays}. It starts again only if you keep looking.`
   ) : (
+    daily ? "It checks delivery every five minutes. Saving an idea starts its full report." :
     "It runs every night. It keeps a few opportunities waiting for your reaction and looks for more as you react."
   );
 
@@ -365,13 +369,27 @@ export default async function EnginePage() {
           value={
             glance.last_run_at ? <LocalTime iso={glance.last_run_at} mode="relative" /> : "Not yet"
           }
-          sub={closed ? "Research has stopped." : "It runs every night. An opportunity shows up when its dossier is ready."}
+          sub={closed ? "Research has stopped." : daily ? "Daily publication starts at 09:00 UTC." : "It runs every night. An opportunity shows up when its dossier is ready."}
         />
       </div>
 
+      {daily && isAdmin ? (
+        <Section title="Daily ideas" sub="Verified ideas stay private until publication. Below six, the engine works towards nine within the budget.">
+          {delivery ? (
+            <div className="flex flex-col gap-2">
+              <p className="num font-semibold">
+                {delivery.day} UTC · {delivery.delivered} of {delivery.target} published · {delivery.stock} in reserve
+              </p>
+              <p className="sm">Last checked <LocalTime iso={delivery.checked_at} mode="relative" /> · {delivery.attempts} searches scheduled</p>
+              {delivery.state === "short" ? <p role="alert">Some ideas are missing. Delivery checks continue today.</p> : null}
+              {delivery.reason ? <p className="sm">{delivery.reason}</p> : null}
+            </div>
+          ) : <p className="sm">Waiting for the first delivery check.</p>}
+        </Section>
+      ) : null}
       <Section
         title="Where the leads come from"
-        sub="The engine considers eight possibilities in each group. It researches the strongest ones and checks who pays and how your week would differ from earlier ideas."
+        sub="The engine checks who pays, which prices have evidence and how your week would differ from earlier ideas."
       >
         <ul className="m-0 flex list-none flex-wrap items-stretch gap-2 p-0">
           {LANES.map((lane) => (
@@ -636,7 +654,7 @@ export default async function EnginePage() {
               <Pictures
                 connected={imagesEnabled()}
                 person={settings.picture_person}
-                rows={shown.map((o) => ({
+                rows={shown.filter(o => o.stage !== "lead").map((o) => ({
                   id: o.id,
                   name: nameOf(o),
                   image: o.cover?.image ?? null,

@@ -15,6 +15,7 @@ import {
   SAME_MECHANISM_NOTE,
   pathTitle,
 } from "@/lib/vocab";
+import { IdeaBrief } from "./brief";
 import { CardFooter } from "./card-footer";
 import { CoverHero, LaneChip } from "./cover";
 import { AwayMeter, StateMark } from "./marks";
@@ -137,6 +138,7 @@ export function OpportunityCard({
   /** True for the first card of the page, whose picture should not wait. */
   eager?: boolean;
 }) {
+  if (o.stage === "lead" && o.origin === "engine" && o.ready_at) return <IdeaBrief o={o} say={say} />;
   const { card } = o;
   const href = `/opportunities/${o.id}`;
   const keep = card.keep;

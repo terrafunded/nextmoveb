@@ -89,7 +89,7 @@ test("wrong lane, missing data, unavailable budget and obvious duplicates cost n
 
 test("shared industry and revenue can still have distinct work, checked in a separate session", async () => {
   const { run, calls } = setup();
-  assert.deepEqual(await run(), { accepted: true, reason: approval.reason, cost_usd: 0.04, comparison, closest_id: null });
+  assert.deepEqual(await run(), { accepted: true, reason: approval.reason, cost_usd: 0.04, payingSource: candidate.lead.sources[0], comparison, closest_id: null });
   assert.equal(calls.length, 1);
   const [input] = calls;
   assert.equal(input.kind, "scout_review");

@@ -28,6 +28,7 @@ type ReviewResult = {
   cost_usd: number;
   comparison?: z.infer<typeof verdict>["comparison"];
   closest_id?: string | null;
+  payingSource?: Source;
 };
 
 const difference = z.enum(["similar", "different", "unknown"]);
@@ -235,5 +236,5 @@ Candidate: ${JSON.stringify({ ...candidate, lead: { ...lead, sources }, assigned
     (v.comparison.industry === "similar" || v.comparison.revenue === "similar")) {
     return { ...reject("An unexpected opportunity needs a different industry and way to earn.", cost), ...audit };
   }
-  return { accepted: true, reason, cost_usd: cost, ...audit };
+  return { accepted: true, reason, cost_usd: cost, payingSource:sources[v.paying_source-1], ...audit };
 }

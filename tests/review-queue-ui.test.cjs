@@ -16,9 +16,10 @@ const renderPage = compileFunction(outputText, ["require", "exports"]);
 
 // Keep the real ordering, thread and stage logic. Replace each large panel
 // with a label so these tests exercise the page independently of its styling.
-async function home(n, { reviewed = true, state = "idle", saved = true, ended = false, params = {} } = {}) {
+async function home(n, { daily = false, reviewed = true, state = "idle", saved = true, ended = false, params = {} } = {}) {
   const idea = id => ({ id, title: id, status: "ready", mechanism: "Fee", lead: { lane: "known" } });
   const items = Array.from({ length: n }, (_, i) => idea("idea" + i));
+  if (daily) for (const o of items.slice(-3)) Object.assign(o,{stage:"lead",origin:"engine",ready_at:new Date().toISOString()});
   if (reviewed) items.push({ ...idea("prior"), kept_at: "2026-01-01" });
   const empty = () => null;
   const services = {
@@ -30,7 +31,7 @@ async function home(n, { reviewed = true, state = "idle", saved = true, ended = 
       getProfile: () => ({ completed_at: saved, profile: ProfileSchema.parse({}) }),
       getJourney: () => JourneySchema.parse(ended ? { started_at: "2000-01-01T00:00:00Z" } : {}),
       getEngineGlance: () => ({ state }), getExperiment: () => ({}),
-      getPortrait: () => PortraitSchema.parse({}), getSettings: () => ({ dossiers_per_night: 3 }),
+      getPortrait: () => PortraitSchema.parse({}), getSettings: () => ({ daily_briefs: daily, dossiers_per_night: 3 }),
       listJobs: () => state === "working" ? [{ kind: "scout" }] : [],
       listOpportunities: () => items, listOpenQuestions: () => [],
       listReactions: () => reviewed ? [{ kind: "keep", opportunity_id: "prior", reasons: [] }] : [],
@@ -76,4 +77,15 @@ test("the horizon follows the last decision without promising a number of new id
   for (const options of [{ reviewed: false }, { ended: true }, { saved: false }]) {
     assert.doesNotMatch(await home(0, options), /horizon.webp|caught up/);
   }
+});
+
+
+test("daily mode puts today's three together ahead of the backlog",async()=>{
+  const html=await home(11,{daily:true});
+  assert.match(html,/Today’s ideas/);
+  assert.match(html,/CARD\(idea8,/);
+  assert.match(html,/CARD\(idea9,/);
+  assert.match(html,/CARD\(idea10,/);
+  assert.equal((html.match(/CARD\(/g) || []).length,3);
+  assert.match(await home(11,{daily:true,params:{all:"1"}}),/CARD\(idea0,/);
 });
