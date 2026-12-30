@@ -87,6 +87,17 @@ begin
   assert pg_temp.sync_at('new',stamp,ranked,0,true,'known')->>'state'='short';
   assert pg_temp.sync_at('new',stamp,ranked,100,true,'known')->>'queued'='1';
   assert (select count(*)=1 from public.nm_events where title='Daily ideas need attention');
+  -- A short day gets bounded recovery, still subject to spend. Exhausted
+  -- attempts do not disable publication when approved stock is available.
+  update public.nm_jobs set status='done' where status='queued';
+  insert into public.nm_jobs(kind,night,payload,status)
+    select 'scout',day0+2,'{"supply":true}', 'done' from generate_series(1,17);
+  assert pg_temp.sync_at('new',stamp,ranked,0,true,'known')->>'queued'='0';
+  assert pg_temp.sync_at('new',stamp,ranked,100,true,'known')->>'queued'='1';
+  update public.nm_jobs set status='done' where status='queued';
+  insert into public.nm_jobs(kind,night,payload,status)
+    select 'scout',day0+2,'{"supply":true}', 'done' from generate_series(1,5);
+  assert pg_temp.sync_at('new',stamp,ranked,100,true,'known')->>'queued'='0';
   update public.nm_settings set value=jsonb_build_object('started_at',stamp,'finalists_at',stamp) where key='journey';
   assert pg_temp.sync_at('new',stamp,ranked,100,true,'known')->>'state'='closed';
 end;

@@ -28,6 +28,11 @@ that upgrades the same opportunity in place. A rejected report keeps the
 brief and explains why. A daily summary is opt-in. The second cron call is
 a retry for missing mail and uses the same per-recipient idempotency key.
 
+Migration 010 holds the existing daily share and monthly cap. When the first
+18 assignments do not cover the next delivery, up to six additional attempts
+may use the remaining share. The last three are for the delivery window.
+Repeated worker failures stop that recovery.
+
 Run `tests/daily.sql` in a disposable database after all migrations. It
 simulates three mornings and a worker interruption without any paid calls.
 
