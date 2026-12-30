@@ -157,10 +157,10 @@ async function supplyFixture(emptyFirst) {
     },
     "@/lib/engine/review": {
       repeatsWork: () => false,
-      reviewCandidate: async ({ candidate }) => {
+      reviewBrief: async ({ candidate }) => {
         routes.push(candidate.lead.first_buyer.source.url);
         if (routes.length === 2) throw Error("Interrupted second review");
-        return { accepted: true, cost_usd: 0.05 };
+        return { accepted: true, cost_usd: 0.05, lane:"digital" };
       },
     },
   })("@/lib/engine/supply");
@@ -179,6 +179,7 @@ test("the heartbeat schedules research and each accepted brief is durable before
   assert.deepEqual(routes, [buyer.source.url, buyer.source.url]);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].candidate.title, "Assignment 1");
+  assert.equal(saved[0].candidate.lead.lane,"digital");
   settings.never_propose = ["New exclusion"];
   assert.ok((await supply.buildSupply(job, 500000)).skipped);
   assert.equal(calls.length, 2);
@@ -405,4 +406,17 @@ test("a search lane can change only through a separate classification and its ow
   });
   assert.equal(result.lane, "digital");
   assert.equal(result.problem, null);
+});
+
+
+test("market review can correct a proposed category, but never ignore commercial, viability or access gates",()=>{
+  const {checkBriefVerdict}=loader({"@/lib/engine/anthropic":{}})("@/lib/engine/review");
+  const ok={classification:"known",economics:"open",separate_from_pilot:true,buyer_identified:true,
+    public_path:true,testable:true,respects_limits:true,paying_source:1,reason:"The buyer is reachable."};
+  assert.equal(checkBriefVerdict(ok,1,false).lane,"known");
+  for(const change of [{classification:"contrast"},{classification:"no_fit"},{economics:"ruled_out"},
+    {paying_source:0},{paying_source:2},{buyer_identified:false},{public_path:false},{testable:false},
+    {separate_from_pilot:false},{respects_limits:false}]){
+    assert.equal(checkBriefVerdict({...ok,...change},1,false).accepted,false);
+  }
 });

@@ -22,7 +22,7 @@ import {
 } from "./briefs";
 import { engineContext } from "./context";
 import { anglesFor, buyerPrompt, SEARCH_ANGLE, systemPrompt } from "./prompts";
-import { repeatsWork, reviewCandidate } from "./review";
+import { repeatsWork, reviewBrief } from "./review";
 import { attachBuyers, buyerChecks, BUYERS_TOOL, parseLeads, SCOUT_TOOL, type ScoutLead } from "./schemas";
 import { listOpportunityBriefs, nightOf, type OpportunityBrief } from "./store";
 
@@ -432,7 +432,12 @@ export async function buildSupply(job: Job, budgetMs: number) {
       proposed: asHistory({ id: job.id, lane, candidate, verified_at: new Date().toISOString() }),
     }).catch((err) => {
       if (!(err instanceof SessionError) || err.failure === "closed" || err.failure === "fatal") throw err;
-      return { problem: "Incomplete independent comparison.", cost: err.cost_usd, lane };
+      return {
+        problem: "Incomplete independent comparison.",
+        cost: err.cost_usd,
+        lane,
+        contrastAllowed: false,
+      };
     });
     cost += distinction.cost;
     if (distinction.problem) {
@@ -442,17 +447,12 @@ export async function buildSupply(job: Job, budgetMs: number) {
     if (!(await available())) break;
     // The comparison above saw all earlier work, including the first result
     // in this batch. Only commercial and profile evidence goes to this review.
-    const actualLane = distinction.lane ?? candidate.lead.lane ?? lane;
-    candidate.lead.lane = actualLane;
-    const review = await reviewCandidate({
-      candidate,
-      lane: actualLane,
-      existing: [],
-      system:
-        system +
-        "\nAn independent comparison already tested for repeated work. This review has no numbered history. Set closest to zero, all comparison fields unknown, and distinct_from_all true. Verify every other criterion independently including pilot, hard limits, fit, channel, commercial terms, feasibility and a test.",
-      pilot,
+    candidate.lead.lane = distinction.lane ?? candidate.lead.lane ?? lane;
+    const review = await reviewBrief({
       ...shared,
+      system,
+      candidate,
+      contrastAllowed: distinction.contrastAllowed,
       budgetMs: Math.min(end - Date.now(), 100000),
     });
     cost += review.cost_usd;
@@ -460,6 +460,8 @@ export async function buildSupply(job: Job, budgetMs: number) {
       reasons.push(candidate.title.slice(0, 90) + ". " + review.reason.slice(0, 210));
       continue;
     }
+    const actualLane = review.lane;
+    candidate.lead.lane = actualLane;
     // The first link shown to a member must be the price page the reviewer selected.
     if (review.payingSource && review.payingSource.url !== candidate.lead.sources[0].url) {
       candidate.lead.sources = [

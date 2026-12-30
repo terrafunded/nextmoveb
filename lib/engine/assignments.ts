@@ -120,13 +120,17 @@ const compareTool: SubmitTool = {
   input_schema: z.toJSONSchema(comparison),
 };
 
-export function differenceProblem(raw: unknown, count: number, lane: Lane) {
+export function differenceProblem(raw: unknown, count: number, lane: Lane, allowReclassification = false) {
   const parsed = comparison.safeParse(raw);
   if (!parsed.success || parsed.data.closest > count) return "The comparison was incomplete.";
   const v = parsed.data;
   if (v.relabeled_service || (v.same_operating_decision && v.same_paid_output))
     return "Repeated service. " + v.reason;
-  if ((v.best_lane ?? lane) === "contrast" && (v.same_buyer_industry || v.same_revenue_model))
+  if (
+    !allowReclassification &&
+    (v.best_lane ?? lane) === "contrast" &&
+    (v.same_buyer_industry || v.same_revenue_model)
+  )
     return "Look for a different market and billing model. " + v.reason;
   return null;
 }
@@ -144,7 +148,7 @@ export async function compareWork(input: {
 }) {
   const { jobId, night, lane, budgetMs, proposed } = input;
   const history = input.history.filter((x) => x.status !== "rejected" || x.origin !== "engine");
-  if (!history.length) return { problem: null, cost: 0, lane };
+  if (!history.length) return { problem: null, cost: 0, lane, contrastAllowed: true };
   function row(item: OpportunityBrief) {
     return [item.title, item.industry, item.mechanism, item.work?.slice(0, 220), item.buyer?.slice(0, 150)];
   }
@@ -173,7 +177,8 @@ export async function compareWork(input: {
   });
   const answer = comparison.safeParse(result.output);
   return {
-    problem: differenceProblem(result.output, history.length, lane),
+    problem: differenceProblem(result.output, history.length, lane, true),
+    contrastAllowed: answer.success && !answer.data.same_buyer_industry && !answer.data.same_revenue_model,
     cost: result.cost_usd,
     lane: answer.success ? (answer.data.best_lane ?? lane) : lane,
   };
