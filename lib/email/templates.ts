@@ -892,7 +892,8 @@ export function renderIdeasEmail(appUrl: string, ideas: Opportunity[]): Rendered
   for (const o of ideas) {
     const href = appUrl + "/opportunities/" + o.id;
     const work = o.lead.you_would || o.card?.you_would || "";
-    const price = o.lead.first_evidence || o.lead.you_get_paid || "";
+    const price = (o.lead.price_check === "search" ? "Check the current price. " : "") +
+      (o.lead.first_evidence || o.lead.you_get_paid || "");
     rows.push(box({bg:C.soft,border:C.line,html:link(o.title,href) +
       '<p style="line-height:1.5;">' + esc(work) + '</p><p>' + esc(price) + '</p>'}));
     text.push("",o.title,work,price,href);

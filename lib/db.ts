@@ -999,10 +999,27 @@ export type DeliveryDay = {
   state: string; reason: string | null; checked_at: string; attempts: number;
 };
 
-export async function getLastDelivery(): Promise<DeliveryDay | null> {
-  return must(await db().from("nm_delivery_days")
+/** Publication receipts never include on-demand reports or private review drafts.
+ * Count the cost of the entire search pool, including misses and work in reserve. */
+export async function deliveryWindow() {
+  const days = must(await db().from("nm_delivery_days")
     .select("day,target,delivered,stock,refilling,state,reason,checked_at,attempts")
-    .order("day",{ ascending:false }).limit(1).maybeSingle(), "read delivery receipt");
+    .order("day",{ ascending:false }).limit(14), "read delivery history") as DeliveryDay[];
+  if (!days.length) return null;
+  const start = days[days.length - 1].day;
+  const [releases, searches] = await Promise.all([
+    db().from("nm_idea_reserve").select("published_on,opportunity_id")
+      .gte("published_on",start),
+    db().from("nm_jobs").select("night,nm_usage(cost_usd)").gte("night",start)
+      .eq("payload->>supply","true"),
+  ]);
+  const publications = (must(releases,"read delivered ideas") ?? []) as {
+    published_on:string; opportunity_id:string;
+  }[];
+  const costs = (must(searches,"read discovery spending") ?? []) as unknown as {
+    night:string; nm_usage:{cost_usd:number|string}[];
+  }[];
+  return {days,publications,costs};
 }
 
 export async function requestExpansion(id: string) {

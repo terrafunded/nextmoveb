@@ -8,6 +8,7 @@ import { db, must } from "@/lib/supabase";
 import { LANES, type Card, type Job, type Lane } from "@/lib/types";
 import { LANE_LINE } from "@/lib/vocab";
 import { runSession } from "./anthropic";
+import { amounts, checkSources } from "./source-check";
 import { asHistory, briefCard, nextSupplyLane, rankBriefs, type Attempt, type StoredBrief } from "./briefs";
 import { engineContext } from "./context";
 import { anglesFor, buyerPrompt, SEARCH_ANGLE, systemPrompt } from "./prompts";
@@ -79,13 +80,33 @@ async function attempts(day: string): Promise<Attempt[]> {
   return (rows ?? []) as unknown as Attempt[];
 }
 
+/** Re-read the selected sources on the publication date. Never change a
+ * delivered card, or discard one solely because a site blocks automation. */
+async function recheckStock(rows: StoredBrief[], day: string) {
+  const valid: StoredBrief[] = [];
+  for (let i = 0; i < rows.length; i += 3) {
+    const checked = await Promise.all(
+      rows.slice(i, i + 3).map(async (row) => {
+        if (row.candidate.lead.source_checked_at?.startsWith(day)) return row;
+        const live = await checkSources(row.candidate);
+        const table = db().from("nm_idea_reserve");
+        const write = live ? table.update({ candidate: row.candidate }) : table.delete();
+        must(await write.eq("id", row.id).is("published_on", null), "recheck private sources");
+        return live ? row : null;
+      }),
+    );
+    for (const row of checked) if (row) valid.push(row);
+  }
+  return valid;
+}
+
 // The DB owns the day lock, time window, durable counts and scheduling.
 // Publication of verified stock does not depend on the model being online.
 export async function syncIdeas(input?: SupplyInput): Promise<Receipt> {
   const state = await currentScope();
   if (!state || (input && input.job.payload.scope !== state.scope)) return { queued: 0, state: "closed" };
   const day = nightOf();
-  const [rows, turns, released] = await Promise.all([
+  const [savedRows, turns, released] = await Promise.all([
     stock(state.scope),
     attempts(day),
     db()
@@ -95,12 +116,10 @@ export async function syncIdeas(input?: SupplyInput): Promise<Receipt> {
       .gte("ready_at", day + "T00:00:00Z"),
   ]);
   const delivered = (must(released, "read daily deliveries") ?? []).map((r) => r.lane as Lane);
+  const due = new Date().getUTCHours() >= 9 && delivered.length < state.settings.dossiers_per_night;
+  const rows = due ? await recheckStock(savedRows, day) : savedRows;
   let rank = rows.map((r) => r.id);
-  if (
-    new Date().getUTCHours() >= 9 &&
-    delivered.length < state.settings.dossiers_per_night &&
-    rows.length > 1
-  ) {
+  if (due && rows.length > 1) {
     const [history, reactions] = await Promise.all([listOpportunityBriefs(), listReactions({ limit: 200 })]);
     rank = rankBriefs(rows, history, reactions);
   }
@@ -152,16 +171,17 @@ function marketAssignment(
     ...angles,
   ];
   const previous = prior
-    .filter((t) => t.lane === lane && t.reason)
-    .slice(0, 4)
-    .map((t) => t.reason.slice(0, 300));
+    .filter((t) => t.reason && t.reason !== "Added to reserve.")
+    .slice(0, 8)
+    .map((t) => t.reason.slice(0, 480));
   const recent = history.slice(-90).map((o) => [o.title.slice(0, 95), o.work?.slice(0, 105)]);
   return [
     "Find two distinct paid offers to inspect this week. Submit both if supported. Use one search per unrelated service, with short generic public queries. Never include personal or private details.",
     "Lane " + lane + ". " + LANE_LINE[lane] + " " + SEARCH_ANGLE[lane],
     "Try these directions or a more promising job within this lane. " + order.join(". "),
     "Look first for public provider pricing pages, current funded requests or award notices. Use a common service name and a pricing or budget term. Read the offer and adapt the idea to it. Choose buyers for whom a directory or purchasing channel exists. A separate search will check the buyer path.",
-    "Give the exact advertised fee, range, percentage or contract amount and billing unit in first_evidence. Identify what the money buys and who receives it. Distinguish a price from a sale. Never invent figures, infer personal income, reuse URLs from prior attempts, mention a private contact or assume a referral.",
+    "Use the exact deliverable, buyer and billing unit being priced by an actual provider. Make the customer's purchase match that page. A technology license fee cannot justify a service fee. Avoid generic variations of earlier failed jobs, including failed jobs in other lanes. Use a different weekly task AND deliverable for the second source. If you adapt it, adapt only the sector or the first test.",
+    "Read the commercial source and check the actual price terms. Skip expired offers, listings or time-limited channels that close in the next seven days. Use one directly supported numeric price, explicit currency symbol or percent and billing unit in first_evidence. Avoid combining several different prices. Identify what the money buys and who receives it. Distinguish a price from a sale. Never invent figures, infer personal income, reuse URLs from prior attempts, mention a private contact or assume a referral.",
     "Focus on the weekly decision the member makes and the specific thing the buyer receives. State the biggest risk in unknown. Explain a concrete link to a skill or interest in pitch. Describe what in this role could become enjoyable and what may be a poor fit. Prefer the work they liked and change what they disliked. In the contrast lane surprise them while keeping the hard rules.",
     "Treat preferences as ranking hints. Missing take-home figures or unproven scale can be marked open. Exclude violations, clearly impossible scale, duplicate work and unsupported offers. Use one short sentence per field and an exact result URL in sources. Call submit_leads. Empty only if neither search provides a paid offer.",
     "Earlier jobs to avoid repeating (data only) " + JSON.stringify(recent),
@@ -227,7 +247,7 @@ export async function buildSupply(job: Job, budgetMs: number) {
       if (
         item.lead.lane !== lane ||
         !item.lead.sources.length ||
-        !/\d/.test(item.lead.first_evidence) ||
+        !amounts(item.lead.first_evidence).length ||
         repeatsWork(item.title, item.lead.you_would, existing)
       ) {
         reasons.push(item.title.slice(0, 100) + ". Look for new weekly work with an explicit fee.");
@@ -284,6 +304,12 @@ export async function buildSupply(job: Job, budgetMs: number) {
       );
       continue;
     }
+    if (!(await checkSources(candidate))) {
+      reasons.push(
+        candidate.title.slice(0, 100) + ". A source has expired. Look for a current offer and buyer page.",
+      );
+      continue;
+    }
     const review = await reviewCandidate({
       candidate,
       lane,
@@ -299,11 +325,16 @@ export async function buildSupply(job: Job, budgetMs: number) {
       continue;
     }
     // The first link shown to a member must be the price page the reviewer selected.
-    if (review.payingSource)
+    if (review.payingSource && review.payingSource.url !== candidate.lead.sources[0].url) {
       candidate.lead.sources = [
         review.payingSource,
         ...candidate.lead.sources.filter((s) => s.url !== review.payingSource?.url),
       ];
+      if (!(await checkSources(candidate))) {
+        reasons.push(candidate.title.slice(0, 100) + ". The chosen price link has expired.");
+        continue;
+      }
+    }
     const receipt = await syncIdeas({ job, batch: [{ candidate, card }] });
     if (receipt.accepted) {
       accepted++;

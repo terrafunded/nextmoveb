@@ -55,7 +55,7 @@ export function IdeaBrief({
           <div>
             <p className="cap mb-1">{BRIEFS.evidence}</p>
             {lead.first_evidence} <SourceLink source={lead.sources[0]} label={BRIEFS.terms} />
-            <p className="mt-1 mb-0 text-[13px] text-tx2">{BRIEFS.limits}</p>
+            <p className="mt-1 mb-0 text-[13px] text-tx2">{lead.price_check === "matched" ? BRIEFS.limits : BRIEFS.searchOnly}</p>
           </div>
           <div>
             <p className="cap mb-1">{BRIEFS.risk}</p>

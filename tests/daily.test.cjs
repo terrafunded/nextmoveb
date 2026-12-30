@@ -127,6 +127,10 @@ test("the heartbeat schedules research and each accepted brief is durable before
     },
     "@/lib/engine/store": { nightOf: () => day, listOpportunityBriefs: () => [] },
     "@/lib/engine/context": { engineContext: () => ({ neverPropose: [] }) },
+    "@/lib/engine/source-check": {
+      amounts: load("@/lib/engine/source-check").amounts,
+      checkSources: async () => true,
+    },
     "@/lib/engine/anthropic": {
       runSession: async (input) => {
         calls.push([input.tool.name, input.maxSearches]);
@@ -205,4 +209,77 @@ test("the digest works before day one, with opt-in, and never includes older car
   assert.match(sent[0].email.html, /Choose &lt;a&gt;/);
   assert.match(sent[0].email.text, /Idea 3/);
   assert.doesNotMatch(sent[0].email.text, /Idea 4/);
+});
+
+test("completed delivery stats separate assisted work, actual automatic releases and open days", () => {
+  const { deliveryStats } = loader({ "@/lib/engine": {} })("@/app/(app)/engine/data");
+  const day1 = "2026-01-12",
+    day2 = "2026-01-13",
+    day3 = "2026-01-14";
+  const history = {
+    days: [day3, day2, day1].map((day, i) => ({ day, delivered: [1, 0, 3][i], target: 3 })),
+    costs: [day1, day2, day3].map((night) => ({ night, nm_usage: [{ cost_usd: "0.10" }] })),
+    publications: ["a", "b", "b", "old"].map((opportunity_id) => ({ opportunity_id, published_on: day1 })),
+  };
+  const opportunities = ["a", "b", "old"].map((id) => ({
+    id,
+    origin: "engine",
+    ready_at: id === "old" ? "2025-12-29" : day1,
+    saved: id === "a",
+    check_started: id === "a",
+  }));
+  assert.deepEqual(deliveryStats(history, opportunities, day3), {
+    days: 2,
+    full: 0,
+    automatic: 2,
+    duplicates: 1,
+    saved: 1,
+    tested: 1,
+    other: 1,
+    zero: 1,
+    spend: 0.2,
+    perIdea: 0.1,
+  });
+});
+
+test("source checks distinguish an expired page, a price shown and a blocked automated read", async () => {
+  const { EventEmitter } = require("node:events");
+  let siteCode = 200;
+  const reads = [];
+  const { amounts, amountOnPage, checkSources, publicLink, publicAddress } = loader({
+    "node:dns/promises": { lookup: async () => ({ address: "8.8.8.8" }) },
+    "node:https": {
+      get: (url, opts, cb) => {
+        const req = new EventEmitter();
+        const res = new EventEmitter();
+        res.statusCode = url.pathname === "/prices" ? siteCode : 200;
+        res.headers = { "content-type": "text/html" };
+        res.destroy = () => {};
+        opts.lookup(url.hostname, {}, (_err, ip) => reads.push(ip));
+        cb(res);
+        res.emit("data", Buffer.from("<b>$100</b> per catalog"));
+        res.emit("end");
+        return req;
+      },
+    },
+  })("@/lib/engine/source-check");
+  assert.equal(publicLink("http://example.org/prices"), null);
+  assert.equal(publicLink("https://example.org:8443/"), null);
+  assert.equal(publicAddress("127.0.0.1"), false);
+  assert.equal(publicAddress("192.168.2.1"), false);
+  assert.equal(publicAddress("169.254.169.254"), false);
+  assert.equal(publicAddress("::1"), false);
+  assert.deepEqual(amounts("Updated 2026. In 18 weeks for 8 customers."), []);
+  assert.ok(amountOnPage("$16,250 per rollout", "<p>$16,250.00</p>"));
+  assert.ok(!amountOnPage("10 percent", "20% each or $10"));
+  assert.ok(!amountOnPage("$16,250 per rollout", "<script>var n='$16250';</script>"));
+  const { candidate } = sample("1", "Inspect catalogs");
+  assert.ok(await checkSources(candidate));
+  assert.deepEqual(reads, ["8.8.8.8", "8.8.8.8"]);
+  assert.equal(candidate.lead.price_check, "matched");
+  siteCode = 403;
+  assert.ok(await checkSources(candidate));
+  assert.equal(candidate.lead.price_check, "search");
+  siteCode = 410;
+  assert.equal(await checkSources(candidate), false);
 });

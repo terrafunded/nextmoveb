@@ -521,6 +521,7 @@ export const BRIEFS = {
   checking: "Research is queued or in progress. Your brief stays available here.",
   failed: "Research could not finish. You can try again in six hours.",
   limits: "A published price is not a sale or a take-home estimate.",
+  searchOnly: "From search results. Check the current price on the linked page before relying on it.",
   saved: "Full report requested",
   declined: "The full review found a problem",
   preview: "First look",

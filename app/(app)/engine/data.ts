@@ -30,6 +30,8 @@ export type EngineOpportunity = {
   status: Status;
   stage: Stage;
   check_finished: boolean;
+  check_started: boolean;
+  saved: boolean;
   ready_at: string | null;
   working_since: string | null;
   rejected_reason: string | null;
@@ -41,7 +43,7 @@ export async function listEngineOpportunities(): Promise<EngineOpportunity[]> {
     await db()
       .from("nm_opportunities")
       .select(
-        "id, title, mechanism, industry, new_mechanism, origin, status, stage, lead, commercial_check, ready_at, working_since, rejected_reason, created_at",
+        "id, title, mechanism, industry, new_mechanism, origin, status, stage, lead, commercial_check, ready_at, kept_at, working_since, rejected_reason, created_at",
       )
       .order("created_at", { ascending: false })
       .limit(2000),
@@ -57,6 +59,8 @@ export async function listEngineOpportunities(): Promise<EngineOpportunity[]> {
     lane: LeadSchema.parse(row.lead ?? {}).lane,
     status: row.status as Status,
     stage: row.stage as Stage,
+    saved: Boolean(row.kept_at),
+    check_started: Boolean(CommercialCheckSchema.parse(row.commercial_check ?? {}).started_at),
     check_finished: Boolean(CommercialCheckSchema.parse(row.commercial_check ?? {}).finished_at),
     ready_at: row.ready_at ?? null,
     working_since: row.working_since ?? null,
@@ -248,4 +252,42 @@ export function nightLabel(night: string): string {
   const date = new Date(`${night}T12:00:00Z`);
   if (Number.isNaN(date.getTime())) return night;
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+
+/** The current day can still recover. Compare completed delivery days only,
+ * with an independent count of automatic cards that actually became visible. */
+export function deliveryStats(
+  history: NonNullable<Awaited<ReturnType<typeof import("@/lib/db").deliveryWindow>>>,
+  opportunities: EngineOpportunity[],
+  today = new Date().toISOString().slice(0, 10),
+) {
+  const closed = history.days.filter(d => d.day < today && d.state !== "scheduled");
+  const dates = new Set(closed.map(d => d.day));
+  const byId = new Map(opportunities.map(o => [o.id,o]));
+  const published = new Set<string>();
+  const counts = new Map<string,number>();
+  let saved = 0;
+  let tested = 0;
+  let duplicates = 0;
+  for (const receipt of history.publications) {
+    if (!dates.has(receipt.published_on)) continue;
+    const item = byId.get(receipt.opportunity_id);
+    if (!item || item.origin !== "engine" || !item.ready_at?.startsWith(receipt.published_on)) continue;
+    if (published.has(item.id)) { duplicates++; continue; }
+    published.add(item.id);
+    counts.set(receipt.published_on,(counts.get(receipt.published_on) ?? 0) + 1);
+    if (item.saved) saved++;
+    if (item.check_started) tested++;
+  }
+  const spend = history.costs.filter(j=>dates.has(j.night))
+    .flatMap(j=>j.nm_usage).reduce((n,u)=>n+Number(u.cost_usd),0);
+  return {
+    days: closed.length,
+    full: closed.filter(d=>(counts.get(d.day) ?? 0) >= d.target).length,
+    zero: closed.filter(d=>!d.delivered).length,
+    other: closed.reduce((n,d)=>n+Math.max(0,d.delivered-(counts.get(d.day) ?? 0)),0),
+    automatic: published.size, saved, tested, duplicates, spend,
+    perIdea: published.size ? spend/published.size : null,
+  };
 }

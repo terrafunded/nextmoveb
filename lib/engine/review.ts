@@ -175,6 +175,7 @@ ${input.legacyDraft ? "This draft predates the growth, advantage and acquisition
 Check the actual fit with this lane, the member's strengths, preferred role, restrictions, explicit limits and workspace exclusions. Separate preferences from deal-breakers. A preference alone cannot make fits_profile, respects_limits or viable false. For example, distinguish a dislike of cold outreach from a prohibition. A buyer list can support access if it is usable. Check the real effort and cost of testing the channel. Do not assume referrals or a salesperson.
 Check for a plausible paying customer, route to market and achievable work. Assess viability for exploration. An identified payer, a repeatable delivery model and an inexpensive test can merit research while margin and volume are open. Mark viable false when evidence rules out a plausible path to the member's "enough" income (or the yearly goal if no lower threshold exists), or contradicts a hard limit. An untested payout can remain open. Never turn a relationship into assumed demand.
 Check capacity and economics at maturity separately from the first pilot. A small first sale and a credible path to scale can coexist. Reject invented volume or pricing. Distinguish evidence that the work cannot scale from a specific open question the dossier can investigate. Name the limiting factor and what would have to be true in your reason.
+A price_check of matched means the automated reader found a quoted amount on source 1. This is supporting evidence of a posted amount only. A price_check of search means rely on the actual search results and evaluate their relevance, without claiming the price was independently reproduced. No amount alone establishes a transaction.
 Set paying_source to the one-based position in sources that supports the existence of paying buyers for this specific service, using first_evidence together with the source titles and addresses. Use 0 for weak, irrelevant or missing support. A real operator's posted terms, a funded buyer request or an awarded contract can justify investigating the exact service, but use 0 if the lead presents a price list alone as proof of a completed sale.
 ${older ? "This stored draft predates the structured buyer test. Check its existing evidence of buyer access." : `
 Set paying_source to 0 when only a related service, optional add-on, software used in delivery or the cost of the underlying problem is documented. Check the deliverable, the party paid and the billing unit. Separate an unknown margin from missing support for the service itself.
@@ -204,7 +205,7 @@ Candidate: ${JSON.stringify({ ...candidate, lead: { ...lead, sources }, assigned
     return reject("The proposal repeats the separate pilot. Look for a different problem and weekly task.", cost);
   }
   if (v.paying_source < 1 || v.paying_source > sources.length) {
-    return reject("The review found no supporting source for a paying buyer.", cost);
+    return reject("No matching commercial evidence. " + v.reason.replace(/\s+/g," ").slice(0,240), cost);
   }
   if (v.closest > history.length || (history.length > 0 && v.closest === 0)) {
     return reject("The review did not identify a valid comparison.", cost);

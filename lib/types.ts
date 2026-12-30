@@ -153,6 +153,8 @@ export const LeadSchema = lenient({
   advantage: str.optional(),
   why_it_pays: str,
   first_evidence: str,
+  price_check: z.enum(["matched","search"]).optional().catch(undefined),
+  source_checked_at: z.string().optional().catch(undefined),
   unknown: str,
   sources: list(SourceSchema),
 });

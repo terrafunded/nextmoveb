@@ -10,7 +10,7 @@ import {
   countReactions,
   getEngineGlance,
   getJourney,
-  getLastDelivery,
+  deliveryWindow,
   getProfile,
   getSettings,
   listJobs,
@@ -36,6 +36,7 @@ import { Controls } from "./controls";
 import {
   countMovedOffWeb,
   daysAgoIso,
+  deliveryStats,
   funnelOf,
   lanesOf,
   lastRuns,
@@ -285,7 +286,9 @@ export default async function EnginePage() {
       ])
     : [[] as Job[], [] as Member[], [] as Opportunity[]];
 
-  const delivery = settings.daily_briefs ? await safe("delivery",getLastDelivery,null) : null;
+  const history = settings.daily_briefs && isAdmin ? await safe("delivery",deliveryWindow,null) : null;
+  const delivery = history?.days[0];
+  const stats = history ? deliveryStats(history,opportunities) : null;
   const daily = settings.daily_briefs && view.scouting;
   const funnel = funnelOf(opportunities);
   const lanes = lanesOf(opportunities);
@@ -383,6 +386,21 @@ export default async function EnginePage() {
               <p className="sm">Last checked <LocalTime iso={delivery.checked_at} mode="relative" /> · {delivery.attempts} searches scheduled</p>
               {delivery.state === "short" ? <p role="alert">Some ideas are missing. Delivery checks continue today.</p> : null}
               {delivery.reason ? <p className="sm">{delivery.reason}</p> : null}
+              {stats && stats.days > 0 ? (
+                <div className="mt-2 border-t border-line pt-3">
+                  <p className="cap">Last {plural(stats.days,"completed delivery day","completed delivery days")}</p>
+                  <p className="sm mt-2">
+                    {stats.full} reached the automatic target · {stats.zero} with no ideas · {stats.duplicates} duplicate releases
+                  </p>
+                  <p className="sm">
+                    {stats.automatic} automatic · {stats.saved} still saved · {stats.tested} commercial checks started · {stats.other} published separately
+                  </p>
+                  <p className="sm">
+                    {moneyCents(stats.spend)} spent on discovery, including misses and reserve
+                    {stats.perIdea != null ? " · " + moneyCents(stats.perIdea) + " per automatic release" : ""}
+                  </p>
+                </div>
+              ) : null}
             </div>
           ) : <p className="sm">Waiting for the first delivery check.</p>}
         </Section>
