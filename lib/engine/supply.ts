@@ -8,7 +8,7 @@ import { db, must } from "@/lib/supabase";
 import { LANES, type Card, type Job, type Lane } from "@/lib/types";
 import { LANE_LINE } from "@/lib/vocab";
 import { runSession, SessionError } from "./anthropic";
-import { planMarkets } from "./assignments";
+import { compareWork, planMarkets } from "./assignments";
 import { amounts, checkSources } from "./source-check";
 import {
   asHistory,
@@ -373,11 +373,29 @@ export async function buildSupply(job: Job, budgetMs: number) {
       );
       continue;
     }
+    const distinction = await compareWork({
+      jobId: job.id,
+      night: job.night,
+      lane,
+      history: existing,
+      budgetMs: Math.min(end - Date.now(), 60000),
+      proposed: asHistory({ id: job.id, lane, candidate, verified_at: new Date().toISOString() }),
+    });
+    cost += distinction.cost;
+    if (distinction.problem) {
+      reasons.push(candidate.title.slice(0, 80) + ". " + distinction.problem.slice(0, 250));
+      continue;
+    }
+    if (!(await available())) break;
+    // The comparison above saw all earlier work, including the first result
+    // in this batch. Only commercial and profile evidence goes to this review.
     const review = await reviewCandidate({
       candidate,
       lane,
-      existing,
-      system,
+      existing: [],
+      system:
+        system +
+        "\nAn independent comparison already tested for repeated work. This review has no numbered history. Set closest to zero, all comparison fields unknown, and distinct_from_all true. Verify every other criterion independently including pilot, hard limits, fit, channel, commercial terms, feasibility and a test.",
       pilot,
       ...shared,
       budgetMs: Math.min(end - Date.now(), 100000),

@@ -127,6 +127,9 @@ test("the heartbeat schedules research and each accepted brief is durable before
     },
     "@/lib/engine/store": { nightOf: () => day, listOpportunityBriefs: () => [] },
     "@/lib/engine/context": { engineContext: () => ({ neverPropose: [] }) },
+    "@/lib/engine/assignments": {
+      compareWork: async ({history}) => {assert.equal(history.length,saved.length);return {problem:null,cost:0};},
+    },
     "@/lib/engine/source-check": {
       amounts: load("@/lib/engine/source-check").amounts,
       checkSources: async () => true,
@@ -308,4 +311,18 @@ test("failed rounds get separate tasks and no planned URL or previous task is ac
   const targets=assignTargets({options:[{},option("Plan schedules"),option("Provide https://example.org"),
     option("Prepare registrations"),option("Prepare registrations"),option("Create digital lessons")]},[prior]);
   assert.deepEqual(targets.map(t=>t.operation),["Prepare registrations","Create digital lessons"]);
+});
+
+
+test("shared management skills are not a duplicate, relabeling and identical paid work are",()=>{
+  const {differenceProblem}=loader({"@/lib/engine/anthropic":{}})("@/lib/engine/assignments");
+  const distinct={closest:1,previous_purchase:"Settle an invoice",proposed_purchase:"Schedule visits",
+    same_operating_decision:false,same_paid_output:false,relabeled_service:false,
+    same_buyer_industry:false,same_revenue_model:true,reason:"Different outputs"};
+  assert.equal(differenceProblem(distinct,1,"known"),null);
+  assert.match(differenceProblem({...distinct,relabeled_service:true},1,"known"),/Repeated/);
+  assert.match(differenceProblem({...distinct,same_operating_decision:true,same_paid_output:true},1,"digital"),/Repeated/);
+  assert.match(differenceProblem(distinct,1,"contrast"),/different market/);
+  assert.match(differenceProblem({closest:1},1,"known"),/incomplete/);
+  assert.match(differenceProblem({...distinct,closest:2},1,"known"),/incomplete/);
 });
