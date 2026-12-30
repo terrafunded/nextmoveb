@@ -10,7 +10,43 @@ export type StoredBrief = {
   candidate: ScoutLead;
   verified_at: string;
 };
-export type Attempt = { lane: Lane; reason: string };
+export type Attempt = { lane: Lane; reason: string; accepted?: string | null };
+
+// If several assignments have missed, rotate the actual decision and what
+// changes hands. Keep the member's fit, exclusions and evidence requirements.
+const operations = [
+  "publish a regularly updated benchmark that buyers use to make a decision",
+  "design and run a competition or selection process with entry fees",
+  "schedule and fill scarce appointment capacity for a buyer",
+  "produce repeatable content sold with reproduction rights",
+  "administer a paid membership benefit or group purchasing program",
+  "fill paid placements for sponsors by developing an audience",
+  "resell or license access to a specialized digital resource",
+  "reconcile recurring transactions and resolve exceptions directly",
+  "organize and manage a recurring event with admission revenue",
+  "deliver a specific submission tied to an application deadline",
+  "interview customers and turn recordings into reusable sales material",
+  "operate a recurring outsourced customer support function",
+  "set rates and allocate inventory for another operator",
+  "clear rights or obtain permissions to complete a transaction",
+  "maintain a curated searchable catalog with paid listings",
+  "process recurring requests for buyers under a per-unit contract",
+  "negotiate and manage ongoing distribution rights for a producer",
+  "assemble a recurring digest of leads filtered by a purchasing trigger",
+  "produce a self-service calculator or planning resource sold per user",
+];
+export function recoveryAssignment(day: string, turn: number, prior: Attempt[]) {
+  const completed = prior.filter((a) => a.accepted != null).slice(0, 4);
+  if (completed.length < 2 || completed.filter((a) => Number(a.accepted) > 0).length >= 2) return "";
+  const offset = (Math.floor(Date.parse(day) / 86400000) * 7 + (turn - 1) * 2) % operations.length;
+  const pair = [operations[offset], operations[(offset + 1) % operations.length]];
+  return [
+    "Both earlier approaches and the buyer channels need to change. Search for offers where YOU operate or produce the paid result. This time avoid advisory reports, generic consulting, software implementations, sales introductions, audits, training teams and scoping work for a specialist. Use the member's skills inside a different activity.",
+    "Use these separate operations as search directions, one per query, selecting a buyer compatible with this lane. If one cannot fit, substitute another operating role. " +
+      pair.join(" / "),
+    "Choose services sold openly by small operators to identifiable organizations, with posted fees. Prefer a trade directory or open purchasing channel. Avoid large tenders with qualification barriers. The weekly role must include a concrete decision and show what gets made, allocated or delivered. State who gets the fee. No unsupported demand or referral assumptions.",
+  ].join("\n");
+}
 
 export function asHistory(row: StoredBrief): OpportunityBrief {
   const { title, mechanism, industry, lead } = row.candidate;
@@ -104,7 +140,7 @@ export function nextSupplyLane(rows: StoredBrief[], attempts: Attempt[], deliver
     const inStock = rows.filter((r) => r.lane === lane).length;
     const turns = attempts.filter((t) => t.lane === lane).length;
     return (
-      inStock + (delivered.includes(lane) ? 1 : 0) + turns * 0.35 + (attempts[0]?.lane === lane ? 0.7 : 0)
+      inStock + (delivered.includes(lane) ? 1 : 0) + turns * 0.55 + (attempts[0]?.lane === lane ? 0.7 : 0)
     );
   };
   return order.sort((a, b) => need(a) - need(b))[0];

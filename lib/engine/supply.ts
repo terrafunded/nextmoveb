@@ -9,7 +9,15 @@ import { LANES, type Card, type Job, type Lane } from "@/lib/types";
 import { LANE_LINE } from "@/lib/vocab";
 import { runSession } from "./anthropic";
 import { amounts, checkSources } from "./source-check";
-import { asHistory, briefCard, nextSupplyLane, rankBriefs, type Attempt, type StoredBrief } from "./briefs";
+import {
+  asHistory,
+  briefCard,
+  nextSupplyLane,
+  rankBriefs,
+  recoveryAssignment,
+  type Attempt,
+  type StoredBrief,
+} from "./briefs";
 import { engineContext } from "./context";
 import { anglesFor, buyerPrompt, SEARCH_ANGLE, systemPrompt } from "./prompts";
 import { repeatsWork, reviewCandidate } from "./review";
@@ -66,12 +74,12 @@ async function stock(scope: string): Promise<StoredBrief[]> {
   return (rows ?? []) as StoredBrief[];
 }
 
-async function attempts(day: string): Promise<Attempt[]> {
+async function attempts(day: string, lookBack = false): Promise<Attempt[]> {
   const rows = must(
     await db()
       .from("nm_jobs")
-      .select("lane:payload->>lane,reason:result->>reason")
-      .eq("night", day)
+      .select("lane:payload->>lane,reason:result->>reason,accepted:result->>accepted")
+      .gte("night", lookBack ? new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10) : day)
       .eq("payload->>supply", "true")
       .order("created_at", { ascending: false })
       .limit(20),
@@ -174,12 +182,18 @@ function marketAssignment(
     .filter((t) => t.reason && t.reason !== "Added to reserve.")
     .slice(0, 8)
     .map((t) => t.reason.slice(0, 480));
-  const recent = history.slice(-90).map((o) => [o.title.slice(0, 95), o.work?.slice(0, 105)]);
+  const recent = history
+    .slice(-90)
+    .map((o) => [o.title.slice(0, 95), o.work?.slice(0, 105), o.buyer?.slice(0, 80)]);
+  const recovery = recoveryAssignment(day, turn, prior);
   return [
     "Find two distinct paid offers to inspect this week. Submit both if supported. Use one search per unrelated service, with short generic public queries. Never include personal or private details.",
     "Lane " + lane + ". " + LANE_LINE[lane] + " " + SEARCH_ANGLE[lane],
-    "Start from these two different kinds of work: " + order.slice(0,2).join(" / ") +
-      ". If a direction conflicts with the lane or profile, use these alternatives: " + order.slice(2).join(". "),
+    recovery ||
+      "Start from these two different kinds of work: " +
+        order.slice(0, 2).join(" / ") +
+        ". If a direction conflicts with the lane or profile, use these alternatives: " +
+        order.slice(2).join(". "),
     "Choose a specific productized service that is easy to see and buy on a provider's page. Pick a first test the member could carry out without already having a track record in that sector. Avoid repeating the same technology or type of advice across unrelated markets.",
     "Look first for public provider pricing pages, current funded requests or award notices. Use a common service name and a pricing or budget term. Read the offer and adapt the idea to it. Choose buyers for whom a directory or purchasing channel exists. A separate search will check the buyer path.",
     "Use the exact deliverable, buyer and billing unit being priced by an actual provider. Make the customer's purchase match that page. A technology license fee cannot justify a service fee. Avoid generic variations of earlier failed jobs, including failed jobs in other lanes. Use a different weekly task AND deliverable for the second source. If you adapt it, adapt only the sector or the first test.",
@@ -214,7 +228,7 @@ export async function buildSupply(job: Job, budgetMs: number) {
     engineContext(),
     stock(scope),
     listOpportunityBriefs(),
-    attempts(job.night),
+    attempts(job.night, true),
   ]);
   if (rows.length >= 9) return { skipped: "Reserve is full." };
   const existing = [...history, ...rows.map(asHistory)];
@@ -279,7 +293,9 @@ export async function buildSupply(job: Job, budgetMs: number) {
     kind: "scout",
     economySearch: true,
     system: systemPrompt(profile, context, "buyers") + pilotLine,
-    user: buyerPrompt(tasks, limit) +
+    user:
+      buyerPrompt(tasks, limit) +
+      "\nIdentify an actual class of buyer for the paid offer and cite a route to that class. Find the association or public directory OF BUYERS in the relevant industry. Where an association has both providers and buyers, identify an exact filter or name a subcategory. Use a small test that does not require an unconfirmed partner. Do not substitute a large RFP requiring certifications." +
       "\nPrefer a reachable first customer and a paid pilot a newcomer could actually offer. For large contracts, show a usable subcontract or a small direct purchase route. A bid requiring references or accreditation the member lacks cannot be the only route. Check access conditions. Skip calls closing within seven days.",
     tool: BUYERS_TOOL,
     maxSearches: limit,

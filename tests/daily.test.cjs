@@ -283,3 +283,19 @@ test("source checks distinguish an expired page, a price shown and a blocked aut
   siteCode = 410;
   assert.equal(await checkSources(candidate), false);
 });
+
+
+test("after misses, assignments rotate the work itself and return to normal on recovery",()=>{
+  const {recoveryAssignment}=load("@/lib/engine/briefs");
+  const miss={lane:"known",accepted:"0",reason:"No channel"};
+  const win={...miss,accepted:"1"};
+  assert.equal(recoveryAssignment(day,2,[miss]),"");
+  const seen=new Set();
+  for(let i=1;i<=18;i++){
+    const task=recoveryAssignment(day,i,[miss,miss]);
+    assert.match(task,/operate or produce/);
+    seen.add(task);
+  }
+  assert.equal(seen.size,18);
+  assert.equal(recoveryAssignment(day,5,[win,win,miss,miss]),"");
+});
