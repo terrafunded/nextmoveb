@@ -3,7 +3,7 @@ import { expandIdeaAction } from "@/app/(app)/actions";
 import { AutoRefresh } from "@/components/journey/auto-refresh";
 import { SubmitButton } from "@/components/dossier/controls";
 import type { Opportunity } from "@/lib/types";
-import { BRIEFS, LANE_LABEL } from "@/lib/vocab";
+import { BRIEFS, briefMarket, LANE_LABEL } from "@/lib/vocab";
 import { SourceLink } from "./source-link";
 import { CardFooter } from "./card-footer";
 import type { Verdict } from "@/components/journey/reaction-form";
@@ -19,7 +19,8 @@ export function IdeaBrief({
   detail?: Info;
 }) {
   const { lead } = o;
-  const buyer = lead.first_buyer;
+  const buyer = lead.first_buyer ?? lead.test_plan;
+  const market = briefMarket(lead);
   const href = "/opportunities/" + o.id;
   return (
     <article className="@container flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-line bg-s1 shadow-sm">
@@ -50,12 +51,14 @@ export function IdeaBrief({
           </div>
           <div>
             <p className="cap mb-1">{BRIEFS.buyer}</p>
-            {buyer?.role} {lead.client_pays_for}
+            <p className="m-0 font-semibold">{buyer?.role}</p>
+            {lead.client_pays_for}
+            {lead.test_plan ? <p className="mt-1 mb-0">{lead.you_get_paid}</p> : null}
           </div>
           <div>
-            <p className="cap mb-1">{BRIEFS.evidence}</p>
-            {lead.first_evidence} <SourceLink source={lead.sources[0]} label={BRIEFS.terms} />
-            <p className="mt-1 mb-0 text-[13px] text-tx2">{lead.price_check === "matched" ? BRIEFS.limits : BRIEFS.searchOnly}</p>
+            <p className="cap mb-1">{lead.test_plan ? BRIEFS.signal : BRIEFS.evidence}</p>
+            {market.observation} <SourceLink source={lead.sources[0]} label={BRIEFS.terms} />
+            <p className="mt-1 mb-0 text-[13px] text-tx2">{market.note}</p>
           </div>
           <div>
             <p className="cap mb-1">{BRIEFS.risk}</p>
@@ -63,17 +66,24 @@ export function IdeaBrief({
           </div>
           <div>
             <p className="cap mb-1">{BRIEFS.test}</p>
-            {buyer?.test} <SourceLink source={buyer?.source} label={BRIEFS.route} />
+            {buyer?.test} <SourceLink source={lead.first_buyer?.source} label={BRIEFS.route} />
+            {!lead.first_buyer && lead.test_plan ? (
+              <p className="mt-1 mb-0 text-[13px] text-tx2">{BRIEFS.accessOpen}</p>
+            ) : null}
           </div>
         </div>
         {detail ? (
           <div className="flex flex-col gap-3 border-t border-line pt-4 text-[15px] leading-6">
             <p className="m-0">
-              {lead.partner_would} {lead.you_get_paid}
+              {lead.partner_would} {lead.test_plan ? null : lead.you_get_paid}
             </p>
             <p className="m-0">
-              {buyer?.trigger} {buyer?.route} {buyer?.signal}
+              {buyer?.trigger} {buyer?.route}
             </p>
+            <div>
+              <p className="cap mb-1">{BRIEFS.commercialTest}</p>
+              {buyer?.signal}
+            </div>
             <p className="m-0">{lead.growth}</p>
             {detail.status === "processing" ? (
               <div role="status" className="sm">

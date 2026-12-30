@@ -1,6 +1,6 @@
 import { currentFeedback } from "@/lib/feedback";
 import { isSourceUrl } from "@/lib/source-url";
-import { CardSchema, LANES, type Lane, type Reaction } from "@/lib/types";
+import { CardSchema, LANES, TestPlanSchema, type Lane, type Reaction } from "@/lib/types";
 import type { ScoutLead } from "./schemas";
 import type { OpportunityBrief } from "./store";
 
@@ -44,10 +44,10 @@ export function recoveryAssignment(day: string, turn: number, prior: Attempt[]) 
   if (completed.length < 2 || completed.filter((a) => Number(a.accepted) > 0).length >= 2) return "";
   const pair = operationPair(day, turn);
   return [
-    "Both earlier approaches and the buyer channels need to change. Search for offers where YOU operate or produce the paid result. This time avoid advisory reports, generic consulting, software implementations, sales introductions, audits, training teams and scoping work for a specialist. Use the member's skills inside a different activity.",
+    "Try different buyers and work where YOU operate or produce the result. Reuse a strength in a fresh activity. These search directions are optional.",
     "Use these separate operations as search directions, one per query, selecting a buyer compatible with this lane. If one cannot fit, substitute another operating role. " +
       pair.join(" / "),
-    "Choose services sold openly by small operators to identifiable organizations, with posted fees. Prefer a trade directory or open purchasing channel. Avoid large tenders with qualification barriers. The weekly role must include a concrete decision and show what gets made, allocated or delivered. State who gets the fee. No unsupported demand or referral assumptions.",
+    "Choose real offers to identifiable organizations. Public rates and directories help but are optional. Show what gets made, allocated or delivered and who pays. No unsupported demand or referral assumptions.",
   ].join("\n");
 }
 
@@ -127,6 +127,10 @@ export function rankBriefs(rows: StoredBrief[], history: OpportunityBrief[], rea
           overlap(terms((r.concerns ?? []).join(" ")), skills)) /
         (1 + i / 10);
     }
+    // Better evidence breaks near ties. A missing directory or a provider
+    // who quotes privately can never disqualify a workable test.
+    if (lead.first_buyer) relevance += 0.12;
+    if (lead.price_check === "matched") relevance += 0.12;
     return { row, relevance };
   });
   return weights
@@ -135,7 +139,7 @@ export function rankBriefs(rows: StoredBrief[], history: OpportunityBrief[], rea
 }
 
 // Refill thin lanes first. A lane with repeated misses cannot monopolize
-// the allowance. All choices still have to pass their own lane review.
+// the allowance. The assignment is a starting point, not a quota.
 export function nextSupplyLane(rows: StoredBrief[], attempts: Attempt[], delivered: Lane[], day: string) {
   const start = Math.floor(Date.parse(day) / 86400000) % LANES.length;
   const order = [...LANES.slice(start), ...LANES.slice(0, start)];
@@ -151,7 +155,8 @@ export function nextSupplyLane(rows: StoredBrief[], attempts: Attempt[], deliver
 
 export function briefCard(candidate: ScoutLead) {
   const { lead } = candidate;
-  const b = lead.first_buyer;
+  const plan = TestPlanSchema.safeParse(lead.test_plan);
+  const b = lead.first_buyer ?? (plan.success ? plan.data : undefined);
   if (
     !b ||
     !b.role ||
@@ -159,8 +164,7 @@ export function briefCard(candidate: ScoutLead) {
     !b.test ||
     !b.signal ||
     !b.route ||
-    !b.source.title ||
-    !isSourceUrl(b.source.url) ||
+    (lead.first_buyer && (!lead.first_buyer.source?.title || !isSourceUrl(lead.first_buyer.source.url))) ||
     !lead.sources.some((s) => s.title && isSourceUrl(s.url)) ||
     !lead.you_would ||
     !lead.unknown ||
@@ -184,9 +188,11 @@ export function briefCard(candidate: ScoutLead) {
     away: { verdict: "unknown", text: "Coverage needs investigation.", backing: "open_question" },
     next_step: { text: b.test, route: "commercial" },
     uncertain: {
-      access: { state: "partly_backed", note: "Public route found. Willingness to pay is untested." },
+      access: lead.first_buyer
+        ? { state: "partly_backed", note: "Public route found. Willingness to pay is untested." }
+        : { state: "open", note: "The route to buyers and willingness to pay still need testing." },
       money: { state: "open", note: lead.unknown },
-      check_first: "money",
+      check_first: lead.first_buyer ? "money" : "access",
     },
   });
 }

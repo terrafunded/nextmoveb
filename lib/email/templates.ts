@@ -3,6 +3,8 @@ import {
   APP_NAME,
   AWAY_LABEL,
   BACKING_LABEL,
+  BRIEFS,
+  briefMarket,
   CANT_SAY_YET,
   CARD_LABELS,
   INTEREST_LABEL,
@@ -892,8 +894,9 @@ export function renderIdeasEmail(appUrl: string, ideas: Opportunity[]): Rendered
   for (const o of ideas) {
     const href = appUrl + "/opportunities/" + o.id;
     const work = o.lead.you_would || o.card?.you_would || "";
-    const price = (o.lead.price_check === "search" ? "Check the current price. " : "") +
-      (o.lead.first_evidence || o.lead.you_get_paid || "");
+    const market = briefMarket(o.lead);
+    const price = [market.observation, market.note,
+      o.lead.test_plan && !o.lead.first_buyer ? BRIEFS.accessOpen : ""].filter(Boolean).join(" ");
     rows.push(box({bg:C.soft,border:C.line,html:link(o.title,href) +
       '<p style="line-height:1.5;">' + esc(work) + '</p><p>' + esc(price) + '</p>'}));
     text.push("",o.title,work,price,href);

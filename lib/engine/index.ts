@@ -91,7 +91,7 @@ export async function startResearch(
   if (!stored.completed_at) {
     return { queued: 0, note: "Research starts when the profile is saved. Nothing was started." };
   }
-  // Publishing already verified ideas is free, even at the monthly limit.
+  // Publishing already reviewed ideas is free, even at the monthly limit.
   const receipt = settings.daily_briefs && viewJourney(journeyData).scouting ? await syncIdeas() : null;
   if (!config.anthropicKey) {
     return { queued: 0, note: "The research key is not set. Nothing was started." };
@@ -204,7 +204,7 @@ export async function startResearch(
     }
     if (receipt) {
       return { queued, note: (receipt.delivered ?? 0) + " delivered today. " +
-        (receipt.reason ?? ((receipt.stock ?? 0) + " verified ideas in reserve.")) };
+        (receipt.reason ?? ((receipt.stock ?? 0) + " reviewed ideas in reserve.")) };
     }
     if (journey.scouting && waitingForMember >= buffer) {
       return {

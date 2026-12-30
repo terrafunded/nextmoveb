@@ -1,25 +1,41 @@
 # Next Move B · how it is built
 
-## Daily ideas (migration 009)
+## Daily ideas (migrations 009 to 011)
 
 When `daily_briefs` is enabled the publication and waiting rules here
 supersede the older scout and waiting-pile rules below. While exploration
 is open, including before day one, the worker and planner reconcile the
 actual UTC releases every five minutes. The three slots open at 09:00 UTC,
-one per lane. At noon a different verified lane may fill a gap. Earlier
+preferring one per lane. A second pass fills any gap immediately with a
+different reviewed idea from any lane. Earlier
 unread ideas stay on the list. Explicit pauses and the journey gates still
 apply. The Engine page shows the last check, published count and reserve.
 A missing delivery after noon creates one engine note for that day.
 
-Discovery searches for prices and a buyer route separately, then reviews
-each candidate. With the default model, buyer lookup and three of four
-regular offer lookups use Haiku. After repeated misses, two independent
-offer lookups each have one web query. A cheap, offline planning step
-suggests tasks. A different call compares paid work with the earlier
-catalog. Commercial and profile review and reports stay on Sonnet.
-Every request uses its own model pricing in the same monthly ledger.
-Search result URLs and titles are preserved. Before delivery, check public
-source availability and label a price that could only be found in search.
+Every new brief needs a real commercial source from the current search,
+a specific buyer, a deliverable, an owner role, a personal fit, a billing
+unit, a risk, a plausible low-cost test and an observable stop condition.
+A provider that quotes privately can qualify. A forecast, proven access,
+a first sale or a particular lane is optional. Explicit limits and
+exclusions, pilot conflicts, false claims and duplicate work stay out.
+Compare the actual purchase and operating decision, allowing different
+offers that use some of the same skills.
+
+The first search returns a qualitative observation and a proposed
+`test_plan`. The page reader checks any separate `published_terms` and
+the commercial reviewer checks the product, billing unit and recipient.
+A buyer search can add an independently sourced `first_buyer`. A missing
+or unrelated directory leaves the proposed test intact with access open.
+Losing a buyer link removes the route. Losing the commercial page removes
+the private brief. Historical briefs still require their original links.
+A page blocking the automatic reader cannot confirm a numeric price.
+The UI distinguishes a quoted service from a purchase and personal income.
+
+With the default model, lookups and comparisons use Haiku. Commercial
+review and full reports use Sonnet. The same four-query limit covers
+primary searches, any replacement and buyer lookup combined. Every
+request uses its model's pricing in the same monthly ledger. Review and
+save each idea separately so a later failure cannot erase a good result.
 A seven-day private reserve refills from below six towards
 nine, within the existing monthly cap and a paced discovery allowance.
 Profile and exclusion changes invalidate private drafts. Reactions affect
@@ -33,8 +49,10 @@ Migration 010 holds the existing daily share and monthly cap. When the first
 may use the remaining share. The last three are for the delivery window.
 Repeated worker failures stop that recovery.
 
-Run `tests/daily.sql` in a disposable database after all migrations. It
-simulates three mornings and a worker interruption without any paid calls.
+Run `tests/daily.sql` and `tests/daily-signals.sql` in a disposable database
+after all migrations. They simulate three mornings, a worker interruption,
+an empty category, unavailable research and report expansion without
+paid calls.
 
 ## What it does
 

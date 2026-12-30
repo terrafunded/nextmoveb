@@ -1,4 +1,4 @@
--- Disposable database only. Run after sql/001 through sql/009.
+-- Disposable database only. Run after all migrations.
 -- Reuse the actual function body on a fixed test clock, without exposing
 -- a client-controlled timestamp on the production RPC.
 begin;

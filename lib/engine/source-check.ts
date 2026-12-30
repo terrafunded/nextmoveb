@@ -156,16 +156,32 @@ export function amountOnPage(terms: string, html: string) {
   return claimed.length > 0 && claimed.every((n) => found.has(n));
 }
 
-/** A hard removal invalidates the offer. A site that disallows automated reads
- * does not invalidate the search evidence, but its number is not confirmed. */
+/** A provider's page is required. Losing an optional buyer page turns
+ * access back into a question. Never carry over an unconfirmed price. */
+export function applySourceChecks(candidate: ScoutLead, offer: Page, buyer?: Page) {
+  const { lead } = candidate;
+  if (offer.status === "gone") return false;
+  if (!lead.first_buyer || buyer?.status === "gone") {
+    if (!lead.test_plan) return false;
+    delete lead.first_buyer;
+    lead.acquisition = lead.test_plan.route;
+  }
+  lead.source_checked_at = new Date().toISOString();
+  const terms = lead.test_plan ? lead.published_terms : lead.first_evidence;
+  const matched = !!terms && !!offer.text && amountOnPage(terms, offer.text);
+  if (!matched) delete lead.published_terms;
+  lead.price_check = matched ? "matched" : "search";
+  return true;
+}
+
 export async function checkSources(candidate: ScoutLead) {
   const { lead } = candidate;
   const route = lead.first_buyer?.source.url;
   const offer = lead.sources[0]?.url;
-  if (!route || !offer) return false;
-  const [price, buyer] = await Promise.all([readPage(offer, true), readPage(route, false)]);
-  if (price.status === "gone" || buyer.status === "gone") return false;
-  lead.source_checked_at = new Date().toISOString();
-  lead.price_check = price.text && amountOnPage(lead.first_evidence, price.text) ? "matched" : "search";
-  return true;
+  if (!offer || (!route && !lead.test_plan)) return false;
+  const [price, buyer] = await Promise.all([
+    readPage(offer, !lead.test_plan || !!lead.published_terms),
+    route ? readPage(route, false) : undefined,
+  ]);
+  return applySourceChecks(candidate, price, buyer);
 }

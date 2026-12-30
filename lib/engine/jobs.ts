@@ -130,7 +130,7 @@ async function runDossierBuild(job: Job, budgetMs: number): Promise<JobResult> {
   }
   const [{ profile }, settings] = await Promise.all([getProfile(), getSettings()]);
   const own = opportunity.origin === "member" || job.payload.own === true;
-  const checkBuyer = !own && !!opportunity.lead.first_buyer;
+  const checkBuyer = !own && !!(opportunity.lead.first_buyer || opportunity.lead.test_plan);
 
   if (!own && scoutSlot(job.payload) && !viewJourney(await getJourney()).scouting) {
     return { skipped: "Exploration ended." };

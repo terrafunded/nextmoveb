@@ -13,10 +13,14 @@ const { LeadSchema } = load("@/lib/types");
 const components = { "@/lib/vocab": load("@/lib/vocab"), "@/lib/source-url": load("@/lib/source-url") };
 function ui(path) {
   const { outputText } = ts.transpileModule(readFileSync(`components/${path}.tsx`, "utf8"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+      jsx: ts.JsxEmit.ReactJSX,
+    },
   });
   const exports = {};
-  compileFunction(outputText, ["require", "exports"])(id => components[id] ?? require(id), exports);
+  compileFunction(outputText, ["require", "exports"])((id) => components[id] ?? require(id), exports);
   return exports;
 }
 components["@/components/ui"] = ui("ui");
@@ -55,10 +59,16 @@ test("the first buyer test shows the current access status without turning a dir
 
 test("the pending card shows the work without repeating an unverified add-on price or link", () => {
   const claim = "Sample fee of $87";
-  const lead = LeadSchema.parse({ first_buyer: example, you_would: "Check schedules",
-    pitch: claim, why_it_pays: claim, first_evidence: claim, unknown: claim,
-    sources: [{ title: "Add-ons", url: "https://example.org/prices" }] });
-  const draw = data => renderToStaticMarkup(createElement(LeadBlock, { lead: data }));
+  const lead = LeadSchema.parse({
+    first_buyer: example,
+    you_would: "Check schedules",
+    pitch: claim,
+    why_it_pays: claim,
+    first_evidence: claim,
+    unknown: claim,
+    sources: [{ title: "Add-ons", url: "https://example.org/prices" }],
+  });
+  const draw = (data) => renderToStaticMarkup(createElement(LeadBlock, { lead: data }));
   const pending = draw(lead);
   assert.match(pending, /Check schedules/);
   assert.ok(!pending.includes(claim));
@@ -68,12 +78,70 @@ test("the pending card shows the work without repeating an unverified add-on pri
 });
 
 test("legacy leads, incomplete buyer tests and invalid sources leave no empty panel or link", () => {
-  for (const buyer of [LeadSchema.parse({}).first_buyer, null, { ...example, signal: " " },
-    { ...example, source: null }]) {
+  for (const buyer of [
+    LeadSchema.parse({}).first_buyer,
+    null,
+    { ...example, signal: " " },
+    { ...example, source: null },
+  ]) {
     assert.equal(render(buyer), "");
   }
-  for (const url of ["", "mailto:test@example.org", "javascript:void(0)", "https://", "https:///example.org",
-    "https://sample@example.org", "https://invalid host/"]) {
+  for (const url of [
+    "",
+    "mailto:test@example.org",
+    "javascript:void(0)",
+    "https://",
+    "https:///example.org",
+    "https://sample@example.org",
+    "https://invalid host/",
+  ]) {
     assert.equal(render({ ...example, source: { ...example.source, url } }), "");
   }
+});
+
+test("daily briefs show the actual market observation and label both unverified details in the app and digest", () => {
+  components["@/app/(app)/actions"] = {};
+  components["@/components/journey/auto-refresh"] = {};
+  components["@/components/dossier/controls"] = {};
+  components["./card-footer"] = {};
+  const { IdeaBrief } = ui("opportunity/brief");
+  const { BRIEFS } = components["@/lib/vocab"];
+  const { renderIdeasEmail } = load("@/lib/email/templates");
+  const o = {
+    id: "1",
+    title: "Service",
+    status: "ready",
+    kept_at: "saved",
+    lead: LeadSchema.parse({
+      test_plan: example,
+      first_evidence: "A provider describes this work.",
+      sources: [{ title: "Provider", url: "https://example.org/services" }],
+      you_get_paid: "Bill for each job.",
+      published_terms: "$250 per job",
+      price_check: "search",
+    }),
+  };
+  const draw = () => [
+    renderToStaticMarkup(createElement(IdeaBrief, { o, detail: { status: "saved" } })),
+    renderIdeasEmail("https://example.org", [o]).text,
+  ];
+  const [card, text] = draw();
+  for (const value of [card, text]) {
+    assert.ok(value.includes(o.lead.first_evidence));
+    assert.ok(value.includes(BRIEFS.priceOpen));
+    assert.ok(value.includes(BRIEFS.accessOpen));
+    assert.ok(!value.includes("$250"));
+    assert.ok(!value.includes(example.source.url));
+  }
+  for (const field of ["role", "test", "route", "signal"]) assert.ok(card.includes(example[field]));
+  assert.ok(card.includes(o.lead.sources[0].url) && card.includes(o.lead.you_get_paid));
+  o.lead.first_buyer = example;
+  o.lead.price_check = "matched";
+  const [updated, digest] = draw();
+  for (const value of [updated, digest]) {
+    assert.ok(value.includes(o.lead.published_terms));
+    assert.ok(value.includes(BRIEFS.limits));
+    assert.ok(!value.includes(BRIEFS.accessOpen));
+  }
+  assert.ok(updated.includes(example.source.url));
 });

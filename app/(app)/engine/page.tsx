@@ -29,7 +29,7 @@ import {
   type Opportunity,
   type Route,
 } from "@/lib/types";
-import { ENGINE_ACTIVITY, JOURNEY, LANE_LABEL, LANE_LINE, ROUTE_LABEL } from "@/lib/vocab";
+import { BRIEFS, ENGINE_ACTIVITY, JOURNEY, LANE_LABEL, LANE_LINE, ROUTE_LABEL } from "@/lib/vocab";
 import { Access } from "./access";
 import { ClearRehearsal, EmailStatus, OutOfScope, Pictures } from "./admin-tools";
 import { Controls } from "./controls";
@@ -316,7 +316,7 @@ export default async function EnginePage() {
   ) : paused ? (
     "Research is paused. Nothing runs until you resume it."
   ) : capReached ? (
-    daily ? "Paid research is on hold. Verified ideas in reserve can still be delivered." : "This month's budget is used up. Research starts again next month."
+    daily ? BRIEFS.paused : "This month's budget is used up. Research starts again next month."
   ) : glance.state === "working" ? (
     "A round is running now."
   ) : view.phase === "test" ? (
@@ -377,13 +377,13 @@ export default async function EnginePage() {
       </div>
 
       {daily && isAdmin ? (
-        <Section title="Daily ideas" sub="Verified ideas stay private until publication. Below six, the engine works towards nine within the budget.">
+        <Section title={BRIEFS.title} sub={BRIEFS.stock}>
           {delivery ? (
             <div className="flex flex-col gap-2">
               <p className="num font-semibold">
                 {delivery.day} UTC · {delivery.delivered} of {delivery.target} published · {delivery.stock} in reserve
               </p>
-              <p className="sm">Last checked <LocalTime iso={delivery.checked_at} mode="relative" /> · {delivery.attempts} searches scheduled</p>
+              <p className="sm">Last checked <LocalTime iso={delivery.checked_at} mode="relative" /> · {delivery.attempts} {BRIEFS.scheduled}</p>
               {delivery.state === "short" ? <p role="alert">Some ideas are missing. Delivery checks continue today.</p> : null}
               {delivery.reason ? <p className="sm">{delivery.reason}</p> : null}
               {stats && stats.days > 0 ? (

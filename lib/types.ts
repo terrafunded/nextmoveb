@@ -139,6 +139,9 @@ export const FirstBuyerSchema = z.object({
 });
 export type FirstBuyer = z.infer<typeof FirstBuyerSchema>;
 
+/** Proposed outreach and stop rule. No claim of a verified channel. */
+export const TestPlanSchema = FirstBuyerSchema.omit({ source: true });
+
 export const LeadSchema = lenient({
   /** Null for a lead the member typed in, until the dossier places it. */
   lane: z.enum(LANES).nullable().catch(null),
@@ -149,6 +152,9 @@ export const LeadSchema = lenient({
   you_get_paid: str,
   acquisition: str.optional(),
   first_buyer: FirstBuyerSchema.optional().catch(undefined),
+  test_plan: TestPlanSchema.optional().catch(undefined),
+  /** A price is separate from the qualitative market signal and can be removed independently. */
+  published_terms: buyerLine.optional().catch(undefined),
   growth: str.optional(),
   advantage: str.optional(),
   why_it_pays: str,

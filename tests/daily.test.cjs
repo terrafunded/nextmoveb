@@ -60,7 +60,7 @@ test("current interests change order without banning other work, undo removes th
   assert.equal(nextSupplyLane([rows[0], sample("3", "Other", "contrast")], [], [], day), "digital");
   assert.notEqual(nextSupplyLane([], Array(6).fill({ lane: "known" }), [], day), "known");
 });
-test("a brief needs price and independent buyer evidence and never claims owner income", () => {
+test("without a proposed test a legacy brief still needs independent buyer evidence and never claims owner income", () => {
   const { candidate } = sample("1", "Choose illustrations");
   assert.equal(briefCard(candidate).keep.amount, null);
   for (const key of ["first_evidence", "unknown", "first_buyer", "you_would", "pitch"]) {
@@ -74,7 +74,7 @@ test("zero-cost releases are visible in the admin publication count", () => {
     [{ night: day, searches: 0, leads: 1, published: 1, cost: 0 }],
   );
 });
-async function supplyFixture(emptyFirst) {
+async function supplyFixture(emptyFirst, gap = "") {
   const settings = { daily_briefs: true, never_propose: [], blocked_domains: [], dossiers_per_night: 3 };
   const calls = [],
     saved = [],
@@ -115,6 +115,7 @@ async function supplyFixture(emptyFirst) {
       return { data: { queued: params.p_job ? 0 : 1, accepted: params.p_batch.length } };
     },
   };
+  const { SessionError } = load("@/lib/engine/anthropic");
   const supply = loader({
     "@/lib/config": { config: { monthlyCapUsd: 100, anthropicKey: "fixture" } },
     "@/lib/supabase": { db: () => service, must: (r) => r.data },
@@ -138,11 +139,22 @@ async function supplyFixture(emptyFirst) {
       checkSources: async () => true,
     },
     "@/lib/engine/anthropic": {
+      SessionError,
       runSession: async (input) => {
         calls.push([input.tool.name, input.maxSearches]);
         const leads = [sample("1", "Inspect catalogs"), sample("2", "Plan deliveries")].map(
-          ({ candidate: c }) => ({ ...c, ...c.lead }),
+          ({ candidate: c }) => ({
+            ...c,
+            ...c.lead,
+            first_evidence: "A provider offers this service by quote.",
+            test_plan: { ...buyer, route: "Look for new stores and ask their purchasers." },
+          }),
         );
+        if (input.tool.name === "submit_buyers" && gap === "timeout") {
+          const err = new SessionError("Timeout", "timeout");
+          err.cost_usd = 0.02;
+          throw err;
+        }
         return {
           searches: input.maxSearches,
           cost_usd: 0.05,
@@ -151,16 +163,17 @@ async function supplyFixture(emptyFirst) {
               ? { leads: [] }
               : calls.length === (emptyFirst ? 2 : 1)
                 ? { leads: emptyFirst ? leads.slice(0, 1) : leads }
-                : { buyers: [2, 1].map((ref) => ({ ref, first_buyer: buyer })) },
+                : { buyers: gap === "missing" ? [] : [2, 1].map((ref) => ({ ref, first_buyer: buyer })) },
         };
       },
     },
     "@/lib/engine/review": {
       repeatsWork: () => false,
       reviewBrief: async ({ candidate }) => {
-        routes.push(candidate.lead.first_buyer.source.url);
-        if (routes.length === 2) throw Error("Interrupted second review");
-        return { accepted: true, cost_usd: 0.05, lane:"digital" };
+        routes.push(candidate.lead.first_buyer?.source.url);
+        if (gap === "review" && routes.length === 1) throw new SessionError("Cut short", "not_ready");
+        if (!gap && routes.length === 2) throw Error("Interrupted second review");
+        return { accepted: true, cost_usd: 0.05, lane: "digital", useTerms: false, useRoute: !gap };
       },
     },
   })("@/lib/engine/supply");
@@ -179,7 +192,7 @@ test("the heartbeat schedules research and each accepted brief is durable before
   assert.deepEqual(routes, [buyer.source.url, buyer.source.url]);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].candidate.title, "Assignment 1");
-  assert.equal(saved[0].candidate.lead.lane,"digital");
+  assert.equal(saved[0].candidate.lead.lane, "digital");
   settings.never_propose = ["New exclusion"];
   assert.ok((await supply.buildSupply(job, 500000)).skipped);
   assert.equal(calls.length, 2);
@@ -196,6 +209,38 @@ test("empty market searches still leave an offer lookup and an independent buyer
   assert.equal(result.searches, 4);
   assert.equal(saved.length, 1);
 });
+test("a missing directory, a directory timeout or a rejected link keeps the reviewed test without a fictitious buyer source", async () => {
+  for (const gap of ["missing", "timeout", "unrelated"]) {
+    const { calls, saved, supply, job } = await supplyFixture(false, gap);
+    const result = await supply.buildSupply(job, 500000);
+    assert.deepEqual(calls, [
+      ["submit_briefs", 2],
+      ["submit_buyers", 2],
+    ]);
+    assert.equal(result.searches, 4);
+    assert.equal(result.accepted, 2);
+    assert.equal(result.withPrice, 0);
+    assert.equal(result.withRoute, 0);
+    assert.equal(saved.length, 2);
+    for (const { candidate, card } of saved) {
+      assert.equal(candidate.lead.first_buyer, undefined);
+      assert.equal(candidate.lead.test_plan.source, undefined);
+      assert.match(candidate.lead.acquisition, /Look for new stores/);
+      assert.equal(card.uncertain.access.state, "open");
+      assert.equal(card.keep.amount, null);
+      assert.ok(candidate.lead.sources[0].url);
+    }
+  }
+});
+
+test("an incomplete first review cannot cancel a separate candidate or let the first through", async () => {
+  const { supply, job, saved } = await supplyFixture(false, "review");
+  const result = await supply.buildSupply(job, 500000);
+  assert.equal(result.accepted, 1);
+  assert.equal(saved[0].candidate.title, "Assignment 2");
+  assert.match(result.reason, /Incomplete commercial review/);
+});
+
 test("the digest works before day one, with opt-in, and never includes older cards or repeats", async () => {
   const sent = [];
   let mark = null,
@@ -331,8 +376,8 @@ test("failed rounds get separate tasks and no planned URL or previous task is ac
     operation: name,
     buyer: "Active customers",
     purchase: name,
-    price_query: name + " prices",
-    buyer_directory: "Member register",
+    query: name + " services",
+    outreach: "Ask a buyer",
   });
   const prior = { title: "Plan schedules", work: "Plan schedules" };
   const targets = assignTargets(
@@ -373,12 +418,12 @@ test("shared management skills are not a duplicate, relabeling and identical pai
     differenceProblem({ ...distinct, same_operating_decision: true, same_paid_output: true }, 1, "digital"),
     /Repeated/,
   );
-  assert.match(differenceProblem(distinct, 1, "contrast"), /different market/);
+  assert.equal(differenceProblem({ ...distinct, same_operating_decision: true }, 1), null);
   assert.match(differenceProblem({ closest: 1 }, 1, "known"), /incomplete/);
   assert.match(differenceProblem({ ...distinct, closest: 2 }, 1, "known"), /incomplete/);
 });
 
-test("a search lane can change only through a separate classification and its own lane checks", async () => {
+test("an independent classification can move a search into a better suited category", async () => {
   const { compareWork } = loader({
     "@/lib/engine/anthropic": {
       runSession: async () => ({
@@ -408,15 +453,286 @@ test("a search lane can change only through a separate classification and its ow
   assert.equal(result.problem, null);
 });
 
-
-test("market review can correct a proposed category, but never ignore commercial, viability or access gates",()=>{
-  const {checkBriefVerdict}=loader({"@/lib/engine/anthropic":{}})("@/lib/engine/review");
-  const ok={classification:"known",economics:"open",separate_from_pilot:true,buyer_identified:true,
-    public_path:true,testable:true,respects_limits:true,paying_source:1,reason:"The buyer is reachable."};
-  assert.equal(checkBriefVerdict(ok,1,false).lane,"known");
-  for(const change of [{classification:"contrast"},{classification:"no_fit"},{economics:"ruled_out"},
-    {paying_source:0},{paying_source:2},{buyer_identified:false},{public_path:false},{testable:false},
-    {separate_from_pilot:false},{respects_limits:false}]){
-    assert.equal(checkBriefVerdict({...ok,...change},1,false).accepted,false);
+test("a category, an unpriced offer or an unproven directory cannot veto a test with a real market signal", () => {
+  const { checkBriefVerdict } = loader({ "@/lib/engine/anthropic": {} })("@/lib/engine/review");
+  const ok = {
+    classification: "known",
+    economics: "open",
+    separate_from_pilot: true,
+    buyer_identified: true,
+    public_path: false,
+    terms_match: false,
+    testable: true,
+    respects_limits: true,
+    source_matches: true,
+    reason: "The buyer can be tested.",
+  };
+  for (const classification of ["known", "digital", "contrast"]) {
+    const result = checkBriefVerdict({ ...ok, classification });
+    assert.equal(result.accepted, true);
+    assert.equal(result.useTerms, false);
+    assert.equal(result.useRoute, false);
+    assert.equal(result.lane, classification);
   }
+  for (const change of [
+    { classification: "no_fit" },
+    { economics: "ruled_out" },
+    { source_matches: false },
+    { buyer_identified: false },
+    { testable: false },
+    { separate_from_pilot: false },
+    { respects_limits: false },
+  ]) {
+    assert.equal(checkBriefVerdict({ ...ok, ...change }).accepted, false);
+  }
+});
+
+function commercialExample() {
+  const { candidate } = sample("1", "Sequence print runs");
+  return {
+    ...candidate,
+    ...candidate.lead,
+    first_evidence: "The operator offers a printed catalog.",
+    test_plan: { ...buyer },
+    published_terms: "$150 per catalog",
+    price_check: "matched",
+    source_checked_at: "pretend",
+  };
+}
+
+test("search observations survive missing prices but cannot supply their own buyer proof, page read or invented figures", () => {
+  const { marketIdeas } = load("@/lib/engine/market");
+  const original = commercialExample();
+  const [idea] = marketIdeas({ leads: [original] });
+  assert.ok(idea.lead.test_plan);
+  for (const key of ["price_check", "first_buyer", "source_checked_at"])
+    assert.equal(idea.lead[key], undefined);
+  assert.equal(idea.lead.test_plan.source, undefined);
+  assert.equal(marketIdeas({ leads: [{ ...original, published_terms: null }] }).length, 1);
+  for (const change of [
+    { sources: [] },
+    { sources: [{ title: "Empty", url: "" }] },
+    { first_evidence: "" },
+    { test_plan: null },
+    { test_plan: { ...buyer, trigger: " " } },
+    { test_plan: { ...buyer, test: "Ask for $99" } },
+    { first_evidence: "You earn $10,000" },
+    { pitch: "100 percent return" },
+    { you_get_paid: "Email a@example.org" },
+    { unknown: "https://example.org" },
+  ]) {
+    const valid = marketIdeas({ leads: [{ ...original, ...change }, original] });
+    assert.equal(valid.length, 1);
+  }
+});
+
+test("invalid route and price can be stripped independently, while the commercial source is mandatory", () => {
+  const { marketIdeas, keepSupportedDetails } = load("@/lib/engine/market");
+  const { applySourceChecks } = load("@/lib/engine/source-check");
+  const [idea] = marketIdeas({ leads: [commercialExample()] });
+  const available = { status: "available", text: "Catalog for $150" };
+  idea.lead.first_buyer = buyer;
+  assert.ok(applySourceChecks(idea, available, available));
+  assert.equal(idea.lead.price_check, "matched");
+  keepSupportedDetails(idea, true, true);
+  assert.ok(idea.lead.published_terms && idea.lead.first_buyer);
+  const mismatched = structuredClone(idea);
+  keepSupportedDetails(mismatched, false, false);
+  assert.equal(mismatched.lead.first_buyer, undefined);
+  assert.equal(mismatched.lead.published_terms, undefined);
+  assert.equal(briefCard(mismatched).uncertain.access.state, "open");
+  assert.ok(applySourceChecks(idea, available, { status: "gone" }));
+  assert.equal(idea.lead.first_buyer, undefined);
+  assert.ok(idea.lead.published_terms);
+  assert.ok(applySourceChecks(idea, { status: "available", text: "Now ask for a quote" }));
+  assert.equal(idea.lead.published_terms, undefined);
+  assert.equal(idea.lead.price_check, "search");
+  assert.ok(briefCard(idea));
+  assert.equal(applySourceChecks(idea, { status: "gone" }), false);
+});
+
+test("an investigation of a proposed route gets the work and test, never the brief's price or vendor page", () => {
+  const { marketIdeas } = load("@/lib/engine/market");
+  const { dossierPrompt } = load("@/lib/engine/prompts");
+  const [opportunity] = marketIdeas({ leads: [commercialExample()] });
+  const prompt = dossierPrompt({ opportunity, own: false });
+  assert.ok(prompt.includes(opportunity.lead.test_plan.test));
+  assert.ok(prompt.includes(opportunity.lead.you_would));
+  assert.ok(!prompt.includes(opportunity.lead.published_terms));
+  assert.ok(!prompt.includes(opportunity.lead.sources[0].url));
+  assert.match(prompt, /find buyers independently/i);
+});
+
+test("an older mixed price paragraph is hidden on a failed check, leaving the source link intact", () => {
+  const { briefMarket, BRIEFS } = load("@/lib/vocab");
+  const { lead } = sample("3", "Prepare a run").candidate;
+  lead.price_check = "search";
+  const summary = briefMarket(lead);
+  assert.equal(summary.note, BRIEFS.priceOpen);
+  assert.ok(!summary.observation.includes("$100"));
+  assert.ok(lead.sources[0].url);
+  lead.price_check = "matched";
+  assert.equal(briefMarket(lead).observation, lead.first_evidence);
+});
+
+test("the next automatic job recovers after misses with real parsers, URL checks and the same paid allowance", async () => {
+  // Simulate a truncated planner and two failed directory lookups. The
+  // research API and persistence are local doubles. All review logic runs.
+  const usage = [],
+    writes = [],
+    calls = [];
+  let scope,
+    offers = 0,
+    reviews = 0,
+    spent = 0;
+  const prior = [1, 2].map(() => ({ lane: "known", reason: "No directory", accepted: "0" }));
+  const service = {
+    from(table) {
+      const rows = { data: table === "nm_jobs" ? prior : [] };
+      for (const key of ["select", "eq", "gt", "gte", "is", "order", "limit"]) rows[key] = () => rows;
+      return rows;
+    },
+    rpc(name, args) {
+      assert.equal(name, "nm_sync_ideas");
+      scope = args.p_scope;
+      writes.push(...args.p_batch);
+      return { data: { queued: args.p_job ? 0 : 1, accepted: args.p_batch.length } };
+    },
+  };
+  class Model {
+    messages = {
+      stream(request) {
+        const name = request.tools.at(-1).name;
+        const web = request.tools.find((t) => t.name === "web_search");
+        const searches = web?.max_uses ?? 0;
+        calls.push([name, searches]);
+        if (searches) assert.deepEqual(web.blocked_domains, ["blocked.example.org"]);
+        const content = [];
+        let input;
+        if (name === "submit_briefs") {
+          const ref = ++offers;
+          const url = "https://example.org/offer/" + ref;
+          const offer = {
+            ...commercialExample(),
+            title: "New offer " + ref,
+            you_would: "Prepare item " + ref,
+            sources: [{ title: "Model description", url }],
+            published_terms: null,
+          };
+          content.push({
+            type: "web_search_tool_result",
+            content: [{ type: "web_search_result", title: "Actual page " + ref, url }],
+          });
+          input = { leads: [offer] };
+        } else if (name === "submit_buyers") {
+          input = { buyers: [1, 2].map((ref) => ({ ref, first_buyer: null, missing: "No public list" })) };
+        } else if (name === "compare_work") {
+          input = {
+            closest: 1,
+            best_lane: "digital",
+            previous_purchase: "Other output",
+            proposed_purchase: "New output",
+            same_operating_decision: true,
+            same_paid_output: false,
+            relabeled_service: false,
+            same_buyer_industry: true,
+            same_revenue_model: true,
+            reason: "A different customer purchase.",
+          };
+        } else if (name === "check_brief") {
+          const allowed = ++reviews === 2;
+          input = {
+            source_matches: true,
+            terms_match: false,
+            public_path: false,
+            buyer_identified: true,
+            testable: true,
+            respects_limits: allowed,
+            separate_from_pilot: true,
+            economics: "open",
+            classification: "contrast",
+            reason: allowed ? "Usable test." : "Explicit exclusion.",
+          };
+        } else assert.equal(name, "plan_markets");
+        if (input) content.push({ type: "tool_use", id: "submission", name, input });
+        return {
+          finalMessage: async () => ({
+            stop_reason: input ? "tool_use" : "max_tokens",
+            content,
+            usage: {
+              input_tokens: 300,
+              output_tokens: 100,
+              server_tool_use: { web_search_requests: searches },
+            },
+          }),
+        };
+      },
+    };
+  }
+  const checks = load("@/lib/engine/source-check");
+  const local = loader({
+    "@anthropic-ai/sdk": { default: Model, APIError: class extends Error {} },
+    "@/lib/config": { config: { model: "claude-sonnet-5-5", anthropicKey: "fixture", monthlyCapUsd: 1 } },
+    "@/lib/db": {
+      getSettings: () => ({
+        daily_briefs: true,
+        dossiers_per_night: 3,
+        blocked_domains: ["blocked.example.org"],
+        never_propose: [],
+      }),
+      getProfile: () => ({ completed_at: day, updated_at: day, profile: ProfileSchema.parse({}) }),
+      getExperiment: () => null,
+      getJourney: () => JourneySchema.parse({}),
+      listReactions: () => [],
+      monthCostUsd: () => spent,
+      recordUsage: (u) => {
+        usage.push(u);
+        spent += u.cost_usd;
+      },
+    },
+    "@/lib/supabase": { db: () => service, must: (r) => r.data },
+    "@/lib/engine/context": { engineContext: () => ({ neverPropose: [] }) },
+    "@/lib/engine/store": {
+      nightOf: () => day,
+      listOpportunityBriefs: () => [{ title: "Prior offer", work: "Other work" }],
+    },
+    "@/lib/engine/source-check": {
+      ...checks,
+      checkSources: async (item) => checks.applySourceChecks(item, { status: "available" }),
+    },
+  });
+  const supply = local("@/lib/engine/supply");
+  assert.equal((await supply.syncIdeas()).queued, 1);
+  const job = {
+    id: "synthetic",
+    night: day,
+    payload: { supply: true, scope, lane: "known", turn: 1 },
+    attempts: 1,
+  };
+  const result = await supply.buildSupply(job, 500000);
+  assert.deepEqual(calls.slice(0, 4), [
+    ["plan_markets", 0],
+    ["submit_briefs", 1],
+    ["submit_briefs", 1],
+    ["submit_buyers", 2],
+  ]);
+  assert.equal(usage.filter((u) => !u.ok).length, 1);
+  assert.equal(
+    usage.reduce((a, u) => a + u.searches, 0),
+    4,
+  );
+  assert.equal(usage.filter((u) => u.kind === "scout_review").length, 2);
+  assert.equal(result.accepted, 1);
+  assert.match(result.reason, /Explicit exclusion/);
+  assert.equal(writes.length, 1);
+  const { candidate, card } = writes[0];
+  assert.equal(candidate.lead.sources[0].title, "Actual page 2");
+  assert.equal(candidate.lead.lane, "contrast");
+  assert.equal(candidate.lead.first_buyer, undefined);
+  assert.equal(card.uncertain.access.state, "open");
+  assert.ok(Math.abs(result.cost_usd - spent) < 0.00001);
+  const n = calls.length;
+  spent = 0.61;
+  assert.match((await supply.buildSupply(job, 500000)).skipped, /monthly limit/);
+  assert.equal(calls.length, n);
 });

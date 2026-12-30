@@ -9,6 +9,7 @@ import type {
   Interest,
   LadderState,
   Lane,
+  Lead,
   RoleTag,
   Route,
   Stage,
@@ -114,7 +115,7 @@ export function howItWorks(input: { daily?: boolean; perNight: number; pile: num
       {
         key: "night",
         title: input.daily ? "Fresh ideas each morning" : `Up to ${input.perNight} new ones a night`,
-        text: input.daily ? `We aim for ${Math.min(3,input.perNight)} verified ideas a day across three kinds of work. Unread ideas stay on the list without stopping new ones.` : `Three searches explore your advantages, strengths and unfamiliar opportunities. Each idea gets a separate review. Research pauses when ${input.pile} are waiting.`,
+        text: input.daily ? `We aim for ${Math.min(3,input.perNight)} ideas a day. We look for different kinds of work. Unread ideas stay on the list without stopping new ones.` : `Three searches explore your advantages, strengths and unfamiliar opportunities. Each idea gets a separate review. Research pauses when ${input.pile} are waiting.`,
       },
       {
         key: "learn",
@@ -520,9 +521,33 @@ export const BRIEFS = {
   newDay: "Today’s ideas", archive: "Earlier ideas",
   checking: "Research is queued or in progress. Your brief stays available here.",
   failed: "Research could not finish. You can try again in six hours.",
-  limits: "A published price is not a sale or a take-home estimate.",
-  searchOnly: "From search results. Check the current price on the linked page before relying on it.",
+  limits: "This is a published price. Sales and owner income still need checking.",
+  searchOnly: "The linked source gives context for this work. Check the terms directly with the provider.",
   saved: "Full report requested",
   declined: "The full review found a problem",
   preview: "First look",
+  signal: "What the source shows",
+  accessOpen: "This route to buyers still needs testing.",
+  priceOpen: "Price and owner income are unconfirmed.",
+  commercialTest: "What would count",
+  scheduled: "search batches scheduled",
+  stock: "Reviewed ideas stay private until publication. Below six, the engine works towards nine within the budget.",
+  paused: "Paid research is on hold. Ideas in reserve can still be delivered.",
 } as const;
+
+// Earlier briefs mixed quoted prices into the observation. If a new
+// page check cannot confirm those figures, keep the link but hide the copy.
+export function briefMarket(lead: Lead) {
+  const matched = lead.price_check === "matched";
+  if (lead.test_plan) {
+    const price = matched ? lead.published_terms : null;
+    return {
+      observation: [lead.first_evidence, price].filter(Boolean).join(" "),
+      note: price ? BRIEFS.limits : BRIEFS.priceOpen,
+    };
+  }
+  if (!matched && (lead.first_buyer || lead.price_check === "search")) {
+    return { observation: BRIEFS.searchOnly, note: BRIEFS.priceOpen };
+  }
+  return { observation: lead.first_evidence || lead.you_get_paid || "", note: matched ? BRIEFS.limits : "" };
+}

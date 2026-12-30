@@ -149,6 +149,35 @@ export const SCOUT_TOOL: SubmitTool = {
   },
 };
 
+// Early ideas need a real commercial example and a workable test. Price
+// and a second, independent buyer page add information when available.
+const briefItem = obj("A specific business the member could test.", {
+  ...(leadItem.properties as Json),
+  lane: { type: "string", enum: [...LANES], description: "Closest category. You can change the search category." },
+  title: str("Short searchable name of the work and who would buy it. No price or company name."),
+  pitch: str("Why the work could be enjoyable for this member and any important preference it bends."),
+  client_pays_for: str("The specific output a buyer would order. Describe the proposed offer in one sentence."),
+  you_get_paid: str("Proposed billing unit and when to charge. Leave the price open."),
+  first_evidence: str("One fact the linked operator, purchasing notice or award actually shows. No amounts, conjecture or claims about personal earnings."),
+  sources: { ...sources, minItems: 1, maxItems: 1, description: "The single best commercial page for that observation. Copy the exact URL from this search." },
+  published_terms: nullableStr("Optional. One price with currency and billing unit shown for this exact work on that page. Otherwise null. All figures belong here only."),
+  test_plan: obj("Proposed route and small paid test. No links, personal details, guarantees, amounts or implied access.", {
+    role: str("The person with budget authority and type of organization."),
+    trigger: str("A concrete sign to look for before making an offer."),
+    route: str("How to find one suitable organization and which role to approach. Frame as an action to try. No assumed introduction or list."),
+    test: str("A specific small paid offer to test this week. No assumed access."),
+    signal: str("What commitment to look for and a clear stopping point if it fails."),
+  }),
+});
+
+export const BRIEF_TOOL: SubmitTool = {
+  name: "submit_briefs",
+  description: "Submit one or two distinct commercial ideas. Skip unsupported examples. A quote or directory is optional.",
+  input_schema: obj("Results", {
+    leads: arr("Independent ideas, strongest first.", briefItem, { maxItems: 2 }),
+  }),
+};
+
 const buyerItem = obj("One route for the specified buyer problem.", {
   ref: { type: "integer", minimum: 1, maximum: 2, description: "The original ref in the request." },
   missing: nullableStr("Null with a public route. Otherwise explain why the results could not locate a relevant buyer."),
