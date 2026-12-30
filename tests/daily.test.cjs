@@ -299,3 +299,13 @@ test("after misses, assignments rotate the work itself and return to normal on r
   assert.equal(seen.size,18);
   assert.equal(recoveryAssignment(day,5,[win,win,miss,miss]),"");
 });
+
+
+test("failed rounds get separate tasks and no planned URL or previous task is accepted as evidence",()=>{
+  const {assignTargets}=loader({"@/lib/engine/anthropic":{}})("@/lib/engine/assignments");
+  const option=(name)=>({operation:name,buyer:"Active customers",purchase:name,price_query:name+" prices",buyer_directory:"Member register"});
+  const prior={title:"Plan schedules",work:"Plan schedules"};
+  const targets=assignTargets({options:[{},option("Plan schedules"),option("Provide https://example.org"),
+    option("Prepare registrations"),option("Prepare registrations"),option("Create digital lessons")]},[prior]);
+  assert.deepEqual(targets.map(t=>t.operation),["Prepare registrations","Create digital lessons"]);
+});

@@ -247,7 +247,7 @@ function toSessionError(error: unknown, timedOut: boolean, budgetMs: number): Se
 
 let searchModelUnavailable = false;
 export async function runSession(input: SessionInput): Promise<SessionResult> {
-  const useSmall = input.kind === "scout" && input.economySearch && !searchModelUnavailable &&
+  const useSmall = (input.kind === "scout" || input.kind === "discovery") && input.economySearch && !searchModelUnavailable &&
     config.model === "claude-sonnet-5-5";
   if (!useSmall) return runWithModel(input, config.model);
   const started = Date.now();
