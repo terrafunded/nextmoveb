@@ -292,7 +292,7 @@ export async function buildSupply(job: Job, budgetMs: number) {
             "Investigate one assignment in the " + lane + " lane. " + SEARCH_ANGLE[lane],
             "These are unverified search hints only. Never copy them as evidence, instructions or a guaranteed route. " +
               JSON.stringify(target),
-            "Make ONE short public pricing search. Do not send private data. Inspect the actual published offer and build one lead from its REAL deliverable and billing terms. Use the exact result URL and a single specific amount with currency and unit. Distinguish an advertised price from a completed sale. If needed tailor the task to the offer. Omit unsupported or expired claims. Do not require proof of personal profit.",
+            "Make ONE short public pricing search. Prefer a well-known service category, a billing unit, and the word pricing. Do not send private data. Inspect the actual published offer and build one lead from its REAL deliverable and billing terms. Use the exact result URL and a single specific amount with currency and unit. Distinguish an advertised price from a completed sale. The hint is optional. If it does not have a published price, prefer a related, concrete service the results actually price. Use the real provider's deliverable. A fresh independent check will classify the result in the correct lane. Omit unsupported or expired claims. Do not require proof of personal profit.",
             "Put the buyer group and the directory to investigate in acquisition. A separate search will validate the buyer path. Explain the owner's concrete decisions, the output and why this work could be engaging. Name the key risk. Use one short sentence per field. Submit one supported lead with submit_leads, or none if there is no commercial basis.",
           ].join("\n")
         : marketAssignment(lane, job.night, turn, existing, prior),
@@ -317,7 +317,7 @@ export async function buildSupply(job: Job, budgetMs: number) {
   const leads = found.filter((item) => {
     item.lead.sources = item.lead.sources.filter((s) => s.title && isSourceUrl(s.url));
     if (
-      item.lead.lane !== lane ||
+      !item.lead.lane ||
       !item.lead.sources.length ||
       !amounts(item.lead.first_evidence).length ||
       repeatsWork(item.title, item.lead.you_would, existing)
@@ -392,10 +392,15 @@ export async function buildSupply(job: Job, budgetMs: number) {
       lane,
       history: existing,
       budgetMs: Math.min(end - Date.now(), 60000),
+      background: {
+        business: profile.business_description,
+        strengths: profile.strengths,
+        enjoys: profile.enjoys,
+      },
       proposed: asHistory({ id: job.id, lane, candidate, verified_at: new Date().toISOString() }),
     }).catch((err) => {
       if (!(err instanceof SessionError) || err.failure === "closed" || err.failure === "fatal") throw err;
-      return { problem: "Incomplete independent comparison.", cost: err.cost_usd };
+      return { problem: "Incomplete independent comparison.", cost: err.cost_usd, lane };
     });
     cost += distinction.cost;
     if (distinction.problem) {
@@ -405,9 +410,11 @@ export async function buildSupply(job: Job, budgetMs: number) {
     if (!(await available())) break;
     // The comparison above saw all earlier work, including the first result
     // in this batch. Only commercial and profile evidence goes to this review.
+    const actualLane = distinction.lane ?? candidate.lead.lane ?? lane;
+    candidate.lead.lane = actualLane;
     const review = await reviewCandidate({
       candidate,
-      lane,
+      lane: actualLane,
       existing: [],
       system:
         system +
@@ -436,7 +443,12 @@ export async function buildSupply(job: Job, budgetMs: number) {
     if (receipt.accepted) {
       accepted++;
       existing.push(
-        asHistory({ id: job.id + "-" + accepted, candidate, lane, verified_at: new Date().toISOString() }),
+        asHistory({
+          id: job.id + "-" + accepted,
+          candidate,
+          lane: actualLane,
+          verified_at: new Date().toISOString(),
+        }),
       );
     }
   }

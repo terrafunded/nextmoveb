@@ -326,3 +326,16 @@ test("shared management skills are not a duplicate, relabeling and identical pai
   assert.match(differenceProblem({closest:1},1,"known"),/incomplete/);
   assert.match(differenceProblem({...distinct,closest:2},1,"known"),/incomplete/);
 });
+
+
+test("a search lane can change only through a separate classification and its own lane checks",async()=>{
+  const {compareWork}=loader({"@/lib/engine/anthropic":{runSession:async()=>({
+    output:{best_lane:"digital",closest:1,previous_purchase:"Invoice",proposed_purchase:"Track bookings",
+      same_operating_decision:false,same_paid_output:false,relabeled_service:false,same_buyer_industry:false,
+      same_revenue_model:true,reason:"The member uses a skill in another sector."},cost_usd:0.01,
+  })}})("@/lib/engine/assignments");
+  const result=await compareWork({history:[{title:"Invoice clients"}],proposed:{title:"Schedule capacity"},
+    background:{business:"",strengths:[],enjoys:[]},lane:"known"});
+  assert.equal(result.lane,"digital");
+  assert.equal(result.problem,null);
+});
