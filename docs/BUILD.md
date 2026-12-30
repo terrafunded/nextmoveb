@@ -13,7 +13,10 @@ A missing delivery after noon creates one engine note for that day.
 
 Discovery searches for prices and a buyer route separately, then reviews
 each candidate. With the default model, buyer lookup and three of four
-offer lookups use Haiku. Independent review and reports stay on Sonnet.
+regular offer lookups use Haiku. After repeated misses, two independent
+offer lookups each have one web query. A cheap, offline planning step
+suggests tasks. A different call compares paid work with the earlier
+catalog. Commercial and profile review and reports stay on Sonnet.
 Every request uses its own model pricing in the same monthly ledger.
 Search result URLs and titles are preserved. Before delivery, check public
 source availability and label a price that could only be found in search.

@@ -35,11 +35,14 @@ const operations = [
   "assemble a recurring digest of leads filtered by a purchasing trigger",
   "produce a self-service calculator or planning resource sold per user",
 ];
+export function operationPair(day: string, turn: number) {
+  const offset = (Math.floor(Date.parse(day) / 86400000) * 7 + (turn - 1) * 2) % operations.length;
+  return [operations[offset], operations[(offset + 1) % operations.length]];
+}
 export function recoveryAssignment(day: string, turn: number, prior: Attempt[]) {
   const completed = prior.filter((a) => a.accepted != null).slice(0, 4);
   if (completed.length < 2 || completed.filter((a) => Number(a.accepted) > 0).length >= 2) return "";
-  const offset = (Math.floor(Date.parse(day) / 86400000) * 7 + (turn - 1) * 2) % operations.length;
-  const pair = [operations[offset], operations[(offset + 1) % operations.length]];
+  const pair = operationPair(day, turn);
   return [
     "Both earlier approaches and the buyer channels need to change. Search for offers where YOU operate or produce the paid result. This time avoid advisory reports, generic consulting, software implementations, sales introductions, audits, training teams and scoping work for a specialist. Use the member's skills inside a different activity.",
     "Use these separate operations as search directions, one per query, selecting a buyer compatible with this lane. If one cannot fit, substitute another operating role. " +

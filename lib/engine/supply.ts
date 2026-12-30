@@ -16,6 +16,7 @@ import {
   nextSupplyLane,
   rankBriefs,
   recoveryAssignment,
+  operationPair,
   type Attempt,
   type StoredBrief,
 } from "./briefs";
@@ -275,8 +276,11 @@ export async function buildSupply(job: Job, budgetMs: number) {
   }
   // A weak round used to consume both web searches on the first hypothesis.
   // Two independent lookups share the same combined search limit.
-  const separate = targets.length === 2;
-  for (const target of separate ? targets : [null]) {
+  const separate = !!directions;
+  const lookups = separate
+    ? operationPair(job.night, turn).map((operation, i) => targets[i] ?? { operation })
+    : [null];
+  for (const target of lookups) {
     if (!(await available())) break;
     const market = await runSession({
       ...shared,
@@ -296,7 +300,16 @@ export async function buildSupply(job: Job, budgetMs: number) {
       maxSearches: separate ? 1 : 2,
       maxTokens: 12000,
       budgetMs: Math.min(separate ? 100000 : 175000, end - Date.now()),
+    }).catch((err) => {
+      if (!separate || !(err instanceof SessionError) || err.failure === "closed" || err.failure === "fatal")
+        throw err;
+      // An interrupted single lookup may already have consumed its web request.
+      cost += err.cost_usd;
+      searches++;
+      reasons.push("One price lookup did not finish.");
+      return null;
     });
+    if (!market) continue;
     searches += market.searches;
     cost += market.cost_usd;
     if (market.searches) found.push(...parseLeads(market.output).slice(0, separate ? 1 : 2));
@@ -380,6 +393,9 @@ export async function buildSupply(job: Job, budgetMs: number) {
       history: existing,
       budgetMs: Math.min(end - Date.now(), 60000),
       proposed: asHistory({ id: job.id, lane, candidate, verified_at: new Date().toISOString() }),
+    }).catch((err) => {
+      if (!(err instanceof SessionError) || err.failure === "closed" || err.failure === "fatal") throw err;
+      return { problem: "Incomplete independent comparison.", cost: err.cost_usd };
     });
     cost += distinction.cost;
     if (distinction.problem) {
