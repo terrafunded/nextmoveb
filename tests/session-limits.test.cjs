@@ -42,7 +42,7 @@ function setup(turns, state = {}) {
   });
   const { runSession } = load("@/lib/engine/anthropic");
   const run = (kind, maxSearches = 4) => runSession({
-    kind, jobId: "job", maxSearches, maxTokens: 3000,
+    kind, jobId: "job", maxSearches, maxTokens: 3000, economySearch:state.economySearch,
     system: "Instructions", user: "Task",
     blockedDomains: ["https://example.org/blocked"],
     tool: { name: state.tool ?? "submit", description: "Submit", input_schema: { type: "object" } },
@@ -230,4 +230,15 @@ test("daily mode checks monthly headroom before buying the first request",async(
   const {run,calls}=setup([submit()],{daily:true,spent:0.90});
   await assert.rejects(run("scout"),{failure:"closed",message:/budget/});
   assert.equal(calls.length,0);
+});
+
+
+test("only price and buyer retrieval use the cheaper model, priced in the shared ledger",async()=>{
+  const {run,calls,ledger}=setup([submit(true,2),submit(),submit()],{daily:true,economySearch:true});
+  await run("scout",2);
+  await run("scout_review",0);
+  await run("dossier",0);
+  assert.deepEqual(calls.map(c=>c.model),["claude-haiku-5-5","claude-sonnet-5-5","claude-sonnet-5-5"]);
+  assert.deepEqual(ledger.map(r=>r.cost_usd),[0.0205,0.01,0.01]);
+  assert.equal(calls[0].tools[0].max_uses,2);
 });

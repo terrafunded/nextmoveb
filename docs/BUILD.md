@@ -12,7 +12,12 @@ apply. The Engine page shows the last check, published count and reserve.
 A missing delivery after noon creates one engine note for that day.
 
 Discovery searches for prices and a buyer route separately, then reviews
-each candidate. A seven-day private reserve refills from below six towards
+each candidate. With the default model, buyer lookup and three of four
+offer lookups use Haiku. Independent review and reports stay on Sonnet.
+Every request uses its own model pricing in the same monthly ledger.
+Search result URLs and titles are preserved. Before delivery, check public
+source availability and label a price that could only be found in search.
+A seven-day private reserve refills from below six towards
 nine, within the existing monthly cap and a paced discovery allowance.
 Profile and exclusion changes invalidate private drafts. Reactions affect
 ranking. Saving a brief or requesting research queues a single full report

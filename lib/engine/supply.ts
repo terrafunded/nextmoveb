@@ -178,7 +178,9 @@ function marketAssignment(
   return [
     "Find two distinct paid offers to inspect this week. Submit both if supported. Use one search per unrelated service, with short generic public queries. Never include personal or private details.",
     "Lane " + lane + ". " + LANE_LINE[lane] + " " + SEARCH_ANGLE[lane],
-    "Try these directions or a more promising job within this lane. " + order.join(". "),
+    "Start from these two different kinds of work: " + order.slice(0,2).join(" / ") +
+      ". If a direction conflicts with the lane or profile, use these alternatives: " + order.slice(2).join(". "),
+    "Choose a specific productized service that is easy to see and buy on a provider's page. Pick a first test the member could carry out without already having a track record in that sector. Avoid repeating the same technology or type of advice across unrelated markets.",
     "Look first for public provider pricing pages, current funded requests or award notices. Use a common service name and a pricing or budget term. Read the offer and adapt the idea to it. Choose buyers for whom a directory or purchasing channel exists. A separate search will check the buyer path.",
     "Use the exact deliverable, buyer and billing unit being priced by an actual provider. Make the customer's purchase match that page. A technology license fee cannot justify a service fee. Avoid generic variations of earlier failed jobs, including failed jobs in other lanes. Use a different weekly task AND deliverable for the second source. If you adapt it, adapt only the sector or the first test.",
     "Read the commercial source and check the actual price terms. Skip expired offers, listings or time-limited channels that close in the next seven days. Use one directly supported numeric price, explicit currency symbol or percent and billing unit in first_evidence. Avoid combining several different prices. Identify what the money buys and who receives it. Distinguish a price from a sale. Never invent figures, infer personal income, reuse URLs from prior attempts, mention a private contact or assume a referral.",
@@ -230,6 +232,8 @@ export async function buildSupply(job: Job, budgetMs: number) {
   const market = await runSession({
     ...shared,
     kind: "scout",
+    // Keep one in four assignments on the primary model for wider coverage.
+    economySearch: Number(job.payload.turn) % 4 !== 0,
     system,
     user: marketAssignment(lane, job.night, Number(job.payload.turn), existing, prior),
     tool: SCOUT_TOOL,
@@ -273,8 +277,10 @@ export async function buildSupply(job: Job, budgetMs: number) {
   const buyers = await runSession({
     ...shared,
     kind: "scout",
+    economySearch: true,
     system: systemPrompt(profile, context, "buyers") + pilotLine,
-    user: buyerPrompt(tasks, limit),
+    user: buyerPrompt(tasks, limit) +
+      "\nPrefer a reachable first customer and a paid pilot a newcomer could actually offer. For large contracts, show a usable subcontract or a small direct purchase route. A bid requiring references or accreditation the member lacks cannot be the only route. Check access conditions. Skip calls closing within seven days.",
     tool: BUYERS_TOOL,
     maxSearches: limit,
     maxTokens: 6500,

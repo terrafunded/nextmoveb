@@ -51,6 +51,8 @@ export type SessionInput = {
   /** Web searches allowed. Zero leaves the search tool out. */
   maxSearches: number;
   maxTokens: number;
+  /** Small retrieval jobs only. Review, financial reasoning and reports keep the configured model. */
+  economySearch?: boolean;
   blockedDomains?: string[];
   /** Addresses that count as known besides the ones this session finds. */
   knownUrls?: string[];
@@ -243,9 +245,28 @@ function toSessionError(error: unknown, timedOut: boolean, budgetMs: number): Se
   return new SessionError(error instanceof Error ? error.message : String(error));
 }
 
+let searchModelUnavailable = false;
 export async function runSession(input: SessionInput): Promise<SessionResult> {
+  const useSmall = input.kind === "scout" && input.economySearch && !searchModelUnavailable &&
+    config.model === "claude-sonnet-5-5";
+  if (!useSmall) return runWithModel(input, config.model);
   const started = Date.now();
-  const model = config.model;
+  try {
+    return await runWithModel(input, "claude-haiku-5-5");
+  } catch (error) {
+    // Only a rejected, unbilled model request can fall back. Never repeat
+    // an incomplete or paid search or buy a second search allowance.
+    if (!(error instanceof SessionError) || error.cost_usd !== 0 ||
+        !/^Anthropic API (400|404):/.test(error.message) || !/model|web_search/i.test(error.message)) throw error;
+    searchModelUnavailable = true;
+    const budgetMs = (input.budgetMs ?? 240_000) - (Date.now() - started);
+    if (budgetMs < 5000) throw error;
+    return runWithModel({...input,budgetMs},config.model);
+  }
+}
+
+async function runWithModel(input: SessionInput,model:string): Promise<SessionResult> {
+  const started = Date.now();
   const budgetMs = input.budgetMs ?? 240_000;
   const totals: Totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, searches: 0 };
   const known = new Set<string>((input.knownUrls ?? []).map(normalizeUrl).filter(Boolean));
