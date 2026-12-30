@@ -74,7 +74,7 @@ test("zero-cost releases are visible in the admin publication count", () => {
     [{ night: day, searches: 0, leads: 1, published: 1, cost: 0 }],
   );
 });
-test("the heartbeat schedules research and each accepted brief is durable before the next review", async () => {
+async function supplyFixture(emptyFirst) {
   const settings = { daily_briefs: true, never_propose: [], blocked_domains: [], dossiers_per_night: 3 };
   const calls = [],
     saved = [],
@@ -128,7 +128,10 @@ test("the heartbeat schedules research and each accepted brief is durable before
     "@/lib/engine/store": { nightOf: () => day, listOpportunityBriefs: () => [] },
     "@/lib/engine/context": { engineContext: () => ({ neverPropose: [] }) },
     "@/lib/engine/assignments": {
-      compareWork: async ({history}) => {assert.equal(history.length,saved.length);return {problem:null,cost:0};},
+      compareWork: async ({ history }) => {
+        assert.equal(history.length, saved.length);
+        return { problem: null, cost: 0 };
+      },
     },
     "@/lib/engine/source-check": {
       amounts: load("@/lib/engine/source-check").amounts,
@@ -141,10 +144,14 @@ test("the heartbeat schedules research and each accepted brief is durable before
           ({ candidate: c }) => ({ ...c, ...c.lead }),
         );
         return {
-          searches: 2,
+          searches: input.maxSearches,
           cost_usd: 0.05,
           output:
-            calls.length === 1 ? { leads } : { buyers: [2, 1].map((ref) => ({ ref, first_buyer: buyer })) },
+            emptyFirst && calls.length === 1
+              ? { leads: [] }
+              : calls.length === (emptyFirst ? 2 : 1)
+                ? { leads: emptyFirst ? leads.slice(0, 1) : leads }
+                : { buyers: [2, 1].map((ref) => ({ ref, first_buyer: buyer })) },
         };
       },
     },
@@ -159,6 +166,11 @@ test("the heartbeat schedules research and each accepted brief is durable before
   })("@/lib/engine/supply");
   assert.equal((await supply.syncIdeas()).queued, 1);
   const job = { id: "test", night: day, payload: { lane: "known", turn: 1, scope }, attempts: 1 };
+
+  return { calls, saved, routes, supply, job, settings };
+}
+test("the heartbeat schedules research and each accepted brief is durable before the next review", async () => {
+  const { calls, saved, routes, supply, job, settings } = await supplyFixture(false);
   await assert.rejects(supply.buildSupply(job, 500000), /Interrupted second review/);
   assert.deepEqual(
     calls.map((row) => row[1]),
@@ -172,6 +184,16 @@ test("the heartbeat schedules research and each accepted brief is durable before
   assert.equal(calls.length, 2);
   settings.engine_paused = true;
   assert.equal((await supply.syncIdeas()).state, "closed");
+});
+test("empty market searches still leave an offer lookup and an independent buyer query within four", async () => {
+  const { calls, saved, supply, job } = await supplyFixture(true);
+  const result = await supply.buildSupply(job, 500000);
+  assert.deepEqual(
+    calls.map((c) => c[1]),
+    [2, 1, 1],
+  );
+  assert.equal(result.searches, 4);
+  assert.equal(saved.length, 1);
 });
 test("the digest works before day one, with opt-in, and never includes older cards or repeats", async () => {
   const sent = [];
@@ -287,55 +309,100 @@ test("source checks distinguish an expired page, a price shown and a blocked aut
   assert.equal(await checkSources(candidate), false);
 });
 
-
-test("after misses, assignments rotate the work itself and return to normal on recovery",()=>{
-  const {recoveryAssignment}=load("@/lib/engine/briefs");
-  const miss={lane:"known",accepted:"0",reason:"No channel"};
-  const win={...miss,accepted:"1"};
-  assert.equal(recoveryAssignment(day,2,[miss]),"");
-  const seen=new Set();
-  for(let i=1;i<=18;i++){
-    const task=recoveryAssignment(day,i,[miss,miss]);
-    assert.match(task,/operate or produce/);
+test("after misses, assignments rotate the work itself and return to normal on recovery", () => {
+  const { recoveryAssignment } = load("@/lib/engine/briefs");
+  const miss = { lane: "known", accepted: "0", reason: "No channel" };
+  const win = { ...miss, accepted: "1" };
+  assert.equal(recoveryAssignment(day, 2, [miss]), "");
+  const seen = new Set();
+  for (let i = 1; i <= 18; i++) {
+    const task = recoveryAssignment(day, i, [miss, miss]);
+    assert.match(task, /operate or produce/);
     seen.add(task);
   }
-  assert.equal(seen.size,18);
-  assert.equal(recoveryAssignment(day,5,[win,win,miss,miss]),"");
+  assert.equal(seen.size, 18);
+  assert.equal(recoveryAssignment(day, 5, [win, win, miss, miss]), "");
 });
 
-
-test("failed rounds get separate tasks and no planned URL or previous task is accepted as evidence",()=>{
-  const {assignTargets}=loader({"@/lib/engine/anthropic":{}})("@/lib/engine/assignments");
-  const option=(name)=>({operation:name,buyer:"Active customers",purchase:name,price_query:name+" prices",buyer_directory:"Member register"});
-  const prior={title:"Plan schedules",work:"Plan schedules"};
-  const targets=assignTargets({options:[{},option("Plan schedules"),option("Provide https://example.org"),
-    option("Prepare registrations"),option("Prepare registrations"),option("Create digital lessons")]},[prior]);
-  assert.deepEqual(targets.map(t=>t.operation),["Prepare registrations","Create digital lessons"]);
+test("failed rounds get separate tasks and no planned URL or previous task is accepted as evidence", () => {
+  const { assignTargets } = loader({ "@/lib/engine/anthropic": {} })("@/lib/engine/assignments");
+  const option = (name) => ({
+    operation: name,
+    buyer: "Active customers",
+    purchase: name,
+    price_query: name + " prices",
+    buyer_directory: "Member register",
+  });
+  const prior = { title: "Plan schedules", work: "Plan schedules" };
+  const targets = assignTargets(
+    {
+      options: [
+        {},
+        option("Plan schedules"),
+        option("Provide https://example.org"),
+        option("Prepare registrations"),
+        option("Prepare registrations"),
+        option("Create digital lessons"),
+      ],
+    },
+    [prior],
+  );
+  assert.deepEqual(
+    targets.map((t) => t.operation),
+    ["Prepare registrations", "Create digital lessons"],
+  );
 });
 
-
-test("shared management skills are not a duplicate, relabeling and identical paid work are",()=>{
-  const {differenceProblem}=loader({"@/lib/engine/anthropic":{}})("@/lib/engine/assignments");
-  const distinct={closest:1,previous_purchase:"Settle an invoice",proposed_purchase:"Schedule visits",
-    same_operating_decision:false,same_paid_output:false,relabeled_service:false,
-    same_buyer_industry:false,same_revenue_model:true,reason:"Different outputs"};
-  assert.equal(differenceProblem(distinct,1,"known"),null);
-  assert.match(differenceProblem({...distinct,relabeled_service:true},1,"known"),/Repeated/);
-  assert.match(differenceProblem({...distinct,same_operating_decision:true,same_paid_output:true},1,"digital"),/Repeated/);
-  assert.match(differenceProblem(distinct,1,"contrast"),/different market/);
-  assert.match(differenceProblem({closest:1},1,"known"),/incomplete/);
-  assert.match(differenceProblem({...distinct,closest:2},1,"known"),/incomplete/);
+test("shared management skills are not a duplicate, relabeling and identical paid work are", () => {
+  const { differenceProblem } = loader({ "@/lib/engine/anthropic": {} })("@/lib/engine/assignments");
+  const distinct = {
+    closest: 1,
+    previous_purchase: "Settle an invoice",
+    proposed_purchase: "Schedule visits",
+    same_operating_decision: false,
+    same_paid_output: false,
+    relabeled_service: false,
+    same_buyer_industry: false,
+    same_revenue_model: true,
+    reason: "Different outputs",
+  };
+  assert.equal(differenceProblem(distinct, 1, "known"), null);
+  assert.match(differenceProblem({ ...distinct, relabeled_service: true }, 1, "known"), /Repeated/);
+  assert.match(
+    differenceProblem({ ...distinct, same_operating_decision: true, same_paid_output: true }, 1, "digital"),
+    /Repeated/,
+  );
+  assert.match(differenceProblem(distinct, 1, "contrast"), /different market/);
+  assert.match(differenceProblem({ closest: 1 }, 1, "known"), /incomplete/);
+  assert.match(differenceProblem({ ...distinct, closest: 2 }, 1, "known"), /incomplete/);
 });
 
-
-test("a search lane can change only through a separate classification and its own lane checks",async()=>{
-  const {compareWork}=loader({"@/lib/engine/anthropic":{runSession:async()=>({
-    output:{best_lane:"digital",closest:1,previous_purchase:"Invoice",proposed_purchase:"Track bookings",
-      same_operating_decision:false,same_paid_output:false,relabeled_service:false,same_buyer_industry:false,
-      same_revenue_model:true,reason:"The member uses a skill in another sector."},cost_usd:0.01,
-  })}})("@/lib/engine/assignments");
-  const result=await compareWork({history:[{title:"Invoice clients"}],proposed:{title:"Schedule capacity"},
-    background:{business:"",strengths:[],enjoys:[]},lane:"known"});
-  assert.equal(result.lane,"digital");
-  assert.equal(result.problem,null);
+test("a search lane can change only through a separate classification and its own lane checks", async () => {
+  const { compareWork } = loader({
+    "@/lib/engine/anthropic": {
+      runSession: async () => ({
+        output: {
+          best_lane: "digital",
+          closest: 1,
+          previous_purchase: "Invoice",
+          proposed_purchase: "Track bookings",
+          same_operating_decision: false,
+          same_paid_output: false,
+          relabeled_service: false,
+          same_buyer_industry: false,
+          same_revenue_model: true,
+          reason: "The member uses a skill in another sector.",
+        },
+        cost_usd: 0.01,
+      }),
+    },
+  })("@/lib/engine/assignments");
+  const result = await compareWork({
+    history: [{ title: "Invoice clients" }],
+    proposed: { title: "Schedule capacity" },
+    background: { business: "", strengths: [], enjoys: [] },
+    lane: "known",
+  });
+  assert.equal(result.lane, "digital");
+  assert.equal(result.problem, null);
 });
