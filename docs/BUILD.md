@@ -22,7 +22,11 @@ Compare the actual purchase and operating decision, allowing different
 offers that use some of the same skills. One of the existing lookups
 starts with the buyer. A documented award or request moves an idea up in
 the ranking. A provider's offer can still qualify. The brief explains
-why hiring an outsider might make sense with an existing team.
+why hiring an outsider might make sense with an existing team. Within a
+morning's selection, compare the actual work, type of deliverable and
+billing against ideas already picked. Variety can change the order, but
+no idea is discarded for overlap in those features alone. This ranking
+runs locally and uses no additional model or search calls.
 
 The first search returns a qualitative observation and a proposed
 `test_plan`. The page reader checks any separate `published_terms` and

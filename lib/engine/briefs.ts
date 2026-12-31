@@ -97,7 +97,49 @@ function overlap(a: Set<string>, b: Set<string>) {
   return n / Math.max(a.size, b.size);
 }
 
-export function rankBriefs(rows: StoredBrief[], history: OpportunityBrief[], reactions: Reaction[]) {
+// Compare the work and purchase across categories. A different industry
+// can still leave the member doing the same thing all week.
+export type DailyWork = { lane: Lane; work?: string; purchase?: string; payment?: string };
+
+function activity(row: DailyWork) {
+  const purchase = row.purchase ?? "";
+  const payment = row.payment ?? "";
+  const formats: [string, RegExp][] = [
+    ["assessment", /\b(audit|review|assessment|diagnostic|analysis|report)s?\b/i],
+    ["instruction", /\b(training|workshop|course|lesson|coaching|class|seminar)s?\b/i],
+    ["access", /\b(subscription|license|membership)s?\b/i],
+    ["listing", /\b(director(?:y|ies)|listings?)\b/i],
+    ["introduction", /\b(introduction|referral|placement)s?\b/i],
+  ];
+  const format = formats.find(([, pattern]) => pattern.test(purchase))?.[0];
+  const billing = /\b(month|monthly|annual|annually|subscription|retainer|recurring)\b/i.test(payment)
+    ? "recurring"
+    : /\b(commission|share|contingent|performance|success)\b/i.test(payment)
+      ? "contingent"
+      : /\b(fixed|flat|project|milestone)\b/i.test(payment)
+        ? "project"
+        : null;
+  return { lane: row.lane, work: terms(row.work ?? ""), purchase: terms(purchase), format, billing };
+}
+
+function similarWork(a: ReturnType<typeof activity>, b: ReturnType<typeof activity>) {
+  // Cap the penalty so format alone cannot outweigh strong evidence or
+  // a clear preference. Generic wording is common in the short fields.
+  return Math.min(
+    0.3,
+    0.45 * overlap(a.work, b.work) +
+      0.3 * overlap(a.purchase, b.purchase) +
+      (a.format && a.format === b.format ? 0.12 : 0) +
+      (a.billing && a.billing === b.billing ? 0.04 : 0),
+  );
+}
+
+export function rankBriefs(
+  rows: StoredBrief[],
+  history: OpportunityBrief[],
+  reactions: Reaction[],
+  published: DailyWork[] = [],
+) {
   const byId = new Map(history.map((item) => [item.id, item]));
   const recent = currentFeedback(reactions, history, null)
     .filter((r) => r.opportunity_id && (r.kind === "keep" || r.kind === "pass" || r.kind === "finalist"))
@@ -134,12 +176,31 @@ export function rankBriefs(rows: StoredBrief[], history: OpportunityBrief[], rea
     // Better evidence breaks near ties. A missing directory or a provider
     // who quotes privately can never disqualify a workable test.
     if (lead.first_buyer) relevance += 0.12;
-    if (lead.price_check === "matched") relevance += 0.12;
-    return { row, relevance };
+    if (lead.price_check === "matched") relevance += 0.2;
+    const job = activity({
+      lane: row.lane,
+      work: lead.you_would,
+      purchase: lead.client_pays_for,
+      payment: lead.you_get_paid,
+    });
+    return { row, relevance, job };
   });
-  return weights
-    .sort((a, b) => b.relevance - a.relevance || a.row.verified_at.localeCompare(b.row.verified_at))
-    .map((it) => it.row.id);
+  // Match the two passes of the publication transaction. Prefer a different
+  // job and way to earn beside the earlier picks. No candidate is removed.
+  const picked = published.map(activity);
+  const order: string[] = [];
+  weights.sort((a, b) => b.relevance - a.relevance || a.row.verified_at.localeCompare(b.row.verified_at));
+  while (picked.length < 3 && weights.length) {
+    const missing = weights.filter((candidate) => !picked.some((p) => p.lane === candidate.row.lane));
+    const choices = missing.length ? missing : weights;
+    const adjusted = (item: (typeof weights)[number]) =>
+      item.relevance - picked.reduce((sum, p) => sum + similarWork(p, item.job), 0);
+    const best = choices.reduce((a, b) => (adjusted(b) > adjusted(a) ? b : a));
+    order.push(best.row.id);
+    picked.push(best.job);
+    weights.splice(weights.indexOf(best), 1);
+  }
+  return [...order, ...weights.map((item) => item.row.id)];
 }
 
 // Refill thin lanes first. A lane with repeated misses cannot monopolize

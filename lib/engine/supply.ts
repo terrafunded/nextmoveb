@@ -18,6 +18,7 @@ import {
   recoveryAssignment,
   operationPair,
   type Attempt,
+  type DailyWork,
   type StoredBrief,
 } from "./briefs";
 import { engineContext } from "./context";
@@ -122,17 +123,20 @@ export async function syncIdeas(input?: SupplyInput): Promise<Receipt> {
     attempts(day),
     db()
       .from("nm_opportunities")
-      .select("lane:lead->>lane")
+      .select(
+        "lane:lead->>lane,work:lead->>you_would,purchase:lead->>client_pays_for,payment:lead->>you_get_paid",
+      )
       .eq("origin", "engine")
       .gte("ready_at", day + "T00:00:00Z"),
   ]);
-  const delivered = (must(released, "read daily deliveries") ?? []).map((r) => r.lane as Lane);
+  const published = (must(released, "read daily deliveries") ?? []) as DailyWork[];
+  const delivered = published.map((r) => r.lane);
   const due = new Date().getUTCHours() >= 9 && delivered.length < state.settings.dossiers_per_night;
   const rows = due ? await recheckStock(savedRows, day) : savedRows;
   let rank = rows.map((r) => r.id);
   if (due && rows.length > 1) {
     const [history, reactions] = await Promise.all([listOpportunityBriefs(), listReactions({ limit: 200 })]);
-    rank = rankBriefs(rows, history, reactions);
+    rank = rankBriefs(rows, history, reactions, published);
   }
   const lane = nextSupplyLane(rows, turns, delivered, day);
   return must(
@@ -171,7 +175,7 @@ function marketAssignment(
   return [
     target
       ? "Use one web search to find a business service. Submit one idea if supported."
-      : "Use two web searches on different services. Submit up to two distinct ideas, one from each search.",
+      : "Use two web searches on different services. For the second, favor doing the work or making an output that a business buys repeatedly. Submit up to two distinct ideas, one from each search.",
     "Aim for " +
       lane +
       ". " +
@@ -181,7 +185,7 @@ function marketAssignment(
       JSON.stringify(target ?? anglesFor(lane, day, ((turn % 3) + 1) as 1 | 2 | 3)),
     buyerFirst
       ? "Start one search from a buyer's actual purchase, award or call for an outside provider. Look for a specific output that organizations already outsource. Use historical awards only to show purchases. Never present them as open work. If a buyer record is unavailable, a real commercial service page still qualifies."
-      : "Start with a provider selling the complete deliverable. Look for work buyers choose to outsource.",
+      : "Start with a provider selling the complete deliverable. Prefer making a usable product or running an ongoing function, so the mix includes work beyond audits, reviews and advice. Keep other possibilities open.",
     "Use short generic public search terms for services or products. Choose an actual provider's offer, funded buyer request or award. Prefer meaningful purchases a small operator could serve. A service with private pricing qualifies. Use an exact result URL. Skip stale or closing requests. Never send personal details.",
     "Explain why a buyer might hire outside help even with their own staff or automation. Focus on the outcome sold. Do not carve an unpriced advisory step out of a larger service and imply it is a separate purchase.",
     "Keep the actual purchase in the linked example. Separate that observation from the role, test and billing you propose. Write first_evidence as one fact with NO figures. Only published_terms may include money or percentages. Use null if terms are not explicitly shown. No URLs outside sources.",

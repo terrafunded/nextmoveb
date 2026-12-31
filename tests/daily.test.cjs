@@ -498,6 +498,54 @@ test("an independent buyer signal breaks ties without excluding direct commercia
   assert.ok(briefCard(offer.candidate));
 });
 
+test("daily ranking considers the member's actual work across lanes and still returns every fallback", () => {
+  const make = (id, lane, work, output, billing) => {
+    const row = sample(id, work, lane);
+    row.candidate.lead.client_pays_for = output;
+    row.candidate.lead.you_get_paid = billing;
+    return row;
+  };
+  const first = make(
+    "1",
+    "known",
+    "Check contracts and trace exceptions",
+    "Independent assessment of contracts",
+    "Fixed fee",
+  );
+  first.candidate.lead.market_kind = "request";
+  const similar = make(
+    "2",
+    "digital",
+    "Trace exceptions in purchasing contracts",
+    "Written purchasing audit",
+    "Fixed fee",
+  );
+  const other = make(
+    "3",
+    "digital",
+    "Design interactive learning materials",
+    "An online course",
+    "Monthly access",
+  );
+  const third = make("4", "contrast", "Host a seasonal event", "Ticket sales and registration", "Commission");
+  const rows = [first, similar, other, third];
+  const chosen = rankBriefs(rows, [], []);
+  assert.equal(chosen[0], "1");
+  assert.deepEqual(chosen.slice(0, 3).sort(), ["1", "3", "4"]);
+  assert.deepEqual([...chosen].sort(), ["1", "2", "3", "4"]);
+  assert.deepEqual(rankBriefs([first, similar, third], [], []).sort(), ["1", "2", "4"]);
+  const sent = [
+    {
+      lane: first.lane,
+      work: first.candidate.lead.you_would,
+      purchase: first.candidate.lead.client_pays_for,
+      payment: first.candidate.lead.you_get_paid,
+    },
+  ];
+  assert.deepEqual(rankBriefs([similar, other, third], [], [], sent).slice(0, 2).sort(), ["3", "4"]);
+  assert.deepEqual(rankBriefs([similar], [], [], sent), ["2"]);
+});
+
 function commercialExample() {
   const { candidate } = sample("1", "Sequence print runs");
   return {
